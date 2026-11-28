@@ -632,14 +632,15 @@ def role_rank(role, key, row):
     return (*prefix, bool(row['niche_id']), adjusted+priority_bonus(key, role, row), row['calibrated'], key)
 
 
-def qualified_refresh_candidate(row):
+def qualified_refresh_candidate(row, *, allow_retained=False):
     """Use documented binary prices and existing conservative value requirements."""
     odd, p, ev, low = (row.get(k) for k in ('odd', 'calibrated', 'ev', 'ev_low'))
     quote = row.get('quote') or {}
     return (row.get('spec_kind') in ('result', 'total', 'btts', *JOINT_KINDS)
             and row.get('tier') in BADGES and row.get('supported') is True
             and finite(row.get('fair')) and 0 < row['fair'] < 1
-            and quote.get('quote_status') == 'recent' and quote.get('bookmaker_id') is not None
+            and quote.get('quote_status') in (('recent','cached_stable') if allow_retained else ('recent',))
+            and quote.get('bookmaker_id') is not None
             and all(finite(v) for v in (odd, p, ev, low)) and odd > 1 and 0 < p <= 1
             and ev > 0 and 0 <= low <= ev + 5e-7 + 1e-12
             and isclose(ev, p*odd-1, rel_tol=0, abs_tol=odd*5e-9+1e-12))
@@ -962,7 +963,7 @@ def prefer_reliable_half_over(triad, signals, records):
     lower = GOAL['over15_ht' if current['market_id'] == GOAL['over25_ht'] else 'over15_sh']
     incumbent_ev = records.get(current['market_id'], {}).get('ev')
     incumbent_qualified = (not current.get('study_only') and not current.get('observation_only')
-                          and qualified_refresh_candidate(records.get(current['market_id'], {})))
+                          and qualified_refresh_candidate(records.get(current['market_id'], {}),allow_retained=True))
     best = None
     for name in ('over15_ht', 'over15_sh', 'over25_ht', 'over25_sh'):
         key = GOAL[name]

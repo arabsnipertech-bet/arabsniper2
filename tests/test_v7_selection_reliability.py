@@ -107,10 +107,13 @@ class HorizonAndSlots(unittest.TestCase):
         rows={k:record(json.loads(k),p,odd)[1] for k,p,odd in [(high,.4,3.),(low,.5,1.8)]}
         for row in rows.values():row['fair']=1/row['odd']/1.05
         current=dict(market_id=high,probability=.4,tier='GOLD',study_only=False)
-        triad={'recommended_alternative':current};signals={'consigliata':current}
-        prefer_reliable_half_over(triad,signals,rows)
-        self.assertIs(triad['recommended_alternative'],current)
-        self.assertIs(signals['consigliata'],current)
+        for status in ('recent','cached_stable'):
+            with self.subTest(status=status):
+                rows[high]['quote']['quote_status']=status
+                triad={'recommended_alternative':current};signals={'consigliata':current}
+                prefer_reliable_half_over(triad,signals,rows)
+                self.assertIs(triad['recommended_alternative'],current)
+                self.assertIs(signals['consigliata'],current)
 
 
 def sample(fid='1',day='2026-11-12',market=FT,**extra):

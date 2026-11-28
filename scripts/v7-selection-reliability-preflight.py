@@ -121,8 +121,8 @@ def main():
             changes.update(result['slot_changes'])
             if checked>=args.max_fixtures:break
         assert hashlib.sha256((root/path).read_bytes()).hexdigest()==initial,'Source feed changed'
-    assert checked,'No numerically reproducible future snapshots in the real feed'
     report=dict(policy=DECISION_QUALITY_POLICY,base_ref=args.base_ref,
+        status='verified' if checked else 'no_reproducible_future_snapshots',
         target_day=str(target),
         source_sha256=initial,fixtures=checked,coverage_states=dict(states),totals=dict(totals),
         slot_changes=dict(changes),probabilities_and_prices_unchanged=True,base_market_weight=.8,
@@ -130,6 +130,7 @@ def main():
     output=ROOT/'test-artifacts/v7-selection-reliability-preflight.json'
     output.parent.mkdir(exist_ok=True);output.write_text(json.dumps(report,indent=2))
     print(json.dumps(report,indent=2))
+    assert checked,'No numerically reproducible future snapshots in the real feed'
 
 
 if __name__=='__main__':
