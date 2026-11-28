@@ -222,7 +222,20 @@ def results_for_day(store, day, at, fetched=None, previous=None):
                     audit_weight_benchmark=key in benchmarks,
                     captured_at=snapshot['captured_at'], forecast_sha256=snapshot['sha256'],
                     measurement_protocol=MEASUREMENT_PROTOCOL,
+                    measurement_config_sha256=snapshot['measurement'].get('config_sha256'),
+                    decision_quality_policy=snapshot.get('decision_quality_policy'),
+                    model_weight=snapshot.get('weight'),
                     audit=(snapshot['measurement'].get('markets') or {}).get(key))
+                # This describes the latest saved election, never an imputed P
+                # for an earlier official commitment with another timestamp.
+                current = snapshot.get('triad')
+                if isinstance(current, dict):
+                    roles = [role for role,pick in current.items() if pick and pick.get('market_id') == key
+                             and pick.get('probability') == row.get('calibrated')
+                             and pick.get('odd') == row.get('odd')]
+                    selected = any(pick and pick.get('market_id') == key for pick in current.values())
+                    samples[-1].update(latest_snapshot_roles=roles,
+                        selection_population='selected' if roles else 'unavailable' if selected else 'unselected')
         for pick in (commitments or {}).values():
             market = pick['market_id']
             weights = settle_spec(json.loads(market), result) if state == 'settled' else None

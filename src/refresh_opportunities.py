@@ -63,13 +63,14 @@ def cached_refresh_safe(paths):
                    'src/platinum_policy.py', 'src/platinum_audit.py', 'src/v7_decision.py',
                    'src/v7_recent_selection.py', 'src/v7_over15_deficit.py', 'src/v7_confirmation.py',
                    'src/v7_movement_shadow.py','src/v7_shadow_metrics.py','src/decision_shadow.py',
-                   'src/v7_learning.py','src/selection_studies.py','src/gold_explorer.py'}
+                   'src/v7_learning.py','src/v7_archive.py','src/selection_studies.py','src/gold_explorer.py'}
     # This migration changes the computed market universe, not the Poisson
     # kernel or source statistics; the dedicated tests require identical core probabilities.
     if 'src/market_scope.py' in paths: price_files.add('src/lateral_matrix.py')
     # A competition change needs a provider schedule fetch: repricing only the
     # old snapshot cannot recover fixtures previously excluded by the whitelist.
-    auxiliary = {'.github/workflows/fast_scan.yml', '.github/workflows/night_scan.yml', '.github/workflows/policy_tests.yml'}
+    auxiliary = {'.github/workflows/fast_scan.yml', '.github/workflows/night_scan.yml', '.github/workflows/policy_tests.yml',
+                 'scripts/v7-selection-reliability-preflight.py'}
     return bool(set(paths) & price_files) and all(
         p in price_files | auxiliary or p.startswith(('web/', 'tests/', 'docs/')) for p in paths)
 

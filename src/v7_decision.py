@@ -77,7 +77,8 @@ TRIAD_QUALIFIED_REFRESH_V1 = {
     'repair_commitments': True,
 }
 POSITIVE_ALTERNATIVES_POLICY = 'TRIAD_POSITIVE_ALTERNATIVES_V2'
-DECISION_QUALITY_POLICY = 'V7_SURGICAL_20261126_V1'
+DECISION_QUALITY_POLICY = 'V7_SELECTION_RELIABILITY_20261128_V1'
+MOVEMENT_FEATURES_POLICY = 'FIRST_OBSERVED_AND_LAST_LEG_V1'
 PRICE_UPGRADE_FIELDS = ('price_upgrade_source', 'price_upgrade_control_market',
     'price_upgrade_control_odd', 'price_upgrade_same_operator', 'price_upgrade_probability_difference',
     'price_upgrade_ev_gain')
@@ -118,11 +119,20 @@ def features(row, usable, as_of):
     first, odd = row.get('first_odd'), row['odd']
     first_at, last_at = (stamp(row.get(k)) for k in ('first_observed_at', 'quote_observed_at'))
     opening_delta = 100*(odd/first-1) if first_at and last_at and first_at < last_at <= now and finite(first) and first > 1 else None
-    net = 0. if row.get('prematch_stable') else opening_delta
+    # A retained/stable latest quote can still have moved since first observed.
+    # Missing or single observations cannot manufacture a stable trajectory.
+    net = opening_delta
     context = oci_context(row)
     oci = context['oci']
     return dict(delta_pct=move.get('delta_pct') if repeated else None, net_delta_pct=net,
                 opening_delta_pct=opening_delta,
+                movement_protocol=MOVEMENT_FEATURES_POLICY, net_delta_basis='first_observed_to_latest',
+                latest_quote_retained=bool(row.get('prematch_stable') or row.get('quote_status') == 'cached_stable'),
+                opening_state=('missing' if net is None else 'stable' if abs(net) <= 1e-9
+                               else 'up' if net > 0 else 'down'),
+                last_leg_state=('missing' if not repeated or not finite(move.get('delta_pct'))
+                                else 'stable' if abs(move['delta_pct']) <= 1e-9
+                                else 'up' if move['delta_pct'] > 0 else 'down'),
                 delta_basis='last_leg', oci_state=context['oci_state'],
                 delta_observed_from=utc(from_at) if repeated else None,
                 delta_observed_to=utc(to_at) if repeated else None,
@@ -220,6 +230,24 @@ def scenario_means(assessment, scenario, index, as_of):
     return frozen_goal_observations(histories, {}, as_of)[0]['teams']
 
 
+def market_history_support(assessment, spec):
+    """Use existing sample requirements for the actual forecast horizon.
+
+    FT probabilities depend on FT intensities, not on a minimum PT sample.
+    Partial/joint periods keep the existing FT anchor and period requirements.
+    This changes admission evidence only, never a rate, probability or weight.
+    """
+    period = spec.get('period')
+    periods = ['ft']
+    if period != 'ft' or spec.get('kind') in JOINT_KINDS:
+        periods.append('ht')
+    if period == 'sh' or spec.get('kind') in ('halves_total', 'both_halves'):
+        periods.append('sh')
+    states = {p: quality(assessment, p) for p in periods}
+    return dict(origin='pre_market_team_history', periods=states,
+                supported=all(state == 'supported' for state in states.values()))
+
+
 def publish_prices(assessment, meta, as_of, model, projection, weight, means, *,
                    fair_totals=None, fair_result=None):
     scenarios = assessment.get('pure_poisson_sensitivity_rates', assessment.get('sensitivity_rates', []))
@@ -241,7 +269,6 @@ def publish_prices(assessment, meta, as_of, model, projection, weight, means, *,
         scenarios=len(models)-1, verified_contexts=verified,
         complete=bool(verified and verified == len(models)-1),
         legacy_fallback_contexts=len(models)-1-verified)
-    supported = all(quality(assessment, period) == 'supported' for period in ('ft', 'ht'))
     for row in assessment['matrix']['rows']:
         if not row.get('spec'):
             continue
@@ -252,7 +279,10 @@ def publish_prices(assessment, meta, as_of, model, projection, weight, means, *,
                        ev_high_pct=None, category='no_quote', stable_value=False, theoretical_value=False)
         estimates = [m.estimate(row['spec']) for m in models]
         estimate = estimates[0]
-        row.update(probability_model=VERSION, v7_supported=supported and row.get('quality') == 'supported',
+        history_support = market_history_support(assessment, row['spec'])
+        row.update(probability_model=VERSION,
+                   v7_supported=history_support['supported'] and row.get('quality') == 'supported',
+                   history_support=history_support,
                    statistical_pct=round(100*estimate['p'], 4),
                    low_pct=round(100*min(v['p'] for v in estimates), 4),
                    high_pct=round(100*max(v['p'] for v in estimates), 4),
@@ -458,7 +488,7 @@ def signal(key, row, reason, *, relaxed=False):
                 niche_label=NICHE_LABELS.get(row['niche_id']), reasons=[reason],
                 motivation=selection_motivation(row, reason, relaxed),
                 **{field: row[field] for field in ('origin_badge', 'origin_tooltip', 'selection_context',
-                    'lambda_profile', 'decision_quality_policy', *OPPOSITE_FIELDS, *PRICE_UPGRADE_FIELDS) if field in row})
+                    'lambda_profile', 'history_support', 'decision_quality_policy', *OPPOSITE_FIELDS, *PRICE_UPGRADE_FIELDS) if field in row})
 
 
 def mark_opposite_conflicts(records, sources, as_of, kickoff):
@@ -887,7 +917,7 @@ def complete_prematch_slots(triad, records, *, replacing_combo=False):
             minimum_p, low, high = STUDY_LIMITS[role]
             rank = (not row.get('opposite_conflict_flag'), bool(row.get('supported')), key in native or
                     role == 'recommended_alternative' and key in half_overs,
-                    low <= price <= high and p >= minimum_p, p, quoted, key)
+                    low <= price <= high and p >= minimum_p, quoted, p, key)
             candidates.append((rank, key))
         options[role] = [key for _, key in sorted(candidates, reverse=True)]
 
@@ -931,6 +961,8 @@ def prefer_reliable_half_over(triad, signals, records):
     held = {pick['market_id'] for name, pick in triad.items() if name != role and pick}
     lower = GOAL['over15_ht' if current['market_id'] == GOAL['over25_ht'] else 'over15_sh']
     incumbent_ev = records.get(current['market_id'], {}).get('ev')
+    incumbent_qualified = (not current.get('study_only') and not current.get('observation_only')
+                          and qualified_refresh_candidate(records.get(current['market_id'], {})))
     best = None
     for name in ('over15_ht', 'over15_sh', 'over25_ht', 'over25_sh'):
         key = GOAL[name]
@@ -946,6 +978,10 @@ def prefer_reliable_half_over(triad, signals, records):
         conflict = bool(row.get('opposite_conflict_flag'))
         if conflict and not (key == lower and row.get('supported') and finite(incumbent_ev)
                              and finite(row.get('ev')) and incumbent_ev < row['ev'] < 0):
+            continue
+        # Greater hit probability alone cannot demote a documented-value pick
+        # into a negative/prudentially unsupported observation.
+        if incumbent_qualified and not qualified_refresh_candidate(row):
             continue
         # A dominated same-half line can yield to a better priced observation.
         # Keep a conflict-free, more probable alternative first when available.
@@ -1233,6 +1269,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
         records[key]['lambda_profile'] = market_lambda_profile(spec, stats,
             without_peak=source.get('without_peak') if type(source.get('without_peak')) is bool
                 else peak_support(profiles, spec.get('period')))
+        records[key]['history_support'] = source.get('history_support')
         records[key]['decision_quality_policy'] = DECISION_QUALITY_POLICY
     mark_opposite_conflicts(records, sources, as_of, meta['kickoff'])
     niches, observed_patterns = niche_evidence(records, assessment, calibrated, stats, totals, weight,
