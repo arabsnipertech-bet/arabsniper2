@@ -70,6 +70,7 @@ def cached_refresh_safe(paths):
     # A competition change needs a provider schedule fetch: repricing only the
     # old snapshot cannot recover fixtures previously excluded by the whitelist.
     auxiliary = {'.github/workflows/fast_scan.yml', '.github/workflows/night_scan.yml', '.github/workflows/policy_tests.yml',
+                 '.github/workflows/publisher-v71.yml',
                  'scripts/v7-selection-reliability-preflight.py'}
     return bool(set(paths) & price_files) and all(
         p in price_files | auxiliary or p.startswith(('web/', 'tests/', 'docs/')) for p in paths)

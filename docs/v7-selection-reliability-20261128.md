@@ -10,7 +10,7 @@ storico non diventa un OCI corrente o una conferma di flusso.
 La nuova policy e `V7_SELECTION_RELIABILITY_20261128_V1`. Restano invariati i tre
 slot, i mercati, le fasce di quota e probabilita, il kernel Poisson, le lambda,
 le probabilita e il peso base mercato 0,80. Non si introducono soglie lambda
-1,3/2,6/2,7, bonus ai movimenti, nuove API o modifiche alla grafica/social.
+1,3/2,6/2,7, bonus ai movimenti, nuove API o modifiche alla grafica/messaggi social.
 
 ## Supporto del periodo corretto
 
@@ -62,6 +62,12 @@ riapplica la policy ai cinque giorni senza nuova raccolta API-Football, conserva
 gli istanti delle fonti e pubblica tramite il mutex e il checkpoint ordinari.
 Le fotografie delle partite iniziate non vengono ricalcolate. L'Auditor ordinario
 usera la nuova diagnostica al successivo rapporto giornaliero.
+
+Il Publisher esclude sia i push di codice sia i Fast avviati da un push: applicare
+una correzione non autorizza un invio editoriale. Gli eventi ordinari programmati
+o esplicitamente richiesti mantengono il comportamento precedente. Il preflight
+sonda inoltre in sola lettura l'oggetto del checkpoint che ha gia bloccato i Fast
+ordinari, riportando solo dimensione, esito e codice di errore sanificato.
 
 Rollback: revert del commit della release e nuovo refresh ordinario; nessun
 ripristino o riscrittura degli archivi storici e necessario.

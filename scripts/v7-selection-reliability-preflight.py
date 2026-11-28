@@ -22,7 +22,7 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
 from audit_storage import read_store
-from gold_storage import client, previous_manifest, restore_subset
+from gold_storage import client, previous_manifest, restore_subset, read_checkpoint_object, sha
 from multimarket_model import stamp
 from v7_archive import ROME, valid_snapshot
 from v7_decision import capture, DECISION_QUALITY_POLICY
@@ -41,6 +41,23 @@ class ReadOnly:
         result=self.storage.get_object(**kwargs)
         self.gets+=1;self.bytes+=result.get('ContentLength',0)
         return result
+
+
+def storage_probe(source,index):
+    """Diagnose the existing Fast restore failure without exposing SDK messages."""
+    path='data/arab_quote_price_history_20261128_e.json'
+    info=index.get(path)
+    if info is None:return {'status':'not_referenced'}
+    try:
+        raw=read_checkpoint_object(source,'arabsniper-gold','state/objects/'+info['sha256'])
+        return {'status':'verified' if len(raw)==info['bytes'] and sha(raw)==info['sha256'] else 'checksum_failure',
+                'expected_bytes':info['bytes']}
+    except Exception as error:
+        response=getattr(error,'response',{})
+        code=str(response.get('Error',{}).get('Code',''))
+        return {'status':'read_failed','expected_bytes':info['bytes'],'exception':type(error).__name__,
+                'code':code if re.fullmatch('[A-Za-z0-9_-]{1,60}',code) else 'unavailable',
+                'http_status':response.get('ResponseMetadata',{}).get('HTTPStatusCode')}
 
 
 def compare(match,baseline):
@@ -96,6 +113,7 @@ def main():
     baseline=types.ModuleType('v7_release_control');baseline.__file__=str(ROOT/'src/v7_decision.py')
     exec(compile(code,baseline.__file__,'exec'),baseline.__dict__)
     source=ReadOnly(client(fast_restore=True));index=previous_manifest(source,'arabsniper-gold')
+    restore_probe=storage_probe(source,index)
     target=date.fromisoformat(args.target_day)
     now=datetime.now(timezone.utc)
     ahead=(target-now.astimezone(ROME).date()).days
@@ -126,7 +144,8 @@ def main():
         target_day=str(target),
         source_sha256=initial,fixtures=checked,coverage_states=dict(states),totals=dict(totals),
         slot_changes=dict(changes),probabilities_and_prices_unchanged=True,base_market_weight=.8,
-        football_requests=0,remote_writes=0,originals_unchanged=True,r2_gets=source.gets,r2_bytes=source.bytes)
+        football_requests=0,remote_writes=0,originals_unchanged=True,r2_gets=source.gets,r2_bytes=source.bytes,
+        fast_restore_probe=restore_probe)
     output=ROOT/'test-artifacts/v7-selection-reliability-preflight.json'
     output.parent.mkdir(exist_ok=True);output.write_text(json.dumps(report,indent=2))
     print(json.dumps(report,indent=2))
