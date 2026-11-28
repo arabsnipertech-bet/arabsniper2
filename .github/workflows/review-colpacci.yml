@@ -1,0 +1,19 @@
+name: Review settled Colpaccio returns
+on:
+  push:
+    branches: [research/colpacci-roi-20261128]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install boto3 ijson requests
+      - name: Aggregate archived prematch outcomes
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          PYTHONPATH: src
+        run: python research_colpacci.py
