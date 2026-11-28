@@ -65,18 +65,68 @@ def evaluate(rows, today):
 
 def deduplicated(rows, cutoff):
     today = cutoff.astimezone(ROME).date()
-    data = {}
+    data, kickoffs, available = {}, defaultdict(set), []
     for row in rows:
         observed, kickoff = stamp(row.get('observed_at')), stamp(row.get('kickoff'))
         if not (observed and kickoff and kickoff < observed <= cutoff):
             continue
+        if row.get('captured_at') is not None:
+            captured=stamp(row['captured_at'])
+            if not captured or captured >= kickoff:
+                continue
         day = kickoff.astimezone(ROME).date()
         if str(day) != row.get('date') or not 0 < (today - day).days <= WINDOW:
             continue
-        key = row['fixture_id'], row['market']
+        available.append(row)
+        kickoffs[str(row['fixture_id'])].add(kickoff)
+    # A changed kickoff is not another independent match, nor proof that an old
+    # forecast belongs to the final result. Preserve archives; exclude ambiguity.
+    for row in available:
+        if len(kickoffs[str(row['fixture_id'])]) > 1:
+            continue
+        kickoff = stamp(row['kickoff'])
+        key = str(row['fixture_id']), row['market']
         if key not in data or kickoff > stamp(data[key]['kickoff']):
             data[key] = row
     return list(data.values())
+
+
+def market_calibration(rows, today):
+    """Describe saved probability origins per market and frozen configuration.
+
+    This report cannot select a weight, change P or promote a candidate. Legacy
+    missing statistical probabilities are never substituted with raw/final P.
+    """
+    origins = ('raw', 'statistics', 'calibrated', 'fair')
+    groups = defaultdict(list)
+    for row in rows:
+        if type(row.get('outcome')) is not int or row['outcome'] not in (0, 1):
+            continue
+        config = row.get('measurement_config_sha256') or 'legacy_unversioned'
+        groups[(row['market'], config)].append(row)
+    cells = {}
+    for (market, config), group in groups.items():
+        matched = [r for r in group if all(finite(r.get(k)) and 0 <= r[k] <= 1 for k in origins)]
+        bins = defaultdict(list)
+        for row in group:
+            p = row.get('calibrated')
+            if finite(p) and 0 <= p <= 1:
+                bins[min(9, int(10*p))].append(row)
+        cells[market+'|'+config] = dict(market=market, configuration=config,
+            fixtures=len({str(r['fixture_id']) for r in group}),
+            days=sorted({r['date'] for r in group}),
+            available={key: metrics(group, lambda r, key=key:r.get(key), today) for key in origins},
+            matched_origins={key: metrics(matched, lambda r, key=key:r[key], today) for key in origins},
+            calibration_bins={str(10*key):dict(n=len(values),
+                observed=sum(r['outcome'] for r in values)/len(values),
+                predicted=sum(r['calibrated'] for r in values)/len(values)) for key,values in bins.items()},
+            latest_snapshot_selection={name:dict(n=len(values),
+                metrics={key:metrics(values,lambda r,key=key:r.get(key),today) for key in origins})
+                for name in ('selected','unselected')
+                if (values:=[r for r in group if r.get('selection_population')==name])})
+    return dict(purpose='research_only', automatic_promotion=False, production_probabilities_changed=False,
+                score_weighting='existing_half_life_days_'+str(HALF_LIFE), calibration_bins_weighted=False,
+                roi_selection_criterion=False, cells=cells)
 
 
 def day_roi(rows):
@@ -136,6 +186,9 @@ def diagnostics(rows, today):
             dimensions['persistenza'] = 'intermedia' if intermediate_persistence(row) else 'estrema'
         if finite(delta):
             dimensions['movimento'] = 'calo_5_plus' if delta <= -5 else 'calo' if delta < 0 else 'salita' if delta > 0 else 'stabile'
+        opening = features.get('opening_delta_pct')
+        dimensions['movimento_apertura'] = ('mancante' if not finite(opening) else
+            'calo' if opening < -1e-9 else 'salita' if opening > 1e-9 else 'stabile')
         if finite(margin):
             dimensions['aggio'] = 'fino_a_9' if margin <= 9 else 'oltre_9'
         paired, agreeing = features.get('paired_books'), features.get('agreeing_books')
@@ -149,7 +202,8 @@ def diagnostics(rows, today):
                 calibration_bins={key: dict(n=len(group), observed=sum(r['outcome'] for r in group)/len(group),
                     predicted=sum(r['calibrated'] for r in group)/len(group)) for key, group in bands.items()},
                 single_filter_observations={key: day_roi(group) for key, group in ablation.items()},
-                feature_observations={key: day_roi(group) for key, group in observed.items()})
+                feature_observations={key: day_roi(group) for key, group in observed.items()},
+                market_calibration=market_calibration(rows,today))
 
 
 def fit(rows, cutoff, previous):
@@ -206,6 +260,7 @@ def run(root, cutoff):
             write_store(root/STATE, existing['state'])
         return existing
     rows, days, anomalies, previous = [], {}, {}, active_weight(cutoff, root)[0]
+    fixture_kickoffs = defaultdict(set)
     shadow_archives = []
     for offset in range(1, WINDOW + 1):
         day = today - timedelta(days=offset)
@@ -224,9 +279,15 @@ def run(root, cutoff):
             continue
         days[str(day)] = {**data['counts'], 'rejected_forecasts': data.get('rejected_forecasts', 0)}
         rows.extend(data['samples'])
+        for fid, fixture in data.get('fixtures', {}).items():
+            captured, kickoff = (stamp(fixture.get(k)) for k in ('captured_at','kickoff'))
+            seen=stamp(fixture.get('observed_at')) or stamp(data.get('generated_at'))
+            if captured and kickoff and seen and captured < kickoff < seen <= cutoff:
+                fixture_kickoffs[str(fid)].add(kickoff)
         shadow_archives.append({'fixtures':{fid:{'observed_at':r.get('observed_at'),
             'decision_shadow':r.get('decision_shadow')} for fid,r in data.get('fixtures',{}).items()}})
-    settled = deduplicated(rows, cutoff)
+    conflicts = {fid for fid, starts in fixture_kickoffs.items() if len(starts)>1}
+    settled = deduplicated([r for r in rows if str(r['fixture_id']) not in conflicts], cutoff)
     learned = fit(settled, cutoff, previous)
     state = dict(version=VERSION, trained_at=utc(cutoff), weight=learned['weight'],
                  status=learned['status'])
@@ -234,6 +295,8 @@ def run(root, cutoff):
                   state=state, checked_days=days, anomalies=anomalies, verified_fixtures=len({r['fixture_id'] for r in settled}),
                   comparison=evaluate([r for r in settled if r.get('benchmark', True)], today), update=learned,
                   diagnostics=diagnostics(settled, today),
+                  learning_data_quality=dict(kickoff_conflict_fixtures=len(conflicts),
+                      ambiguous_fixtures_excluded=True, original_archives_modified=False),
                   manual_review=['structural_parameters', 'market_feature_weights', 'gold_promotion'])
     from v7_shadow_metrics import report as shadow_report
     report['movement_shadow'] = shadow_report(shadow_archives,cutoff)
