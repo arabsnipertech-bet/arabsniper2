@@ -27,12 +27,23 @@ def process(fid,day,tri,result,at,ko,markets):
         if rec:groups['all '+role].append(rec)
     if not target:return
     count[day]+=1
+    groups['today' if day=='2026-11-28' else 'prior'].append(picks[0])
+    if p is not None:groups['P recorded'].append(picks[0])
     groups['all target'].append(picks[0]);groups['side '+s['side']].append(picks[0])
     if all(picks):
         for role,rec in zip(roles,picks):groups['paired '+role].append(rec)
     if markets:
         opp=[r.get('odd') for k,r in markets.items() if (sp:=json.loads(k))['kind']=='result' and sp['period']=='ft' and sp['side'] in ('1','2') and sp['side']!=s['side'] and r.get('odd')]
-        if opp and opp[0]<odd:groups['verified opposite'].append(picks[0])
+        if opp and opp[0]<odd:
+            rec=picks[0]
+            groups['verified opposite'].append(rec)
+            row=markets.get(tri[roles[0]]['market_id']) or {}
+            mv=(row.get('features') or {}).get('net_delta_pct')
+            groups['move '+('unknown' if mv is None else 'up' if mv>0 else 'down' if mv<0 else 'flat')].append(rec)
+            ev=row.get('ev');support=row.get('supported')
+            groups['EV '+('unknown' if ev is None else 'positive' if ev>0 else 'nonpositive')].append(rec)
+            groups['stats '+str(support)].append(rec)
+            groups['confirmed '+str(not bool(tri[roles[0]].get('study_only')))].append(rec)
 def board(prefix):
     with db.get_object(Bucket=bucket,Key='arab_quote_day1.json')['Body'] as body:
         for m in ijson.items(body,prefix+'.item',use_float=True):
