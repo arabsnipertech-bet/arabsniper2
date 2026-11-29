@@ -731,6 +731,38 @@ class ArchiveAndWorkflow(unittest.TestCase):
         disputed = results_for_day(store, day, now, score)['fixtures']['321']['decision_shadow']
         self.assertEqual(disputed, {'status': 'kickoff_conflict'})
 
+    def test_archive_uses_journal_order_for_republished_prematch_versions(self):
+        old = capture(assessment(), META, AT, commitments={})
+        new_at = '2026-11-09T22:40:00+01:00'
+        new = capture(assessment(), META, new_at, commitments={})
+
+        def publication(snapshot, at):
+            return dict(fixture=META, captured_at=at, publication_snapshot=True,
+                        multimarket=dict(matrix=dict(v7=snapshot)))
+
+        store = {'analysis_updates': {
+            # The order of iteration is deliberately not chronological.
+            'duplicate': publication(old, '2026-11-09T23:40:00+01:00'),
+            'post_start': publication(new, '2026-11-09T23:45:00+01:00'),
+            'night': publication(old, AT),
+            'fast': publication(new, new_at),
+            'cached_before_hour': publication(old, '2026-11-09T22:44:00+01:00'),
+            'cached_late': publication(old, '2026-11-09T23:39:00+01:00'),
+        }}
+        day = date(2026, 11, 9)
+        now = datetime.fromisoformat('2026-11-10T02:01:00+01:00')
+        scores = {'321': dict(status='FT', home_ht=2, away_ht=0, home_ft=2, away_ft=1)}
+        output = results_for_day(store, day, now, scores)
+        self.assertEqual(set(output['fixtures']), {'321'})
+        self.assertEqual(output['rejected_forecasts'], 1)
+        fixture = output['fixtures']['321']
+        self.assertEqual(fixture['forecast_sha256'], old['sha256'])
+        self.assertEqual(fixture['decision_shadow']['before_hour']['captured_at'], old['captured_at'])
+        self.assertEqual(fixture['outcomes'][FT]['win'], 1.)
+        market_ids = [row['market'] for row in output['samples']]
+        self.assertEqual(len(market_ids), len(set(market_ids)))
+        self.assertEqual(store['analysis_updates']['fast']['multimarket']['matrix']['v7'], new)
+
     def test_auditor_settles_the_committed_market_even_when_the_card_has_no_current_quote(self):
         commitment = dict(market_id=UNDER_ST, label='Under 1,5 ST', odd=2.54, horizon='ST',
                           captured_at=AT, study_only=True)

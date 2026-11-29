@@ -140,16 +140,20 @@ def results_for_day(store, day, at, fetched=None, previous=None):
         kickoffs[fid].add(kickoff)
         if kickoff.astimezone(ROME).date() != day or kickoff >= at:
             continue
-        if fid not in latest or snapshot['captured_at'] > latest[fid][0]['captured_at']:
-            latest[fid] = (snapshot, (record.get('settlement') or {}).get('result'))
+        # The journal records when this version was staged for publication.
+        # Its calculation time can be older (for example on a cached refresh).
+        published = stamp(record['captured_at'])
+        order = (published, stamp(snapshot['captured_at']))
+        if fid not in latest or order > latest[fid][0]:
+            latest[fid] = (order, snapshot, (record.get('settlement') or {}).get('result'))
         if ((snapshot.get('decision_shadow') or {}).get('version') == V7_VERSION
-                and stamp(record['captured_at']) <= kickoff - timedelta(hours=1)):
+                and published <= kickoff - timedelta(hours=1)):
             earlier = before_hour.get(fid)
-            if earlier is None or snapshot['captured_at'] > earlier['captured_at']:
-                before_hour[fid] = snapshot
+            if earlier is None or order > earlier[0]:
+                before_hour[fid] = (order, snapshot)
     prior = (previous or {}).get('fixtures', {})
     fixtures, samples, progress = {}, [], Counter()
-    for fid, (snapshot, settled) in sorted(latest.items()):
+    for fid, (_, snapshot, settled) in sorted(latest.items()):
         prior_result = prior.get(fid, {}).get('result') or {}
         result = merge_verified_result(prior_result, settled) if settled else checked_score(prior_result)
         if (fetched or {}).get(fid):
@@ -262,7 +266,7 @@ def results_for_day(store, day, at, fetched=None, previous=None):
                 score = result if state == 'settled' else {}
                 fixtures[fid]['decision_shadow'] = {
                     'latest': settle_v7(snapshot, score),
-                    'before_hour': settle_v7(before_hour[fid], score) if fid in before_hour else None}
+                    'before_hour': settle_v7(before_hour[fid][1], score) if fid in before_hour else None}
                 if measured:
                     # Read-only audit grid, also forwarded by the existing
                     # compact learning report. Never a training benchmark.
