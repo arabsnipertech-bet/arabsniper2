@@ -193,7 +193,10 @@ assert(prices.includes('cx-red'));assert(prices.includes('↓ discesa'));assert(
 vm.runInContext('oddsFixture.multimarket.markets[0].movement.confirmed=false',researchContext);
 prices=vm.runInContext('contextOdds(oddsFixture)',researchContext);assert(prices.includes('cx-green cx-unconfirmed'));assert(!prices.includes('cx-signal cx-red'));
 vm.runInContext('oddsFixture.multimarket.markets[0].quote.bookmaker="C"',researchContext);
-prices=vm.runInContext('contextOdds(oddsFixture)',researchContext);assert(!prices.includes('1.90'));
+prices=vm.runInContext('contextOdds(oddsFixture)',researchContext);
+const awayPriceCell=prices.split('<b>2 · Ospite</b>')[1].split('<small')[0];
+assert(awayPriceCell.includes('<span>Prima osservata</span><b>—</b>'));
+assert(awayPriceCell.includes('<span>Attuale</span><b>1.60</b>'));
 vm.runInContext('oddsFixture.multimarket.markets[0].quote.bookmaker="A";oddsFixture.multimarket.markets[0].odd=1.9',researchContext);
 prices=vm.runInContext('contextOdds(oddsFixture)',researchContext);assert(prices.includes('→ invariata 0.00%'));
 console.log('Quote overview: same-book opening, missing history and multi-book arrows passed.');
