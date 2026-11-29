@@ -2,6 +2,7 @@
 from datetime import date, datetime
 from functools import lru_cache
 from io import BytesIO
+from math import cos, pi, sin
 from pathlib import Path
 import re
 from zoneinfo import ZoneInfo
@@ -9,7 +10,7 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 SIZE = (1080, 1350)
-INFORMATIONAL_KINDS = frozenset(('gold', 'report', 'agenda', 'academy'))
+INFORMATIONAL_KINDS = frozenset(('gold', 'report', 'agenda', 'academy', 'live', 'best', 'studio'))
 YELLOW = '#FFE000'
 WHITE = '#F7FBFF'
 CYAN = '#19D5FF'
@@ -214,8 +215,8 @@ def report(canvas, view):
                     20, MUTED, lines=1, align='center', minimum=18)
 
 
-def agenda(canvas, view):
-    canvas.heading('CALENDARIO\nDEL GIORNO', 'Le partite presenti nel cruscotto Gold')
+def agenda(canvas, view, *, title='CALENDARIO\nDEL GIORNO', subtitle='Le partite presenti nel cruscotto Gold'):
+    canvas.heading(title, subtitle)
     fixtures = view.get('fixtures') or []
     for index, row in enumerate(fixtures[:3]):
         top = 537 + index * 180
@@ -232,6 +233,25 @@ def agenda(canvas, view):
                 32, YELLOW, 'bold', 1, 'center')
 
 
+def fixture_information(canvas, view):
+    fixtures = [view['free'], *view['previews']]
+    if len(fixtures) > 1:
+        agenda(canvas, {'fixtures': fixtures}, title='SCHEDE\nDEL GIORNO',
+               subtitle='Informazioni sulle partite nel cruscotto Gold')
+        return
+    row = fixtures[0]
+    at = datetime.fromisoformat(row['kickoff'].replace('Z', '+00:00')).astimezone(ROME)
+    canvas.heading('SCHEDE\nDEL GIORNO', row.get('league') or 'Informazioni sulla partita')
+    canvas.panel((58, 537, 1022, 819))
+    canvas.text(row['match'], (89, 567, 991, 699), 54, WHITE, 'bold', 2, 'center')
+    canvas.badge('ORE ' + at.strftime('%H:%M'), (100, 715, 980, 797), size=45,
+                 label=at.strftime('%d/%m/%Y') + ' · ORA ITALIANA')
+    canvas.panel((58, 850, 1022, 1142))
+    canvas.text('DATI NELLE SCHEDE', (91, 880, 989, 930), 36, YELLOW, 'bold', 1, 'center')
+    canvas.text('Calendario e competizioni\nFase di gioco e aggiornamenti\nPunteggi e risultati',
+                (91, 954, 989, 1115), 37, WHITE, lines=3, align='center')
+
+
 def academy(canvas, view):
     canvas.heading(view.get('title', '').upper(), 'Guida alla lettura delle statistiche')
     canvas.panel((58, 537, 1022, 1007))
@@ -242,10 +262,100 @@ def academy(canvas, view):
                 (85, 1131, 995, 1180), 26, MUTED, lines=2, align='center')
 
 
+def live(canvas, view):
+    status = view['status']
+    kickoff = datetime.fromisoformat(view['kickoff'].replace('Z', '+00:00')).astimezone(ROME)
+    canvas.heading('RISULTATO\nFINALE' if status == 'Finale' else 'AGGIORNAMENTO\nPARTITA',
+                   view['league'] + ' · ' + kickoff.strftime('%d/%m · %H:%M'))
+    canvas.panel((58, 537, 1022, 977))
+    canvas.text(view['match'], (91, 567, 989, 703), 54, WHITE, 'bold', 2, 'center', minimum=28)
+    pair = [view.get('home'), view.get('away')]
+    score = '–'.join(map(str, pair)) if all(type(n) is int and n >= 0 for n in pair) else '—'
+    phase = 'Da iniziare' if status == 'Prematch' else status
+    canvas.badge(score, (160, 726, 920, 894), size=100, label=phase.upper())
+    half = view.get('halftime')
+    if (isinstance(half, (list, tuple)) and len(half) == 2
+            and all(type(n) is int and n >= 0 for n in half)):
+        canvas.text('Intervallo PT · ' + '–'.join(map(str, half)), (91, 919, 989, 961),
+                    31, WHITE, 'bold', 1, 'center')
+    labels = {'goal': 'Gol', 'penalty': 'Rigore segnato', 'missed': 'Rigore sbagliato',
+              'notice': 'Rettifica del punteggio'}
+    events = [event for event in view.get('events', ()) if event.get('kind') in labels]
+    for index, event in enumerate(events[-2:]):
+        parts = [labels[event['kind']]]
+        if event.get('team'):
+            parts.append(event['team'])
+        if type(event.get('elapsed')) is int and not event.get('observed'):
+            extra = '+' + str(event['extra']) if event.get('extra') else ''
+            parts.append(str(event['elapsed']) + extra + '′')
+        top = 1001 + index * 73
+        canvas.text(' · '.join(parts), (82, top, 998, top + 67), 28, WHITE, lines=2, align='center')
+    if not events:
+        canvas.text('Orari, fase di gioco e punteggi della partita.', (82, 1020, 998, 1100),
+                    30, MUTED, lines=2, align='center')
+    if view.get('observed_at'):
+        observed = datetime.fromisoformat(view['observed_at'].replace('Z', '+00:00')).astimezone(ROME)
+        canvas.draw.rounded_rectangle((82, 1147, 998, 1201), 13, fill=NAVY)
+        canvas.text('Aggiornamento · ' + observed.strftime('%d/%m/%Y · %H:%M') + ' · ora italiana',
+                    (82, 1160, 998, 1195), 22, MUTED, lines=1, align='center')
+
+
+MOTION_LABELS = {
+    'goal': ('GOOOL!', 'Il punteggio si aggiorna'),
+    'penalty': ('RIGORE\nSEGNATO', 'Evento della partita'),
+    'missed': ('RIGORE\nSBAGLIATO', 'Nessun gol assegnato'),
+    'notice': ('RETTIFICA\nDEL PUNTEGGIO', 'Aggiornamento dei dati della partita'),
+}
+
+
+@lru_cache(maxsize=8)
+def motion_background(kind, badge):
+    title, subtitle = MOTION_LABELS[kind]
+    canvas = Canvas()
+    canvas.heading(title, 'Aggiornamento della partita')
+    canvas.panel((58, 537, 1022, 1133))
+    canvas.text('EVENTO DELLA PARTITA', (91, 568, 989, 617), 31, YELLOW, 'bold', 1, 'center')
+    canvas.badge(badge, (111, 831, 969, 978), size=56, label='PUNTEGGIO E FASE')
+    canvas.text(subtitle, (89, 1030, 991, 1100), 31, WHITE, 'bold', 2, 'center')
+    canvas.footer('18+ · Aggiornamenti calcistici')
+    return canvas.image.convert('RGB')
+
+
+def animation(kind, badge):
+    """Use the same stadium layout for confirmed match events, without forecast data."""
+    if kind not in MOTION_LABELS:
+        raise ValueError('Unsupported match-event animation')
+    base = motion_background(kind, badge)
+    frames = []
+    for index in range(16):
+        image = base.copy()
+        draw = ImageDraw.Draw(image)
+        phase = 2 * pi * index / 16
+        radius = 90 + round(6 * sin(phase))
+        draw.ellipse((540-radius, 710-radius, 540+radius, 710+radius), outline=CYAN, width=5)
+        if kind in ('notice', 'missed'):
+            color = YELLOW if kind == 'notice' else '#FF637D'
+            draw.line((510, 679, 570, 741), fill=color, width=13)
+            draw.line((570, 679, 510, 741), fill=color, width=13)
+        else:
+            x, y = 540 + round(17 * sin(phase)), 710 - round(9 * cos(phase))
+            draw.ellipse((x-50, y-50, x+50, y+50), fill=WHITE, outline=CYAN, width=3)
+            draw.polygon([(x+22*cos(2*pi*i/5-pi/2), y+22*sin(2*pi*i/5-pi/2))
+                          for i in range(5)], fill=NAVY)
+        frames.append(image)
+    palette = frames[0].quantize(colors=128)
+    indexed = [frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames]
+    output = BytesIO()
+    indexed[0].save(output, 'GIF', save_all=True, append_images=indexed[1:],
+                    duration=120, loop=0, optimize=True)
+    return output.getvalue()
+
+
 def card(kind, view):
     if kind not in INFORMATIONAL_KINDS:
         raise ValueError('Unsupported informational card kind')
     canvas = Canvas()
-    {'gold': gold, 'report': report, 'agenda': agenda, 'academy': academy}[kind](canvas, view)
+    {'gold': gold, 'report': report, 'agenda': agenda, 'academy': academy, 'live': live,
+     'best': fixture_information, 'studio': fixture_information}[kind](canvas, view)
     canvas.footer()
     return canvas.jpeg()
