@@ -1,18 +1,65 @@
 """Aggregate saved, individual badge decisions; never grant a badge or reprice."""
 from collections import Counter
 from multimarket_model import stamp
-from opportunity_policy import goal_market
+from opportunity_policy import goal_market, RULES_REVISION, GOLD_EV_LOW_FLOOR_PCT
 from platinum_policy import flow_rejections, LIMITS
 from quote_sources import fresh
 from v7_archive import valid_snapshot
 from v7_probability import finite, price_identity, price_usable
+from v7_decision import TRIAD_LIMITS, compatible
 
 
 def empty_funnel():
     return {key: Counter() for key in (
         'counts', 'slot_tiers', 'quote_statuses', 'provider_age_hours',
         'gold_rejections', 'gold_only_rejection', 'confirmation_rejections',
-        'platinum_flow_rejections', 'gold_rule_revisions', 'by_role', 'by_market')}
+        'platinum_flow_rejections', 'gold_rule_revisions', 'cache_gate_counterfactual',
+        'source_gold_rejections', 'by_role', 'by_market')}
+
+
+def cache_counterfactual(role, pick, row, source, snapshot, *, fresh_now, same_price):
+    """Count a bounded hypothetical exception; do not alter the elected contract."""
+    result = Counter()
+    gold = source.get('opportunity') or {}
+    reasons = set(gold.get('reasons') or [])
+    if (gold.get('rules_revision') != RULES_REVISION or not source.get('prematch_stable')
+            or 'v7_quote_unusable' not in reasons):
+        return result
+    # The existing selected-contract extension waives market only; keep every
+    # numeric, statistical, opposite-value and price check from the sealed row.
+    extended = goal_market(source) is None
+    if extended:
+        reasons.discard('market')
+    if reasons != {'v7_quote_unusable'}:
+        return result
+    result['source_gold_checks_except_retained_veto_pass'] += 1
+    if not fresh_now or not same_price:
+        return result
+    result['also_current_premium_clock_and_same_price'] += 1
+    minimum = gold.get('entry_min_ev_low_pct')
+    low, ev, p = row.get('ev_low'), row.get('ev'), row.get('calibrated')
+    required = minimum + (GOLD_EV_LOW_FLOOR_PCT if extended else 0.) if finite(minimum) else None
+    if (not all(finite(v) for v in (required, low, ev, p)) or ev <= 0
+            or 100*low + 1e-9 < required or row.get('supported') is not True
+            or row.get('opposite_conflict_flag')
+            or (row.get('confirmation') or {}).get('value_qualified') is not True
+            or pick.get('probability') != p):
+        return result
+    result['also_existing_value_checks_pass'] += 1
+    floor, lower, upper = TRIAD_LIMITS.get(role, (2., 0., 0.))
+    odd = pick.get('odd')
+    if not finite(odd) or not floor <= p <= 1 or not lower <= odd <= upper:
+        return result
+    held = [other['market_id'] for name, other in (snapshot.get('triad') or {}).items()
+            if name != role and other and not other.get('study_only') and not other.get('observation_only')]
+    try:
+        coherent = compatible(pick['market_id'], *held)
+    except (ValueError, KeyError, TypeError):
+        coherent = False
+    if coherent:
+        result['also_existing_role_limits_and_confirmed_picks_coherent'] += 1
+        result['of_these_currently_marked_study'] += pick.get('study_only') is True
+    return result
 
 
 def add_match(funnel, match, observed_at):
@@ -87,6 +134,9 @@ def add_match(funnel, match, observed_at):
         funnel['provider_age_hours'][age] += 1
         gold = source.get('opportunity') or {}
         funnel['gold_rule_revisions'][gold.get('rules_revision') or 'missing'] += 1
+        funnel['source_gold_rejections'].update(set(gold.get('reasons') or []))
+        funnel['cache_gate_counterfactual'].update(cache_counterfactual(
+            role, pick, row, source, snapshot, fresh_now=premium_clock, same_price=same_price))
         audit = pick.get('selected_contract_badge') or {}
         reasons = set(audit['gold_reasons'] if 'gold_reasons' in audit else gold.get('reasons') or [])
         funnel['gold_rejections'].update(reasons)
