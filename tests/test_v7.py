@@ -316,8 +316,9 @@ class MathAndRouting(unittest.TestCase):
                 self.assertEqual(matrix[policy]['best_market_id'], FT)
             primary = snapshot['triad']['most_probable']
             self.assertEqual(primary['market_id'], FT)
-            self.assertEqual(primary['tier'], 'PLATINUM')
-            self.assertEqual(primary['badge'], '★ PLATINUM')
+            self.assertEqual(primary['tier'], 'GOLD')
+            self.assertEqual(primary['badge'], '● GOLD')
+            self.assertIn('price_corroboration_missing',primary['selected_qualification']['platinum_reasons'])
             self.assertEqual(primary['odd'], over['odd'])
             self.assertEqual(primary['horizon'], 'FT')
             self.assertEqual(fixture['display']['primary_choice'], primary)

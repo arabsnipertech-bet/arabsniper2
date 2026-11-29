@@ -487,6 +487,7 @@ def analyse_prices(row, offers, as_of, kickoff, allow_cached=False):
     row['quote_adapter_version'] = HANDICAP_ADAPTER_VERSION
     row.update(speed_pp_per_hour=None, selected_margin_pct=None, selected_margin_delta_pp=None, selected_market_fair_pct=None,
                selected_movement=None, selected_market_odds=None, opening_market_odds=None, audit_partitions=None,
+               price_observation_evidence=None,
                opening_delta_pct=None, delta_pct=None, delta_basis='last_leg', oci_state='missing',
                movement_confirmed=False, fair_direction_coherent=False, prematch_stable=False)
     now = stamp(as_of)
@@ -605,6 +606,19 @@ def analyse_prices(row, offers, as_of, kickoff, allow_cached=False):
         opening_basis='first_complete_observed_same_operator',
         opening=audit_point(own_trace[0]), current=audit_point(own_trace[-1]))
         if best['complete'] and own_trace else None)
+    # Distinct, actual provider observations only. No new observation timestamp
+    # is assigned by a cached repricing, and no model-derived price is stored.
+    if not synthetic and best['complete']:
+        observations = []
+        for offer in compatible:
+            points = (offer.get('trace') or [])[-2:] if offer['bookmaker_id'] == best['bookmaker_id'] else (offer.get('trace') or [])[-1:]
+            for point in points:
+                if set(point.get('odds') or {}) != set(offer['odds']):
+                    continue
+                observations.append(dict(audit_point(point), bookmaker_id=offer['bookmaker_id'],
+                    bet_id=offer['bet_id'], spec=deepcopy(row['spec']), complete=True))
+        row['price_observation_evidence'] = dict(id='OBSERVED_COMPLETE_PRICE_POINTS_V1',
+            source_market_id=row['id'], spec=deepcopy(row['spec']), observations=observations)
     if row['spec']['kind'] == 'result' and row['period'] == 'ft' and best['complete'] and own_trace:
         row['opening_market_odds'] = dict(own_trace[0]['odds'])
     own_margin_delta = (fair(own_trace[-1]['odds'])[1] - fair(own_trace[0]['odds'])[1]

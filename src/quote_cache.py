@@ -15,7 +15,7 @@ PRICE_FIELDS = ('odd', 'first_odd', 'opening_odd', 'opening_delta_pct', 'first_o
     'movement_confirmed', 'fair_direction_coherent', 'speed_pp_per_hour', 'fair_delta_pp', 'paired_books', 'agreeing_books',
     'market_behavior', 'category', 'category_reason', 'quote_adapter_version',
     'quote_source', 'quote_executable', 'quote_provenance', 'fair_basis', 'opening_market_odds',
-    'prematch_stable')
+    'prematch_stable', 'audit_partitions', 'price_observation_evidence')
 
 
 def valid_number(value):

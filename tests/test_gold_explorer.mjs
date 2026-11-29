@@ -5,7 +5,16 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {explorerRoute} from '../workers/stripe-access/explorer.mjs';
 import {sessionEmail} from '../workers/stripe-access/auth.mjs';
-import {matches,rank,goalRows,outcome,statistics,historyRows,romeDay} from '../web/explorer-core.mjs';
+import {matches,rank,goalRows,outcome,statistics,historyRows,romeDay,qualifiedTier} from '../web/explorer-core.mjs';
+test('Individual grade expires without rewriting an archived tier or its offered price',()=>{
+ const p={tier:'PLATINUM',odd:2.1,selected_qualification:{policy_id:'SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1',gold_valid_until:'2026-11-29T15:00:00Z',platinum_valid_until:'2026-11-29T14:45:00Z'}};
+ const saved=JSON.stringify(p);
+ assert.equal(qualifiedTier(p,Date.parse('2026-11-29T14:40:00Z')),'PLATINUM');
+ assert.equal(qualifiedTier(p,Date.parse('2026-11-29T14:45:00Z')),'GOLD');
+ assert.equal(qualifiedTier(p,Date.parse('2026-11-29T15:00:00Z')),'BLU');
+ assert.equal(qualifiedTier(p,Date.parse('2026-11-30T15:00:00Z'),true),'PLATINUM');
+ assert.equal(JSON.stringify(p),saved);
+});
 const origin='https://arabsniperbet.com',now=1800000000;
 const hash=s=>createHash('sha256').update(s).digest('hex');
 function setup(){

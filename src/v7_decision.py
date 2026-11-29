@@ -25,6 +25,8 @@ from v7_probability import (BASE_WEIGHT, VERSION, blend_rates, fair_inputs, fini
 from v7_recent_selection import POLICY_ID as LATEST_PREMATCH_POLICY, save as save_latest_selection
 from v7_over15_deficit import single_deficit, priority_bonus, explain as explain_deficit
 from v7_confirmation import confirmation, oci_context
+from selected_qualification import (POLICY_ID as SELECTED_BADGE_POLICY, evaluate_selected,
+                                    current_pick)
 
 GOAL = {
     name: market_id(specification('total', period, 'over', line))
@@ -335,6 +337,9 @@ def selection_motivation(row, reason, relaxed):
         'GOLD': 'Criteri Gold superati',
         'BLU': 'Spunto Blu',
     }.get(row['tier'], 'Osservazione di mercato')
+    if (row.get('selected_qualification') or {}).get('policy_id') == SELECTED_BADGE_POLICY:
+        summary = {'GOLD':'Statistica e valore prudente al prezzo osservato',
+                   'PLATINUM':'Valore prudente, sensibilità e riscontri di prezzo verificati'}.get(row['tier'],summary)
     if reason in ('solo_studio', 'stima_modello'):
         summary = ('Studio · scelta compatibile per probabilità V7' if relaxed else
                    'Studio · probabilità e fascia quota del ruolo')
@@ -1376,6 +1381,29 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
         if pick:
             record = records[pick['market_id']]
             promote_selected_contract(pick, record, sources[record['source_market_id']], as_of)
+    if (recent_selection or {}).get('enabled') is not False:
+        for role,pick in triad.items():
+            if not pick:
+                continue
+            key = pick['market_id']; record = records[key]; source = sources[record['source_market_id']]
+            held = [other['market_id'] for name,other in triad.items() if name != role and other
+                    and not other.get('study_only') and not other.get('observation_only')]
+            proof = evaluate_selected(role,pick,record,source,as_of,meta['kickoff'],
+                                      matrix['v7_sensitivity'],TRIAD_LIMITS,compatible(key,*held))
+            pick['selected_qualification'] = record['selected_qualification'] = proof
+            pick['selected_contract_badge'] = dict(policy=SELECTED_BADGE_POLICY,
+                gold_reasons=proof['gold_reasons'],platinum_reasons=proof['platinum_reasons'])
+            if proof['tier'] in ('GOLD','PLATINUM'):
+                record['tier'] = proof['tier']
+                pick.update(tier=proof['tier'],badge=BADGES[proof['tier']],study_only=False,observation_only=False)
+                record['confirmation'] = confirmation(json.loads(key),record,source,as_of,meta['kickoff'],
+                                                       pick=pick,patterns=observed_patterns)
+                pick['confirmation'] = record['confirmation']
+                pick['motivation'] = selection_motivation(record,role,False)
+                signals[SIGNAL_ROLES[role]] = pick
+            elif pick.get('tier') in ('GOLD','PLATINUM'):
+                pick.update(tier='BLU',badge=BADGES['BLU'])
+                record['tier'] = 'BLU'
     for tier_name in ('gold','platinum'):
         signals[tier_name] = next((p for p in triad.values() if p and not p.get('observation_only')
                                    and p['tier'] == tier_name.upper()),None)
@@ -1384,6 +1412,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                default='BLU' if niches or any(row['tier'] for row in records.values()) else None)
     payload = dict(version=VERSION, status='published', fixture_id=str(meta['fixture_id']),
                    decision_quality_policy=DECISION_QUALITY_POLICY, price_upgrades=price_upgrades,
+                   selected_badge_policy=SELECTED_BADGE_POLICY if (recent_selection or {}).get('enabled') is not False else None,
                    qualification_policy=POSITIVE_ALTERNATIVES_POLICY,
                    study_selection_policy=STUDY_SELECTION_POLICY,
                    captured_at=utc(at), kickoff=utc(kickoff), statistics_at=utc(statistics_at),
@@ -1432,11 +1461,12 @@ def stored_offers(assessment, fixture, as_of):
         return
     rows = {row['id']: row for row in matrix.get('rows', [])}
     for role in TRIAD_MARKETS:
-        pick = triad.get(role) or {}
+        pick = current_pick(triad.get(role) or {},as_of)
         source = rows.get(pick.get('source_market_id')) or {}
         market = (snapshot.get('markets') or {}).get(pick.get('market_id')) or {}
         if (not pick.get('study_only') and pick.get('tier') in TIER_RANK and source.get('probability_model') == VERSION
-                and (not source.get('prematch_stable') or pick['tier'] == 'BLU')
+                and (not source.get('prematch_stable') or pick['tier'] == 'BLU'
+                     or (pick.get('selected_qualification') or {}).get('policy_id') == SELECTED_BADGE_POLICY)
                 and source['id'] == market.get('source_market_id')
                 and pick.get('odd') == source.get('odd') == market.get('odd')
                 and finite(pick.get('probability')) and pick['probability'] == market.get('calibrated')

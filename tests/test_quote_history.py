@@ -185,9 +185,13 @@ class RawAcquisition(unittest.TestCase):
 
     def test_new_collector_and_journal_changes_require_actual_fast_collection(self):
         from refresh_opportunities import cached_refresh_safe
-        for changed in ('src/odds_collection.py', 'src/quote_history.py', 'src/quote_cache.py'):
+        for changed in ('src/odds_collection.py', 'src/quote_history.py'):
             self.assertFalse(cached_refresh_safe([changed, 'src/matrix_quotes.py']))
             self.assertIn("- '"+changed+"'", (ROOT/'.github/workflows/fast_scan.yml').read_text())
+        # Retaining immutable price-evidence fields in the existing cache
+        # requires repricing, but no new provider observation.
+        self.assertTrue(cached_refresh_safe(['src/quote_cache.py','src/matrix_quotes.py']))
+        self.assertIn("- 'src/quote_cache.py'",(ROOT/'.github/workflows/fast_scan.yml').read_text())
 
     def test_schedule_acquisition_precedes_failed_statistics_and_gold_keeps_real_1x2(self):
         from contextlib import ExitStack
