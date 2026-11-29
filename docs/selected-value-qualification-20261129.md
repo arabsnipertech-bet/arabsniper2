@@ -56,3 +56,18 @@ Questi sono livelli di evidenza e requisiti di prodotto, non soglie già calibra
 su un campione indipendente né garanzie di vincita. La nuova policy è identificata
 nelle fotografie future per verificarne calibrazione ed esiti senza alterare le
 scelte passate. Due riscontri di prezzo non dimostrano da soli migliori previsioni.
+
+## Compatibilità dell'archivio PLATINUM
+
+Il journal verifica le nuove proposte con la policy che le ha promosse, leggendo
+la fotografia V7 sigillata e riproducendo la prova al suo orario originale.
+Controlla fonte, prezzo, riscontri, sensibilità, scelta pubblicata e identità della
+prova; orari equivalenti UTC/Italia sono lo stesso istante. Nessuna nuova quota
+o osservazione viene attribuita al passaggio nell'archivio.
+
+Le fotografie del vecchio flusso restano nella loro coorte originale. Le nuove
+conservano il proprio ID di policy, il sigillo V7, la proposta primaria e tutte
+le singole PLATINUM selezionate. Anche il ritiro di una proposta viene registrato,
+senza recuperare una scelta precedente. I report separano gli ID delle policy.
+La verifica di rilascio include il passaggio attraverso l'archiviatore PLATINUM;
+il test del journal completo copre anche il caso positivo privo di OCI.
