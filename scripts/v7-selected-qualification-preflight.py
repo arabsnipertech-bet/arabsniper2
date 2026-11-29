@@ -35,7 +35,7 @@ NUMBERS = readonly.NUMBERS
 PICK_FIELDS = ('market_id','source_market_id','probability','odd','ev','ev_low','model_fair_odd','quote_state')
 
 
-def compare(match, baseline):
+def compare(match, baseline, *, verify_policy_journal=False):
     meta = match.get('fixture') or {}
     assessment = match.get('multimarket') or {}
     saved = (assessment.get('matrix') or {}).get('v7') or {}
@@ -51,7 +51,8 @@ def compare(match, baseline):
                    commitments=deepcopy(saved.get('triad_commitments') or {}))
     with patch.object(socket.socket,'connect',side_effect=AssertionError('Replay network forbidden')):
         before = baseline.capture(deepcopy(assessment),deepcopy(meta),at,**deepcopy(options))
-        after = capture(deepcopy(assessment),deepcopy(meta),at,**deepcopy(options))
+        candidate = deepcopy(assessment)
+        after = capture(candidate,deepcopy(meta),at,**deepcopy(options))
     assert match == original, 'Frozen source was mutated'
     assert before and after, 'A valid snapshot failed to replay'
     for field in ('raw_rates','statistics','market_projection','rates','weight'):
@@ -61,6 +62,19 @@ def compare(match, baseline):
         assert all(old.get(k) == after['markets'][key].get(k) for k in NUMBERS), 'Price or probability changed'
         if key in saved['markets'] and any(old.get(k) != saved['markets'][key].get(k) for k in NUMBERS):
             return dict(status='compact_inputs_not_numerically_reproducible')
+    journal_choices = 0
+    if verify_policy_journal:
+        from platinum_audit import capture as archive_platinum
+        candidate['matrix']['v7'] = after
+        # Mirror the publication fields which build_board writes after capture.
+        for name,field in (('gold','opportunity_policy'),('platinum','platinum_policy')):
+            candidate['matrix'][field]['published_market_id'] = ((after.get('signals') or {}).get(name) or {}).get('source_market_id')
+        with patch.object(socket.socket,'connect',side_effect=AssertionError('Replay network forbidden')):
+            journal = {}
+            assert archive_platinum(journal,dict(match,multimarket=candidate),at), 'Platinum journal did not freeze the decision'
+        frozen = journal['fixtures'][str(meta['fixture_id'])]['snapshots'][0]
+        assert frozen['policy_id'] == POLICY_ID and frozen['forecast_sha256'] == after['sha256']
+        journal_choices = len(frozen['selected_choices'])
     changes, gold, platinum, corroboration = Counter(), Counter(), Counter(), Counter()
     for role, old in before['triad'].items():
         new = after['triad'].get(role)
@@ -75,6 +89,7 @@ def compare(match, baseline):
         evidence = proof.get('price_corroboration') or {}
         corroboration['confirmed' if evidence.get('confirmed') else 'missing_or_insufficient'] += 1
     return dict(status='verified', markets=len(after['markets']), transitions=dict(changes),
+                journal_verified=verify_policy_journal,journal_platinum_choices=journal_choices,
                 gold_reasons=dict(gold), platinum_reasons=dict(platinum), price_evidence=dict(corroboration))
 
 
@@ -83,6 +98,7 @@ def main():
     parser.add_argument('--base-ref',required=True)
     parser.add_argument('--target-day',required=True)
     parser.add_argument('--max-fixtures',type=int,default=192)
+    parser.add_argument('--verify-policy-journal',action='store_true')
     args = parser.parse_args()
     assert re.fullmatch('[a-f0-9]{40}',args.base_ref) and 1 <= args.max_fixtures <= 256
     code = subprocess.check_output(['git','show',args.base_ref+':src/v7_decision.py'],cwd=ROOT,text=True)
@@ -98,7 +114,7 @@ def main():
     path = f'data/arab_quote_day{ahead+1}.json'
     assert path in index, 'Target feed absent from checkpoint'
     states, transitions, gold, platinum, evidence = (Counter() for _ in range(5))
-    checked = markets = attempted = 0
+    checked = markets = attempted = journals = platinum_choices = 0
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         restore_subset(source,'arabsniper-gold',root,index,[path],fast_restore=True)
@@ -110,11 +126,13 @@ def main():
             if not kickoff or kickoff <= now or kickoff.astimezone(ROME).date() != target:
                 continue
             attempted += 1
-            result = compare(match,baseline)
+            result = compare(match,baseline,verify_policy_journal=args.verify_policy_journal)
             states[result['status']] += 1
             if result['status'] == 'verified':
                 checked += 1
                 markets += result['markets']
+                journals += result['journal_verified']
+                platinum_choices += result['journal_platinum_choices']
                 transitions.update(result['transitions'])
                 gold.update(result['gold_reasons'])
                 platinum.update(result['platinum_reasons'])
@@ -125,6 +143,7 @@ def main():
     report = dict(policy=POLICY_ID,base_ref=args.base_ref,target_day=str(target),
         measured_at=now.isoformat(),source_sha256=initial,fixtures=checked,markets=markets,
         coverage_states=dict(states),transitions=dict(transitions),gold_reasons=dict(gold),
+        verified_policy_journals=journals,verified_platinum_choices=platinum_choices,
         platinum_reasons=dict(platinum),price_evidence=dict(evidence),
         selections_probabilities_prices_lambdas_unchanged=True,base_market_weight=.8,
         football_requests=0,remote_writes=0,originals_unchanged=True,r2_gets=source.gets,r2_bytes=source.bytes)
