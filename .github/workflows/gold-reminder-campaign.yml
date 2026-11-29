@@ -41,9 +41,10 @@ jobs:
           from zoneinfo import ZoneInfo
           from urllib.request import Request, build_opener, HTTPRedirectHandler
           from urllib.parse import urlsplit
-          import boto3
+          import boto3, requests
           from botocore.config import Config
           from publisher_v71.storage import Storage
+          from publisher_v71.stadium_cards import card
           
           class SafeFailure(Exception):
               pass
@@ -72,12 +73,27 @@ jobs:
               token = os.environ.get("BOT_TOKEN", "").strip()
               if not re.fullmatch(r"\d+:[A-Za-z0-9_-]+", token):
                   raise SafeFailure("Bot credential unavailable.")
-              def tg(method, data=None):
-                  if method not in {"getMe","getChat","getChatMember","getChatMemberCount","getWebhookInfo","sendMessage","pinChatMessage"}:
+              def tg(method, data=None, photo=None):
+                  if method not in {"getMe","getChat","getChatMember","getChatMemberCount","getWebhookInfo","sendPhoto","pinChatMessage"}:
                       raise SafeFailure("Unsupported Telegram operation.")
-                  result = remote(Request("https://api.telegram.org/bot" + token + "/" + method,
-                      data=json.dumps(data or {}, ensure_ascii=False).encode("utf-8"),
-                      headers={"Content-Type":"application/json"}, method="POST"))
+                  if method == "sendPhoto":
+                      if not photo:
+                          raise SafeFailure("Gold graphic unavailable; no message sent.")
+                      fields = {key:json.dumps(value, ensure_ascii=False) if isinstance(value, dict) else value
+                                for key,value in (data or {}).items()}
+                      try:
+                          response = requests.post("https://api.telegram.org/bot" + token + "/sendPhoto",
+                              data=fields, files={"photo":("gold-information.jpg",photo,"image/jpeg")},
+                              timeout=25, allow_redirects=False)
+                          if response.status_code != 200:
+                              raise SafeFailure("Telegram photo response unconfirmed.")
+                          result = response.json()
+                      except Exception:
+                          raise SafeFailure("Remote response unconfirmed; no automatic resend.") from None
+                  else:
+                      result = remote(Request("https://api.telegram.org/bot" + token + "/" + method,
+                          data=json.dumps(data or {}, ensure_ascii=False).encode("utf-8"),
+                          headers={"Content-Type":"application/json"}, method="POST"))
                   if result.get("ok") is not True:
                       raise SafeFailure("Telegram operation rejected.")
                   return result["result"]
@@ -153,6 +169,9 @@ jobs:
                   "⭐ Pagina Gold:\nhttps://arabsniperbet.com/gold-dashboard-live.html\n\n" +
                   "🤖 Bot:\nhttps://t.me/ArabSniperBot\n\n" +
                   "🌐 Sito:\nhttps://arabsniperbet.com/")
+              if len(text.encode("utf-16-le")) // 2 > 1024:
+                  raise SafeFailure("Gold caption exceeds Telegram's limit; no message sent.")
+              image = card("gold", {})
               post_id = "telegram/gold/" + day
               for attempt in range(6):
                   with store.cycle(datetime.now(timezone.utc)) as acquired:
@@ -184,15 +203,16 @@ jobs:
                           store.state["posts"][post_id]=post
                           store.save()
                           try:
-                              sent=tg("sendMessage",{
-                                  "chat_id":chat["id"],"text":text,"link_preview_options":{"is_disabled":True},
+                              sent=tg("sendPhoto",{
+                                  "chat_id":chat["id"],"caption":text,
                                   "reply_markup":{"inline_keyboard":[
                                       [{"text":"🎁 Richiedi i 7 giorni gratuiti","url":"https://t.me/ArabSniperBot"}],
                                       [{"text":"⭐ Apri Gold","url":"https://arabsniperbet.com/gold-dashboard-live.html"},
                                        {"text":"🌐 Visita il sito","url":"https://arabsniperbet.com/"}]
                                   ]}
-                              })
-                              if sent.get("chat",{}).get("id")!=chat["id"] or not sent.get("message_id") or sent.get("text")!=text:
+                              }, photo=image)
+                              if (sent.get("chat",{}).get("id")!=chat["id"] or not sent.get("message_id")
+                                      or sent.get("caption")!=text or not sent.get("photo")):
                                   raise SafeFailure("Delivery result uncertain.")
                           except Exception:
                               post.update(status="uncertain",reason="manual_campaign_delivery_unconfirmed")
