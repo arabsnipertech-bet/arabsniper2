@@ -27,3 +27,10 @@ esportate identita delle partite, quote o probabilita future.
 
 Probabilita, lambda, peso 0,80, limiti di ingresso e motore restano invariati.
 Le soglie non vengono allentate sulla base di vincite osservate a posteriori.
+
+`cache_gate_counterfactual` e una simulazione separata: conta i contratti gia
+scelti che passerebbero i controlli numerici GOLD rimuovendo soltanto il veto
+cache, con prezzo identico e ancora entro la finestra premium. Mantiene anche
+la soglia prudente prevista per i mercati estesi, i limiti dello slot e la
+compatibilita con le selezioni confermate. Il flag Studio viene contato,
+non modificato; nessun contratto viene promosso dalla diagnostica.

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'src/gold_policy_diagnostics.py'
+      - 'src/v7_badge_diagnostics.py'
       - '.github/workflows/gold-policy-diagnostics.yml'
 permissions:
   contents: read

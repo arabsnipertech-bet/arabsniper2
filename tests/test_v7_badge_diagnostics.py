@@ -7,7 +7,7 @@ import unittest
 sys.path[:0] = [str(Path(__file__).parents[1]/'src'), str(Path(__file__).parent)]
 from test_v7 import assessment, AT, META, START
 from quote_cache import mark_stable
-from v7_badge_diagnostics import add_match, empty_funnel
+from v7_badge_diagnostics import add_match, empty_funnel, cache_counterfactual
 from v7_decision import capture, fingerprint
 
 
@@ -24,6 +24,34 @@ def fixture(retained=False, provider_time=None):
 
 
 class BadgeDiagnostics(unittest.TestCase):
+    def cache_case(self):
+        from test_selected_contract_badges import SelectedContractBadges
+        from lateral_matrix import specification
+        pick, row, source = SelectedContractBadges().fixture(specification('btts','ft','yes'))
+        source['prematch_stable'] = True
+        source['opportunity']['reasons'].append('v7_quote_unusable')
+        pick.update(probability=row['calibrated'], study_only=True, observation_only=True)
+        return pick, row, source, {'triad': {'most_probable': pick}}
+
+    def test_cache_counterfactual_preserves_every_numeric_and_role_requirement(self):
+        pick, row, source, snap = self.cache_case(); before = deepcopy((pick,row,source,snap))
+        result = cache_counterfactual('most_probable',pick,row,source,snap,fresh_now=True,same_price=True)
+        self.assertEqual(result['also_existing_role_limits_and_confirmed_picks_coherent'],1)
+        self.assertEqual(result['of_these_currently_marked_study'],1)
+        self.assertEqual((pick,row,source,snap),before)
+        row['ev_low'] = .0199
+        result = cache_counterfactual('most_probable',pick,row,source,snap,fresh_now=True,same_price=True)
+        self.assertEqual(result['also_existing_value_checks_pass'],0)
+
+    def test_cache_counterfactual_does_not_waive_other_failures_or_old_price_clocks(self):
+        pick,row,source,snap = self.cache_case()
+        for field in ('fresh_now','same_price'):
+            flags = dict(fresh_now=True,same_price=True); flags[field]=False
+            self.assertEqual(cache_counterfactual('most_probable',pick,row,source,snap,**flags)
+                             ['also_existing_value_checks_pass'],0)
+        source['opportunity']['reasons'].append('history')
+        self.assertFalse(cache_counterfactual('most_probable',pick,row,source,snap,fresh_now=True,same_price=True))
+
     def test_diagnosis_keeps_exact_sources_and_forecasts_and_exports_only_aggregates(self):
         match = fixture(True); before = deepcopy(match)
         funnel = empty_funnel(); add_match(funnel, match, AT)
