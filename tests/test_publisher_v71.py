@@ -562,7 +562,7 @@ class PublisherTests(TestCase):
                 if expected != 'photo':
                     self.assertEqual((name, mime, media['type']), (expected + '.gif', 'image/gif', 'animation'))
                     image = Image.open(BytesIO(content))
-                    self.assertEqual((image.format, image.size), ('GIF', (640, 640)))
+                    self.assertEqual((image.format, image.size), ('GIF', (1080, 1350)))
                     self.assertTrue(image.is_animated)
                 if expected == 'missed':
                     self.assertIn('RIGORE SBAGLIATO · Casa · 13′', media['caption'])
@@ -598,7 +598,7 @@ class PublisherTests(TestCase):
         telegram = Telegram('fake')
         post = {'kind': 'live', 'edit_id': '181', 'text': 'RIGORE SBAGLIATO · 0–1',
                 'view': {'animation': 'missed', 'home': 0, 'away': 1, 'status': 'Primo tempo'}}
-        with (mock.patch('telegram_live_art.animation', return_value=b'GIF89a') as art,
+        with (mock.patch('publisher_v71.stadium_cards.animation', return_value=b'GIF89a') as art,
               mock.patch.object(telegram, 'call', side_effect=[
                   DeliveryError('rejected', 'telegram_http_400'), None]) as api):
             self.assertEqual(telegram.send(post, b'score-card')['id'], '181')

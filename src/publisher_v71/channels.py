@@ -96,7 +96,7 @@ class Telegram:
                 and hook.get('pending_update_count', 0) < 20)
 
     def edit_media(self, post, image, target):
-        from telegram_live_art import animation
+        from .stadium_cards import animation
 
         def replace(kind, filename, content, mime):
             media = json.dumps({'type': kind, 'media': 'attach://live_card', 'caption': post['text']},
