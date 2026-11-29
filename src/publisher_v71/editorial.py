@@ -247,6 +247,10 @@ def block(draw, text, x, y, width, size, color, style='regular', max_lines=4):
 
 
 def card(kind, view):
+    from .stadium_cards import INFORMATIONAL_KINDS, card as informational_card
+
+    if kind in INFORMATIONAL_KINDS:
+        return informational_card(kind, view)
     label, title, lines = presentation(kind, view)
     image = Image.new('RGB', (1080, 1350), BACKGROUND)
     draw = ImageDraw.Draw(image)
