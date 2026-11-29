@@ -5,6 +5,12 @@ export const numeric=v=>typeof v==='number'&&Number.isFinite(v);
 const formatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'});
 export const romeDay=t=>formatter.format(t);
 export const fresh=(r,now=Date.now())=>r.quote_usable&&Date.parse(r.quote_valid_until)>now;
+export function qualifiedTier(row,now=Date.now(),historical=false){
+ const proof=row.selected_qualification;
+ if(historical||proof?.policy_id!=='SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1'||!['GOLD','PLATINUM'].includes(row.tier))return row.tier;
+ if(!(now<Date.parse(proof.gold_valid_until)))return 'BLU';
+ return row.tier==='PLATINUM'&&!(now<Date.parse(proof.platinum_valid_until))?'GOLD':row.tier;
+}
 export function matches(r,f,now=Date.now(),historical=false){
  if(f.team&&!(text(r.home)+' '+text(r.away)).toLocaleLowerCase('it').includes(f.team.toLocaleLowerCase('it')))return false;
  for(const [key,field] of [['league','league'],['market','label'],['reliability','reliability'],['category','category']])if(f[key]&&text(r[field])!==f[key])return false;

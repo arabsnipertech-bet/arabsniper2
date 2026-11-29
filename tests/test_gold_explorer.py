@@ -46,6 +46,19 @@ class Projection(unittest.TestCase):
     def publish(self,match=None,phase='night',at=AT,**kwargs):
         e.publish(self.store,'bucket',self.root,[{'matches':[match or fixture()]}],phase,now=at,**kwargs)
     def history(self):return self.store.read('days/2026-11-17.json')
+    def test_current_individual_grade_expires_but_snapshot_and_contract_stay_original(self):
+        from selected_qualification import POLICY_ID
+        original=fixture()
+        proof=dict(policy_id=POLICY_ID,gold_valid_until=(AT+timedelta(minutes=45)).isoformat(),
+                   platinum_valid_until=(AT+timedelta(minutes=30)).isoformat())
+        original['multimarket']['matrix']['v7']['markets'][KEY].update(tier='PLATINUM',selected_qualification=proof)
+        resign(original);before=copy.deepcopy(original)
+        self.assertEqual(e.project_match(original,AT)[0]['tier'],'PLATINUM')
+        self.assertEqual(e.project_match(original,AT+timedelta(minutes=30))[0]['tier'],'GOLD')
+        row=e.project_match(original,AT+timedelta(minutes=45))[0]
+        self.assertEqual(row['tier'],'BLU');self.assertTrue(row['observation_only'])
+        self.assertEqual((row['odd'],row['probability']),(2.,.6))
+        self.assertEqual(original,before)
     def test_authentic_fields_and_no_source_mutation(self):
         original=fixture();matrix=original['multimarket']['matrix']
         matrix['v7']['markets'][KEY].update(origin_badge='Valore +EV (20,0%)',origin_tooltip='Motivo originale Gold')

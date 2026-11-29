@@ -208,6 +208,18 @@ jobs:
           python-version: '3.11'
       - run: pip install requests ijson==3.6.0 cryptography 'Pillow>=11,<13' 'PyNaCl>=1.5,<2'
       - run: python -m unittest discover -s tests -v
+      - name: Verify individual Gold and Platinum on sealed prematch inputs
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && github.event.pull_request.head.ref == 'fix/v7-evidence-based-badges-20261129'
+        timeout-minutes: 5
+        env:
+          R2_ACCOUNT_ID: dfdb02b4139b31c0ab4456a50eb371a2
+          R2_BUCKET: arabsniper-gold
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          python -m pip install boto3
+          git fetch --no-tags --depth=1 origin e6261165e2320447e04531bd76df07514a7183eb
+          python scripts/v7-selected-qualification-preflight.py --base-ref e6261165e2320447e04531bd76df07514a7183eb --target-day 2026-11-29
       - name: Verify selection reliability on frozen future Gold inputs
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && github.event.pull_request.head.ref == 'fix/v7-selection-reliability-20261128'
         timeout-minutes: 5

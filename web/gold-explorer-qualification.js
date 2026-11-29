@@ -108,7 +108,7 @@
    esc(choiceReason(value,q.type))+' '+q.facts.map(v=>'<span>'+esc(v)+'</span>').join('')+'</span>'+comparisonScale(value,context)+'</div>':'')+
    '';
  }
- function help(){return '<details class="v7-numbers-help"><summary>Che cos’è l’EV?</summary><p>L’EV è il rendimento medio stimato alla quota indicata. Con una probabilità del 50% e una quota di 2,10, il modello stima un EV +5%: in media 5 centesimi per euro su molte giocate simili. Una singola giocata può perdere.</p></details>';}
+ function help(){return '<details class="v7-numbers-help"><summary>Che cos’è l’EV?</summary><p>L’EV è il rendimento medio stimato alla quota indicata. Con una probabilità del 50% e una quota di 2,10, il modello stima un EV +5%: in media 5 centesimi per euro su molte giocate simili. Una singola giocata può perdere.</p><p>GOLD: supporto statistico, prezzo fresco e valore prudente. PLATINUM: anche statistica prematch concorde, sensibilità verificata e riscontri recenti sul prezzo. OCI descrive il movimento osservato e non certifica una vincita.</p></details>';}
  const api=Object.freeze({describe,render,help,proposalLabel});
  if(typeof module==='object'&&module.exports)module.exports=api;
  root.ArabV7Qualification=api;

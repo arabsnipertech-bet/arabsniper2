@@ -228,6 +228,8 @@ def results_for_day(store, day, at, fetched=None, previous=None):
                     measurement_protocol=MEASUREMENT_PROTOCOL,
                     measurement_config_sha256=snapshot['measurement'].get('config_sha256'),
                     decision_quality_policy=snapshot.get('decision_quality_policy'),
+                    selected_badge_policy=snapshot.get('selected_badge_policy'),
+                    selected_qualification=row.get('selected_qualification'),
                     model_weight=snapshot.get('weight'),
                     audit=(snapshot['measurement'].get('markets') or {}).get(key))
                 # This describes the latest saved election, never an imputed P

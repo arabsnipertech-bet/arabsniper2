@@ -15,6 +15,7 @@ from quote_sources import PREMATCH_HOURS
 from v7_archive import valid_snapshot
 from v7_decision import TRIAD_LIMITS, TRIAD_MARKETS, AWAY, compatible, confirmed_triad_coherent, stored_offers
 from v7_probability import finite, price_usable
+from selected_qualification import current_tier
 from selection_display_facts import selection_facts
 
 ROME = ZoneInfo('Europe/Rome')
@@ -164,7 +165,10 @@ def project_match(match, observed):
                   and stamp(source.get('quote_observed_at')) <= stamp(snap['captured_at']))
         ev, low = original.get('ev'), original.get('ev_low')
         confirmation = original.get('confirmation') or {}
-        observation = confirmation.get('observation_only') is True
+        proof = original.get('selected_qualification')
+        tier = current_tier(original.get('tier'),proof,observed.isoformat())
+        qualification_expired = tier == 'BLU' and original.get('tier') in ('GOLD','PLATINUM')
+        observation = qualification_expired or confirmation.get('observation_only') is True
         valid = bool(not observation and usable and original.get('supported') is True and original.get('tier')
                      and finite(ev) and ev > 0 and finite(low) and low >= 0)
         opposed = []
@@ -200,11 +204,12 @@ def project_match(match, observed):
                    category='official' if roles else 'alternative' if valid else
                    'observation' if original.get('supported') else 'unqualified',
                    roles=roles, official_references={role: official[role] for role in roles},
-                   tier=original.get('tier'), validated=valid, niche=bool(original.get('niche_id')),
+                   tier=tier, validated=valid, niche=bool(original.get('niche_id')),
                    quote=quote, quote_usable=bool(usable), quote_valid_until=expiry,
                    captured_at=snap['captured_at'], published_at=observed.isoformat(),
                    forecast_sha256=snap['sha256'], exclusions=original.get('edge_exclusions', []))
         row.update(selection_facts=selection_facts(spec, original, snap),
+                   selected_qualification=proof,
                    match_odds=prices, confirmation=confirmation, observation_only=observation,
                    coherence_status=relation, coherence_opposed_to=opposed,
                    coherence_forecast_sha256=snap['sha256'],

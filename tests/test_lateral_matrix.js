@@ -634,6 +634,21 @@ for(const label of ['● GOLD','Over 1,5 ST','[2° TEMPO]','54,0%','EV +13,4%'])
  assert(triadHtml.includes(label),label);
 assert.equal((triadHtml.match(/Nessun mercato idoneo/g)||[]).length,1);
 assert.match(triadHtml,/In attesa di una singola con quota bookmaker/);
+const evidenceMatch=structuredClone(triadMatch),evidenceMatrix=evidenceMatch.multimarket.matrix;
+evidenceMatrix.rows[0].prematch_stable=true;
+Object.assign(evidenceMatrix.v7.triad.most_probable,{tier:'PLATINUM',badge:'★ PLATINUM',
+ selected_qualification:{policy_id:'SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1',
+  gold_valid_until:new Date(triadNow+600000).toISOString(),
+  platinum_valid_until:new Date(triadNow+300000).toISOString()}});
+const evidenceOriginal=JSON.stringify(evidenceMatch);
+assert.equal(api.publishedView(evidenceMatch,triadNow).tier,'platinum');
+assert.equal(api.publishedView(evidenceMatch,triadNow+300000).tier,'gold');
+const evidenceExpired=api.publishedView(evidenceMatch,triadNow+600000);
+assert.equal(evidenceExpired.tier,'blu');
+assert.equal(evidenceExpired.triad.most_probable.signal.odd,2.10,'Badge expiry keeps the observed single price');
+assert.equal((api.triadPanel(evidenceExpired).match(/data-v7-slot=/g)||[]).length,3);
+assert.equal(api.publishedView(evidenceMatch,triadNow+7200000).tier,'platinum','The original prematch tier is history after kickoff');
+assert.equal(JSON.stringify(evidenceMatch),evidenceOriginal);
 triadRow.quote_observed_at=triadStart;
 assert.match(api.card(triadMatch,{}),/Quota da aggiornare/);
 assert(!api.card(triadMatch,{}).includes('Over 1,5 ST'));

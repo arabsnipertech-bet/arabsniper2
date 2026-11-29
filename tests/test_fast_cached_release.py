@@ -52,6 +52,15 @@ class CachedReleaseGraph(unittest.TestCase):
         self.commit('src/v7_decision.py')
         self.assertTrue(self.workflow_cached())
 
+    def test_individual_badge_release_including_readonly_probe_needs_no_provider_collection(self):
+        paths=['src/selected_qualification.py','src/v7_decision.py','src/matrix_quotes.py',
+               'src/quote_cache.py','src/v7_archive.py','src/refresh_opportunities.py','src/gold_explorer.py',
+               'scripts/v7-selected-qualification-preflight.py','.github/workflows/policy_tests.yml',
+               'web/gold-explorer.mjs','tests/test_selected_qualification.py',
+               'docs/selected-value-qualification-20261129.md']
+        self.assertTrue(cached_refresh_safe(paths))
+        self.assertFalse(cached_refresh_safe([*paths,'src/v7_probability.py']))
+
     def test_merged_policy_release_uses_saved_inputs(self):
         self.merge('src/v7_decision.py')
         self.assertTrue(self.workflow_cached())

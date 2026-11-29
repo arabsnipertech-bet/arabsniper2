@@ -944,7 +944,17 @@
   }
   const sources=new Map(rowsOf(m).map(row=>[row.id,row]));
   const kickoff=Date.parse(v7.kickoff),archived=kickoff<=now;
-  const pick=signal=>{
+  const pick=savedSignal=>{
+   let signal=savedSignal;
+   const proof=signal?.selected_qualification;
+   const evidencePolicy=proof?.policy_id==='SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1';
+   if(evidencePolicy&&!archived&&['GOLD','PLATINUM'].includes(signal.tier)){
+    if(!(now<Date.parse(proof.gold_valid_until))){
+     signal={...signal,tier:'BLU',badge:BADGES.blu,study_only:true,observation_only:true};
+    }else if(signal.tier==='PLATINUM'&&!(now<Date.parse(proof.platinum_valid_until))){
+     signal={...signal,tier:'GOLD',badge:BADGES.gold};
+    }
+   }
    const record=v7.markets?.[signal?.market_id];
    const source=sources.get(signal?.source_market_id);
    if(!record||!source||source.probability_model!==V7||record.source_market_id!==source.id||
@@ -956,7 +966,7 @@
     return {record,source,signal,reasons:signal.reasons||[]};
    }
    if(!priced(source)||source.quote_executable!==true||record.odd!==source.odd||signal.odd!==source.odd||
-      !Number.isFinite(source.odd)||source.odd<=1||source.prematch_stable&&signal.tier!=='BLU')return null;
+      !Number.isFinite(source.odd)||source.odd<=1||source.prematch_stable&&signal.tier!=='BLU'&&!evidencePolicy)return null;
    const at=Date.parse(source.provider_updated_at),seen=Date.parse(source.quote_observed_at);
    if(!(at<=seen&&seen<=Date.parse(v7.captured_at)))return null;
    if(!archived){

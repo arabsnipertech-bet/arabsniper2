@@ -164,7 +164,11 @@ class CompetitionQualityScope(unittest.TestCase):
         build_board(day,NOW)
         self.assertEqual(assessment['matrix']['opportunity_policy']['best_market_id'], FT)
         self.assertEqual(assessment['matrix']['platinum_policy']['best_market_id'], FT)
-        self.assertEqual(m['triad']['most_probable']['tier'], 'PLATINUM')
+        # The legacy flow audit remains reproducible, but invented OCI/drop
+        # fields do not supply the two real prices needed by the active badge.
+        self.assertEqual(m['triad']['most_probable']['tier'], 'GOLD')
+        self.assertIn('price_corroboration_missing',
+                      m['triad']['most_probable']['selected_qualification']['platinum_reasons'])
 
     def test_empty_prefetch_retries_fixture_in_both_acquisition_paths(self):
         from test_lateral_matrix import payload
