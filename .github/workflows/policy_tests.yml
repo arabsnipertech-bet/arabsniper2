@@ -536,3 +536,40 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+
+  cancel-obsolete-fast-before-collection:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && github.event.pull_request.head.ref == 'maintenance/stop-obsolete-fast-46256367338'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Cancel exactly the obsolete Fast while it is restoring, before any collection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import os,json,urllib.request
+          base='https://api.github.com/repos/arabsnipertech-bet/arabsniper2/actions/runs/46256367338'
+          def call(url,method='GET'):
+              request=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(request,timeout=15) as response:
+                  return json.load(response) if method=='GET' else None
+          run=call(base)
+          assert run['head_sha']=='e19005706046dd7dbf3d878cb569dbacd1038d2b'
+          assert run['event']=='workflow_dispatch' and run['head_branch']=='main'
+          assert run['path']=='.github/workflows/fast_scan.yml'
+          if run['status']!='completed':
+              jobs=call(base+'/jobs')['jobs']
+              assert len(jobs)==1 and jobs[0]['id']==141325782288
+              job=jobs[0]
+              assert job['status']=='in_progress'
+              active=[step['name'] for step in job['steps'] if step['status']=='in_progress']
+              assert active==['Restore authoritative private checkpoint'], 'Phase advanced; leave the scan untouched'
+              collection=next(step for step in job['steps'] if step['name']=='Run Fast Scan')
+              assert collection['status']=='pending', 'Collection has started; do not interrupt'
+              call(base+'/cancel','POST')
+              print('Requested cancellation of exactly run 46256367338 during restore; corrected release remains queued')
+          else:
+              print('Obsolete run already completed; no cancellation requested')
