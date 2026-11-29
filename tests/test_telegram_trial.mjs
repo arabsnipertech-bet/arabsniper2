@@ -254,6 +254,31 @@ test('New users receive a seven-day standard trial from midnight in Rome',async(
   assert.equal(s.db.prepare('SELECT COUNT(*) AS n FROM gold_access_cache').get().n,0);
 });
 
+test('First standard trials stay available after November and in future years',async()=>{
+  for(const instant of ['2026-12-01T12:45:00+01:00','2026-12-25T12:45:00+01:00',
+                        '2027-01-01T12:45:00+01:00','2030-11-29T12:45:00+01:00']) {
+    const s=setup(true),now=Date.parse(instant)/1000;
+    const check=(msg,at=now)=>telegramTrialRoute(s.request(42,msg),s.env,
+      async()=>({active:false}),'price_monthly',at);
+    await check('/prova');
+    assert.match(s.outs.at(-1).message,/Una sola prova per email o account Telegram/);
+    assert.doesNotMatch(s.outs.at(-1).message,/18 novembre incluso/);
+    await check('person@example.com');
+    await check(s.outs.find(x=>x.type==='email').code);
+    const claim=s.db.prepare('SELECT * FROM telegram_trial_claims').get();
+    assert.equal(claim.status,'granted',instant);
+    assert.equal(claim.expires_at,now+7*86400,instant);
+    assert.equal(s.subs.length,1);
+    assert.equal(s.subs[0].trial_end,claim.expires_at);
+    assert.equal(s.subs[0].cancel_at,claim.expires_at);
+    assert.equal(s.db.prepare('SELECT COUNT(*) n FROM telegram_campaign_claims').get().n,0);
+    await check('person@example.com',now+8*86400);
+    assert.match(s.outs.at(-1).message,/ha già richiesto la prova gratuita/);
+    assert.equal(s.subs.length,1,'A later request must not create another trial');
+    s.db.close();
+  }
+});
+
 test('After the campaign ends both trial ledgers block either reused identifier',async()=>{
   const s=setup(true);
   previousCampaign(s);
