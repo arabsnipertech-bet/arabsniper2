@@ -1,8 +1,9 @@
-name: Authorized Gold reminders through November 30
+name: Daily owner-authorized Gold reminders
+# Keep the established branch and shared journal; daily requests have no end date.
 on:
   push:
     branches: ['ops/gold-reminders-20261127-30']
-    paths: ['campaign-requests/gold-2026-11-*.json']
+    paths: ['campaign-requests/gold-*.json']
 permissions:
   contents: read
 concurrency:
@@ -64,11 +65,15 @@ jobs:
               now = datetime.now(timezone.utc)
               local = now.astimezone(ZoneInfo("Europe/Rome"))
               day = local.date().isoformat()
-              if not date(2026,11,27) <= local.date() <= date(2026,11,30):
-                  raise SafeFailure("Campaign window closed.")
+              if local.date() < date(2026,11,27):
+                  raise SafeFailure("Daily Gold reminders have not started.")
+              if os.getenv("TRIAL_DISABLED") == "true" or os.getenv("PUBLISHER_DISABLED") == "true":
+                  raise SafeFailure("Gold reminders are paused by configuration; no promotion sent.")
               request_path = Path("campaign-requests") / ("gold-" + day + ".json")
               payload = json.loads(request_path.read_text(encoding="utf-8"))
-              if payload.get("date") != day or payload.get("action") != "publish_gold_information":
+              if (payload.get("date") != day or payload.get("action") != "publish_gold_information"
+                      or payload.get("authorized_by") != "Bruno Pirolo via ChatGPT"
+                      or payload.get("campaign") != "gold-evergreen"):
                   raise SafeFailure("No authorized request for this date.")
               token = os.environ.get("BOT_TOKEN", "").strip()
               if not re.fullmatch(r"\d+:[A-Za-z0-9_-]+", token):
@@ -152,20 +157,23 @@ jobs:
                   config=Config(connect_timeout=10,read_timeout=25,retries={"total_max_attempts":2}))
               store = Storage(s3,"arabsniper-gold")
               months = ["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"]
-              title = "GOLD · " + str(local.day) + " " + months[local.month-1].upper() + " 2026"
-              intros = {
-                  "2026-11-27":"Scopri le schede delle partite, i dati statistici e i riscontri della pagina Gold di ArabSniperBet.",
-                  "2026-11-28":"Il calcio attraverso i dati: consulta le schede delle partite e approfondisci le statistiche nella pagina Gold.",
-                  "2026-11-29":"Vuoi conoscere gli strumenti di analisi calcistica di ArabSniperBet? Puoi iniziare dalla pagina Gold.",
-                  "2026-11-30":"Esplora la pagina Gold di ArabSniperBet: schede delle partite, dati statistici e confronto con i risultati."
-              }
-              text = ("⭐ " + title + "\n\n" + intros[day] +
+              title = "GOLD · " + str(local.day) + " " + months[local.month-1].upper() + " " + str(local.year)
+              intros = (
+                  "Scopri le schede delle partite, i dati statistici e i riscontri della pagina Gold di ArabSniperBet.",
+                  "Il calcio attraverso i dati: consulta le schede delle partite e approfondisci le statistiche nella pagina Gold.",
+                  "Esplora gli strumenti di analisi calcistica di ArabSniperBet nella pagina Gold.",
+                  "Nella pagina Gold trovi dati statistici, aggiornamenti e confronto con i risultati delle partite.",
+                  "Consulta il cruscotto Gold di ArabSniperBet e approfondisci i dati delle partite.",
+                  "Esplora la pagina Gold di ArabSniperBet: schede delle partite, dati statistici e confronto con i risultati.",
+                  "Vuoi conoscere gli strumenti di analisi calcistica di ArabSniperBet? Puoi iniziare dalla pagina Gold."
+              )
+              text = ("⭐ " + title + "\n\n" + intros[local.weekday()] +
                   "\n\n🎁 PROVA GOLD GRATIS PER 7 GIORNI\n" +
                   "1️⃣ Apri @ArabSniperBot e premi Avvia oppure scrivi /prova.\n" +
                   "2️⃣ Invia la tua email nella chat privata del bot e confermala seguendo le istruzioni.\n" +
                   "3️⃣ Dopo l’attivazione, accedi a Gold con la stessa email.\n\n" +
                   "Nessuna carta, nessun addebito e nessun rinnovo automatico della prova. " +
-                  "Una sola prova per email o account Telegram, se non già utilizzata.\n\n" +
+                  "Una sola prova per email o account Telegram, se non già utilizzata. Richiedibile senza scadenza.\n\n" +
                   "⭐ Pagina Gold:\nhttps://arabsniperbet.com/gold-dashboard-live.html\n\n" +
                   "🤖 Bot:\nhttps://t.me/ArabSniperBot\n\n" +
                   "🌐 Sito:\nhttps://arabsniperbet.com/")
@@ -198,7 +206,7 @@ jobs:
                               "created_at":utc(created),"expires_at":utc(created+timedelta(hours=3)),
                               "view":{},"marker":title,"text":text,"status":"sending",
                               "attempts":1,"edit_id":None,"attempt_at":utc(created),
-                              "owner_authorized_campaign":"gold-20261127-30"
+                              "owner_authorized_campaign":"gold-evergreen"
                           }
                           store.state["posts"][post_id]=post
                           store.save()
