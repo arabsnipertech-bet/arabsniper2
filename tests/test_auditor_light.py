@@ -41,6 +41,34 @@ def seed_day(root, day, complete=True):
                legacy_evidence=False, max_result_ids=20)
 
 
+class EarlyResultsCheckpoint(unittest.TestCase):
+    def test_settled_results_survive_report_failure(self):
+        from auditor_daily_priority import save_partial_results
+        from gold_storage import restore_subset
+
+        with TemporaryDirectory() as local, TemporaryDirectory() as recovered:
+            root, restored = Path(local), Path(recovered)
+            with patch.dict(os.environ, {'API_SPORTS_KEY': 'test'}):
+                seed_day(root, DAY, complete=False)
+            storage = Fake()
+            publish(storage, 'private', root, checkpoint_only=True)
+            path = f'auditarchive/prematch_{DAY}_results.json'
+            before = previous_manifest(storage, 'private')[path]['sha256']
+            matches = [{'fixture': {'fixture_id': '1', 'result': SCORE}}]
+            with patch.dict(os.environ, {'GOLD_PRIVATE': 'true', 'R2_BUCKET': 'private',
+                                         'API_SPORTS_KEY': 'test'}), \
+                    patch('gold_storage.client', return_value=storage), \
+                    patch('current_audit.build_daily', side_effect=TimeoutError):
+                with self.assertRaises(TimeoutError):
+                    settle_day(root, DAY, NOW, fetcher=lambda *_: {'days': [{'matches': matches}]},
+                               legacy_evidence=False, checkpoint_results=save_partial_results)
+            index = previous_manifest(storage, 'private')
+            self.assertNotEqual(before, index[path]['sha256'])
+            restore_subset(storage, 'private', restored, index, set(index))
+            self.assertEqual((restored/path).read_bytes(), (root/path).read_bytes())
+            self.assertIsNone(verified_evidence(restored, DAY))
+
+
 def seeded(storage, root, old=()):
     seed_day(root, DAY)
     for day in old:
@@ -296,7 +324,7 @@ class BoundedResults(unittest.TestCase):
 
     def test_missing_ids_are_batched_and_rotate_past_unavailable_halftimes(self):
         fixtures = {str(i): f'{DAY}T18:00:00+01:00' for i in range(1, 46)}
-        fetch = Mock(return_value={'days': [{'matches': []}]})
+        fetch = Mock(side_effect=lambda _, key, ids, **kw: {'days': [{'matches': []}], 'checked_fixture_ids': list(map(str, ids))})
         with patch.dict(os.environ, {'API_SPORTS_KEY': 'test'}), \
                 patch('audit_official_scores.read_live_scores', return_value={}), \
                 patch('current_audit.fetch_results', fetch):

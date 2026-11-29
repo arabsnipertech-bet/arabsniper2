@@ -156,6 +156,7 @@ def fetch_results(date, key, fixture_ids=(), *, only_ids=False):
 
     results = {}
     if only_ids:
+        checked_ids = []
         selected_ids = list(dict.fromkeys(fixture_ids))
         for start in range(0, len(selected_ids), 20):
             batch = selected_ids[start:start+20]
@@ -164,13 +165,15 @@ def fetch_results(date, key, fixture_ids=(), *, only_ids=False):
             except (OSError, RuntimeError, ValueError) as error:
                 print(f'API risultati {date}: verifica ID rinviata ({type(error).__name__})', flush=True)
                 break
+            checked_ids.extend(str(fid) for fid in batch)
             for row in payload['response']:
                 if (row.get('fixture') or {}).get('id') in batch:
                     accept(row)
             if not can_continue:
                 break
         from audit_official_scores import as_output
-        return as_output({str(fid): result for fid, result in results.items()})
+        return {**as_output({str(fid): result for fid, result in results.items()}),
+                'checked_fixture_ids': checked_ids}
 
     payload, can_continue = fixtures(date=date)
     rows = list(payload['response'])
@@ -201,7 +204,7 @@ def fetch_results(date, key, fixture_ids=(), *, only_ids=False):
 
 
 def official_scores(day, now, fixtures, saved, priorities, recheck, reviews, progress,
-                    *, max_result_ids=None, after_fixture_id=None, attempted=None):
+                    *, max_result_ids=None, after_fixture_id=None, attempted=None, attempts=None):
     from audit_official_scores import LOOKBACK_DAYS, needs_result, read_live_scores, use_stored_scores
     from v7_archive import FINISHED, VOID, merge_verified_result
 
@@ -217,6 +220,8 @@ def official_scores(day, now, fixtures, saved, priorities, recheck, reviews, pro
         disputes.update(live_disputes)
     targets = [fid for fid in fixtures if fid.isascii() and fid.isdecimal() and int(fid) > 0
                and (recheck or fid in disputes or needs_result(scores.get(fid)))]
+    if attempts is not None and not recheck:
+        targets = [fid for fid in targets if fid in disputes or attempts.get(fid, 0) < 2]
     if not targets:
         return scores, disputes, False
     key = os.environ.get('API_SPORTS_KEY', '').strip()
@@ -232,10 +237,11 @@ def official_scores(day, now, fixtures, saved, priorities, recheck, reviews, pro
             offset = ordered.index(after_fixture_id) + 1
             ordered = ordered[offset:] + ordered[:offset]
         ordered = ordered[:max_result_ids]
-    if attempted is not None:
-        attempted.extend(ordered)
     progress(f'richiesta risultati API-Football {day}: {len(ordered)} fixture da verificare')
-    fetched = fetch_results(str(day), key, (int(fid) for fid in ordered), only_ids=True)
+    fetched = fetch_results(str(day), key, tuple(map(int, ordered)), only_ids=True)
+    checked = [fid for fid in fetched.get('checked_fixture_ids', []) if fid in ordered]
+    if attempted is not None:
+        attempted.extend(checked)
     for match in fetched['days'][0]['matches']:
         fixture = match['fixture']
         fid, result = fixture['fixture_id'], fixture['result']
@@ -244,12 +250,12 @@ def official_scores(day, now, fixtures, saved, priorities, recheck, reviews, pro
         scores[fid] = merge_verified_result(scores.get(fid), result)
         if not needs_result(result):
             disputes.discard(fid)
-    return scores, disputes, True
+    return scores, disputes, bool(checked)
 
 
 def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: None, combined=None,
                *, legacy_evidence=True, recheck_results=False, ledger=None,
-               max_result_ids=None, after_fixture_id=None):
+               max_result_ids=None, after_fixture_id=None, checkpoint_results=None):
     from contextlib import nullcontext
     from audit_daily_evidence import read_receipt, seal_evidence
     from audit_official_scores import as_output, needs_result
@@ -272,6 +278,7 @@ def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: 
         if day.metadata['audit_date'] != str(date):
             raise ValueError(f'Audit date does not match filename: {path.name}')
         with AuditLedger(results_path, progress=progress) as previous:
+            prior_attempts = previous.metadata.get('result_attempts', {})
             for collection, key, record in day.records():
                 old = previous.get(collection, {}).get(key)
                 from daily_audit import same_frozen_forecast
@@ -306,11 +313,14 @@ def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: 
                     reviews.add(fid)
         age = (now.astimezone(TZ).date() - date).days
         disputes, attempted = set(), []
+        attempts = {fid: count for fid, count in prior_attempts.items()
+                    if fid in fixtures and type(count) is int and 0 < count <= 2}
         if fetcher is fetch_results:
             scores, disputes, queried = official_scores(date, now, fixtures, scores, priorities,
                                                         recheck_results, reviews, progress,
                                                         max_result_ids=max_result_ids,
-                                                        after_fixture_id=after_fixture_id, attempted=attempted)
+                                                        after_fixture_id=after_fixture_id, attempted=attempted,
+                                                        attempts=attempts if max_result_ids is not None else None)
             if scores:
                 fetched = as_output(scores)
         elif age <= 14 and (pending or recheck_results):
@@ -328,11 +338,15 @@ def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: 
             queried = True
         if fetched:
             settle_ledger(day, fetched)
-        day.metadata = {'schema_version': 1}
+        for fid in attempted:
+            attempts[fid] = min(2, attempts.get(fid, 0) + 1)
+        day.metadata = {'schema_version': 1, 'result_attempts': attempts}
         for collection in COLLECTIONS:
             day.add_collection(collection)
         progress(f'salvataggio esiti {date}')
         day.write(results_path)
+        if checkpoint_results is not None:
+            checkpoint_results(root, date)
         v7_signals = signal_diagnostics(archive_day(root, day, date, now, fetched)['samples'])
         progress(f'costruzione rapporto giornaliero {date}')
         daily = build_daily(day, str(date), now.isoformat(), os.environ.get('GITHUB_SHA'))
@@ -350,12 +364,14 @@ def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: 
         daily['selection_studies'] = build_studies(daily)
         daily['v7_signals'] = v7_signals
         incomplete = disputes | {fid for fid in fixtures if needs_result(scores.get(fid))}
+        excluded = {fid for fid in incomplete - disputes if attempts.get(fid) == 2}
         daily['score_coverage'] = {
+            'excluded_after_two_attempts': len(excluded),
             'observed_fixtures': len(fixtures),
             'confirmed_finals': sum(score.get('status') in FINISHED and not any(
                 score.get(key) is None for key in ('home_ft', 'away_ft')) for score in scores.values()),
             'void_fixtures': sum(score.get('status') in VOID for score in scores.values()),
-            'pending_fixtures': len(incomplete),
+            'pending_fixtures': len(incomplete - excluded),
         }
         if max_result_ids is not None:
             daily['result_recovery'] = {'max_result_ids': max_result_ids,

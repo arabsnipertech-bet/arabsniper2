@@ -72,7 +72,17 @@ def save_frozen_checkpoint(root, day):
     print(f'V7: frozen observations checkpointed; results still require verification: {day}', flush=True)
 
 
-def build_yesterday(root, day, now, fetcher=None, *, max_result_ids=None, checkpoint_frozen=None):
+def save_partial_results(root, day):
+    """Persist settled evidence without issuing a daily certification."""
+    import os
+    from gold_storage import client, publish
+    if os.getenv('GOLD_PRIVATE') != 'true':
+        raise ValueError('Results checkpoint requires private production storage')
+    publish(client(), os.environ['R2_BUCKET'], root, checkpoint_only=True,
+            selected_paths=[f'auditarchive/prematch_{day}_results.json'])
+
+
+def build_yesterday(root, day, now, fetcher=None, *, max_result_ids=None, checkpoint_frozen=None, checkpoint_results=None):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'auditor'))
     from current_audit import forecast_day, settle_day, fetch_results, TZ
     from audit_journal import ForecastHistory, LEGACY_PRIORITY_DAYS, journals_for_day, pending_journals, merge_forecast
@@ -139,6 +149,7 @@ def build_yesterday(root, day, now, fetcher=None, *, max_result_ids=None, checkp
             checkpoint_frozen(root, day)
         return settle_day(root, day, now, fetcher=fetcher or fetch_results, legacy_evidence=False,
                           ledger=ledger, max_result_ids=max_result_ids,
+                          checkpoint_results=checkpoint_results,
                           progress=lambda message: print('V7: '+message, flush=True))
 
 
@@ -154,4 +165,5 @@ if __name__ == '__main__':
     if not admission(now)['run']:
         parser.error('Priority audit requires the protected nighttime admission window')
     build_yesterday(Path(__file__).resolve().parents[1], args.date, now, max_result_ids=args.max_result_ids,
-                    checkpoint_frozen=save_frozen_checkpoint if args.checkpoint_freeze else None)
+                    checkpoint_frozen=save_frozen_checkpoint if args.checkpoint_freeze else None,
+                    checkpoint_results=save_partial_results if args.checkpoint_freeze else None)
