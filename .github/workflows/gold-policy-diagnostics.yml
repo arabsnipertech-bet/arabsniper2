@@ -26,5 +26,5 @@ jobs:
           python-version: '3.11'
       - name: Install existing private storage client
         run: pip install boto3
-      - name: Read published schedule and explain policy exclusions
-        run: python src/gold_policy_diagnostics.py
+      - name: Explain individual saved badge rejections without recalculating forecasts
+        run: python src/gold_policy_diagnostics.py --saved-badges-only
