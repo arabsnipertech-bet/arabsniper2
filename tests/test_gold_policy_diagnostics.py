@@ -39,6 +39,15 @@ class ReadOnlyStore:
 
 
 class GoldPolicyDiagnostics(unittest.TestCase):
+    def test_saved_badge_mode_never_recalculates_or_runs_expiry(self):
+        s3 = ReadOnlyStore(); before = deepcopy(s3.objects)
+        with patch('gold_policy_diagnostics.expire', side_effect=AssertionError('No recalculation')):
+            report = inspect_checkpoint(s3, 'test', NOW, saved_badges_only=True)
+        self.assertEqual(s3.objects, before)
+        self.assertEqual(report['requested_cases'], [])
+        self.assertFalse(report['badge_funnel_semantics']['automatic_promotion'])
+        self.assertIn('2026-10-26', report['selected_badge_funnel'])
+
     def test_small_and_split_files_are_read_only_and_export_only_categorical_cases(self):
         for split in (False, True):
             s3 = ReadOnlyStore(split); before = deepcopy(s3.objects)

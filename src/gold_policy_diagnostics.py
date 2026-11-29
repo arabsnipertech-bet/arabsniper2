@@ -17,9 +17,10 @@ from gold_policy_audit import (ROME, MODEL_ID, POLICY_ID, STRATEGIES, policy_cho
     requested_case, stamp, output_allowed, market_tier)
 from matrix_quotes import expire
 from opportunity_policy import goal_market
+from v7_badge_diagnostics import add_match, empty_funnel
 
 
-def inspect_checkpoint(s3, bucket, observed_at=None):
+def inspect_checkpoint(s3, bucket, observed_at=None, *, saved_badges_only=False):
     now = observed_at or datetime.now(ROME).isoformat()
     manifest = json.loads(s3.get_object(Bucket=bucket, Key='state/current.json')['Body'].read())
     if manifest.get('version') != 1 or not isinstance(manifest.get('files'), dict):
@@ -45,6 +46,7 @@ def inspect_checkpoint(s3, bucket, observed_at=None):
         versions = defaultdict(Counter)
         quote_statuses, combo_reasons = defaultdict(Counter), defaultdict(Counter)
         missing_markets = defaultdict(Counter)
+        badges = defaultdict(empty_funnel)
         for day in range(1, 6):
             path = f'data/arab_quote_day{day}.json'
             value = json.loads(get(path))
@@ -61,7 +63,7 @@ def inspect_checkpoint(s3, bucket, observed_at=None):
                 fid, kickoff = str(meta.get('fixture_id')), stamp(meta.get('kickoff'))
                 if fid in seen or not kickoff or kickoff <= stamp(now): continue
                 seen.add(fid)
-                case = requested_case(match, now)
+                case = None if saved_badges_only else requested_case(match, now)
                 saved_policy = ((match.get('multimarket') or {}).get('matrix') or {}).get('opportunity_policy') or {}
                 if case:
                     decision = stamp(saved_policy.get('evaluated_at'))
@@ -77,11 +79,14 @@ def inspect_checkpoint(s3, bucket, observed_at=None):
                 if assessment.get('model_id') != MODEL_ID:
                     counts[date]['pending_current_engine'] += 1
                     continue
+                add_match(badges[date], match, now)
                 if saved_policy.get('id') == POLICY_ID and saved_policy.get('best_market_id'):
                     counts[date]['last_saved_proposals'] += 1
                 saved_rows = assessment.get('matrix', {}).get('rows', [])
                 if any(r.get('combo', {}).get('policy_id') == POLICY_ID and r['combo'].get('active') for r in saved_rows):
                     counts[date]['saved_active_combos'] += 1
+                if saved_badges_only:
+                    continue
                 expire(assessment, meta, now)
                 matrix = assessment.get('matrix') or {}
                 rows = [r for r in matrix.get('rows', []) if market_tier(r) is not None]
@@ -120,13 +125,22 @@ def inspect_checkpoint(s3, bucket, observed_at=None):
             'goal_quote_statuses': {d: dict(c) for d, c in sorted(quote_statuses.items())},
             'missing_goal_market_rows': {d: dict(c) for d, c in sorted(missing_markets.items())},
             'combo_exclusion_reasons': {d: dict(c) for d, c in sorted(combo_reasons.items())},
+            'selected_badge_funnel': dict(sorted(badges.items())),
+            'badge_funnel_semantics': {'decisions': 'saved_snapshot_before_diagnostic_expiry',
+                'quote_clocks': 'diagnosis_time', 'rejections_overlap': True,
+                'automatic_promotion': False, 'probabilities_changed': False},
             'requested_cases': cases}
 
 
 if __name__ == '__main__':
+    import argparse
     from gold_storage import client
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--saved-badges-only', action='store_true',
+                        help='Read sealed badge decisions without any expiry or forecast recomputation')
+    args = parser.parse_args()
     try:
-        report = inspect_checkpoint(client(), os.environ['R2_BUCKET'])
+        report = inspect_checkpoint(client(), os.environ['R2_BUCKET'], saved_badges_only=args.saved_badges_only)
         print('GOLD_READ_ONLY_DIAGNOSTICS='+json.dumps(report, ensure_ascii=False, separators=(',', ':')), flush=True)
     except Exception as error:
         # Keep SDK headers/credentials out of logs, even on failure.
