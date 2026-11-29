@@ -41,7 +41,8 @@ def delivery_log(post, status):
               id=result.get('id'), attempts=post['attempts'])
     if post.get('format_only') and status in ('sent', 'reconciled') and result.get('id'):
         event_log('graphics', 'restyled', original_ref=post.get('original_marker'),
-                  id=result['id'], url='https://t.me/arabsniper_signals/' + str(result['id']))
+                  id=result['id'], media_updated=result.get('media_updated'),
+                  url='https://t.me/arabsniper_signals/' + str(result['id']))
 
 
 def read_local(path):

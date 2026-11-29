@@ -101,8 +101,14 @@ class Telegram:
         def replace(kind, filename, content, mime):
             media = json.dumps({'type': kind, 'media': 'attach://live_card', 'caption': post['text']},
                                ensure_ascii=False)
-            return self.call('editMessageMedia', {**target, 'media': media},
-                             files={'live_card': (filename, content, mime)}, edit=True)
+            result = self.call('editMessageMedia', {**target, 'media': media},
+                               files={'live_card': (filename, content, mime)}, edit=True)
+            if post.get('format_only'):
+                if result is not None and (not isinstance(result, dict) or not result.get('photo')
+                                           or result.get('caption') != post['text']):
+                    raise DeliveryError('uncertain', 'telegram_photo_edit_unconfirmed')
+                post['media_updated'] = True
+            return result
 
         view = post['view']
         motion = view.get('animation') if post['kind'] == 'live' else None
@@ -118,6 +124,8 @@ class Telegram:
         try:
             return replace('photo', 'arabsniper-stadium.jpg', image, 'image/jpeg')
         except DeliveryError as exc:
+            if post.get('format_only'):
+                raise
             if (exc.kind, exc.reason) != ('rejected', 'telegram_http_400'):
                 raise
             return self.call('editMessageCaption', {**target, 'caption': post['text']}, edit=True)
@@ -131,12 +139,14 @@ class Telegram:
         else:
             result = self.call('sendPhoto', data, files={'photo': ('arabsniper-stadium.jpg', image, 'image/jpeg')})
         if result is None and post.get('edit_id'):
-            return {'id': str(post['edit_id']), 'at': utc(datetime.now(timezone.utc))}
+            return {'id': str(post['edit_id']), 'at': utc(datetime.now(timezone.utc)),
+                    **({'media_updated': post.get('media_updated') is True} if post.get('format_only') else {})}
         if result.get('chat', {}).get('username', '').lower() != CHANNEL or not result.get('message_id'):
             raise DeliveryError('uncertain', 'telegram_destination_unverified')
         field = 'edit_date' if post.get('edit_id') else 'date'
         at = datetime.fromtimestamp(result.get(field) or result['date'], timezone.utc)
-        return {'id': str(result['message_id']), 'at': utc(at)}
+        return {'id': str(result['message_id']), 'at': utc(at),
+                **({'media_updated': post.get('media_updated') is True} if post.get('format_only') else {})}
 
     def reconcile(self, post, now):
         page = self.http.get(CHANNEL_URL, timeout=(7, 15))

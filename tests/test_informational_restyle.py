@@ -8,7 +8,7 @@ from PIL import Image
 
 from test_publisher_v71 import LocalStore, NOW, pick
 from publisher_v71 import delivery, editorial, restyle, selection, stadium_cards
-from publisher_v71.channels import DeliveryError
+from publisher_v71.channels import DeliveryError, Telegram
 from publisher_v71.runner import first_publication
 
 
@@ -122,6 +122,26 @@ class InformationalRestyleTests(TestCase):
         original['status'] = 'uncertain'
         self.assertEqual(restyle.plan(store, now, ['telegram']), [])
         self.assertEqual(store.immutable, {})
+
+    def test_photo_edit_requires_confirmed_media_and_caption(self):
+        service = Telegram('fake')
+        post = {'kind': 'studio', 'format_only': True, 'edit_id': '425',
+                'text': 'New informational caption', 'view': {}}
+        response = {'chat': {'username': 'arabsniper_signals'}, 'message_id': 425,
+                    'date': 1795968000, 'caption': post['text'], 'photo': [{'file_id': 'new-photo'}]}
+        with mock.patch.object(service, 'call', return_value=response) as api:
+            receipt = service.send(post, b'new-stadium-image')
+        self.assertTrue(receipt['media_updated'])
+        self.assertEqual(api.call_args.args[0], 'editMessageMedia')
+        self.assertEqual(api.call_args.kwargs['files']['live_card'][1], b'new-stadium-image')
+
+    def test_restyle_never_degrades_to_a_caption_only_update(self):
+        service = Telegram('fake')
+        post = {'kind': 'studio', 'format_only': True, 'edit_id': '425', 'text': 'New', 'view': {}}
+        with mock.patch.object(service, 'call', side_effect=DeliveryError('rejected', 'telegram_http_400')) as api:
+            with self.assertRaises(DeliveryError):
+                service.send(post, b'image')
+        self.assertEqual(api.call_count, 1)
 
     def test_information_only_receipt_does_not_certify_a_forecast_publication(self):
         store = LocalStore()

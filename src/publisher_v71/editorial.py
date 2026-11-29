@@ -8,7 +8,7 @@ SITE = 'https://arabsniperbet.com'
 BOT = 'https://t.me/ArabSniperBot'
 CHANNEL = 'https://t.me/arabsniper_signals'
 FIXTURE_KINDS = frozenset(('best', 'studio'))
-TEMPLATE_VERSION = 'stadium-information-v2'
+TEMPLATE_VERSION = 'stadium-information-v3'
 
 ACADEMY = (
     ('Leggere un riscontro', 'Successo e ROI misurano cose diverse. Il successo conta gli esiti corretti tra le selezioni con un esito. Il ROI teorico rapporta il risultato netto alle unità imputate, a quota osservata.'),
