@@ -116,7 +116,7 @@ class Telegram:
                 if (exc.kind, exc.reason) != ('rejected', 'telegram_http_400'):
                     raise
         try:
-            return replace('photo', 'gold-classic.jpg', image, 'image/jpeg')
+            return replace('photo', 'arabsniper-stadium.jpg', image, 'image/jpeg')
         except DeliveryError as exc:
             if (exc.kind, exc.reason) != ('rejected', 'telegram_http_400'):
                 raise
@@ -129,7 +129,7 @@ class Telegram:
             target = {'chat_id': data['chat_id'], 'message_id': post['edit_id']}
             result = self.edit_media(post, image, target)
         else:
-            result = self.call('sendPhoto', data, files={'photo': ('gold-classic.jpg', image, 'image/jpeg')})
+            result = self.call('sendPhoto', data, files={'photo': ('arabsniper-stadium.jpg', image, 'image/jpeg')})
         if result is None and post.get('edit_id'):
             return {'id': str(post['edit_id']), 'at': utc(datetime.now(timezone.utc))}
         if result.get('chat', {}).get('username', '').lower() != CHANNEL or not result.get('message_id'):

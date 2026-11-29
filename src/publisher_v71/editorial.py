@@ -1,10 +1,5 @@
-"""Gold Classic public copy and reusable 1080 × 1350 card templates."""
+"""Informational public copy and one shared 1080 × 1350 stadium design."""
 from datetime import date
-from functools import lru_cache
-from io import BytesIO
-from pathlib import Path
-
-from PIL import Image, ImageDraw, ImageFont
 from multimarket_model import stamp
 
 from .selection import ROME
@@ -12,11 +7,8 @@ from .selection import ROME
 SITE = 'https://arabsniperbet.com'
 BOT = 'https://t.me/ArabSniperBot'
 CHANNEL = 'https://t.me/arabsniper_signals'
-BACKGROUND = '#0B1424'
-PANEL = '#15253D'
-GOLD = '#D8B66D'
-IVORY = '#F3F0E8'
-MUTED = '#BAC4D2'
+FIXTURE_KINDS = frozenset(('best', 'studio'))
+TEMPLATE_VERSION = 'stadium-information-v2'
 
 ACADEMY = (
     ('Leggere un riscontro', 'Successo e ROI misurano cose diverse. Il successo conta gli esiti corretti tra le selezioni con un esito. Il ROI teorico rapporta il risultato netto alle unità imputate, a quota osservata.'),
@@ -55,29 +47,15 @@ def academy(day, report=None, week=()):
     return {'date': str(day), 'title': title, 'body': body, 'example': example}
 
 
-def best_copy(view, *, locked=False):
-    free = view['free']
-    prefix = '🔒 Gold' if locked else 'Gold'
-    return [
-        f"{free['match']} · {free['league']} · {italian_time(free['kickoff'])}",
-        f"{free['category']} · {free['market']} · quota {amount(free['odd'], 2)} · modello {amount(free['probability'] * 100)}%",
-        f"{free['reason']} Quota rilevata {italian_time(free['quote_at'])}.",
-        *(f"{prefix} · {row['match']} · {row['league']} · {italian_time(row['kickoff'])} · {row['category']}"
-          for row in view['previews']),
-    ]
+def fixture_copy(view):
+    """Publish fixture facts, without selection roles, markets, odds or forecasts."""
+    lines = []
+    for row in (view['free'], *view['previews']):
+        fields = [row['match'], row.get('league'), italian_time(row['kickoff'])]
+        lines.append(' · '.join(str(value) for value in fields if value))
+    lines.append('Calendario, aggiornamenti e risultati nelle schede Gold.')
+    return lines
 
-
-def studio_copy(view, *, locked=False):
-    free = view['free']
-    prefix = '🔒 Gold' if locked else 'Gold'
-    details = f"{free['category']} · {free['market']} · stima V7 {amount(free['probability'] * 100)}%"
-    if 'odd' in free:
-        details += f"\nQuota osservata {amount(free['odd'], 2)} · {italian_time(free['quote_at'])}"
-    return [
-        f"{free['match']} · {free['league']} · {italian_time(free['kickoff'])}",
-        details,
-        *(f"{prefix} · {row['match']} · {italian_time(row['kickoff'])}" for row in view['previews']),
-    ]
 
 
 def campaign_active(day):
@@ -95,6 +73,18 @@ def gold_access(now, trial_ok):
     else:
         lines.append(f"🎁 Verifica la disponibilità della prova · {BOT} · /prova in privato")
     return '\n'.join(lines)
+
+
+def informational_gold_access(trial_ok):
+    lines = [f'Dashboard Gold {SITE}/gold-dashboard-live.html']
+    if trial_ok:
+        lines.append('Prova gratuita di 7 giorni per chi non l’ha mai utilizzata.')
+        lines.append('Una sola prova per email o account Telegram, senza carta, addebiti o rinnovo automatico.')
+    else:
+        lines.append('Verifica la disponibilità della prova gratuita nel bot.')
+    lines.append(f'{BOT} · /prova in chat privata')
+    return '\n'.join(lines)
+
 
 
 def report_copy(view, *, compact=False):
@@ -150,10 +140,8 @@ def live_copy(view):
 
 
 def presentation(kind, view):
-    if kind == 'best':
-        return 'BEST', view['free']['match'], best_copy(view)[1:]
-    if kind == 'studio':
-        return 'STUDIO', view['free']['match'], studio_copy(view)[1:]
+    if kind in FIXTURE_KINDS:
+        return 'SCHEDE', 'Le partite nel cruscotto Gold', fixture_copy(view)
     if kind == 'agenda':
         return 'GOLD', 'Le partite di oggi in Gold', [
             f"🔒 {row['match']} · {row['league']} · {italian_time(row['kickoff'])}"
@@ -171,13 +159,7 @@ def presentation(kind, view):
 
 def message(kind, view, marker, channel, *, now=None, trial_ok=False):
     label, title, lines = presentation(kind, view)
-    if kind == 'best':
-        lines = best_copy(view, locked=True)
-        title = 'La selezione aperta'
-    elif kind == 'studio':
-        lines = studio_copy(view, locked=True)
-        title = 'Spunto dalle schede Gold'
-    elif kind == 'report' and 'triad_examples' not in view:
+    if kind == 'report' and 'triad_examples' not in view:
         lines.extend(f"{OUTCOMES[r['outcome']]} · {r['match'][:45]} · {r['market'][:38]}"
                      for r in view['examples'])
     elif kind == 'live':
@@ -187,15 +169,15 @@ def message(kind, view, marker, channel, *, now=None, trial_ok=False):
     footer = f'{site} · 18+ · Stime sperimentali\n{marker}'
     if kind == 'gold':
         footer = f'{BOT}\n{CHANNEL}\n{footer}'
-    elif kind in ('best', 'studio', 'agenda'):
+    elif kind in FIXTURE_KINDS:
+        footer = f'{informational_gold_access(trial_ok and now is not None)}\n18+ · Informazioni calcistiche\n{marker}'
+    elif kind == 'agenda':
         footer = f'{gold_access(now, trial_ok and now is not None)}\n18+ · Stime sperimentali\n{marker}'
     elif kind == 'report' and now is not None:
         footer = f'{site}\n{gold_access(now, trial_ok)}\n18+ · Stime sperimentali\n{marker}'
     caption = '\n\n'.join([heading, *filter(None, lines), footer])
     if channel == 'telegram' and len(caption.encode('utf-16-le')) // 2 > 1024:
-        if kind == 'best':
-            lines[2] = lines[2][:100]
-        elif kind == 'report':
+        if kind == 'report':
             if 'triad_examples' in view:
                 lines = report_copy(view, compact=True)
             else:
@@ -209,80 +191,8 @@ def message(kind, view, marker, channel, *, now=None, trial_ok=False):
     return caption
 
 
-@lru_cache(maxsize=64)
-def font(size, style='regular'):
-    names = {'regular': 'DejaVuSans.ttf', 'bold': 'DejaVuSans-Bold.ttf',
-             'serif': 'DejaVuSerif.ttf'}
-    path = Path('/usr/share/fonts/truetype/dejavu') / names[style]
-    return ImageFont.truetype(str(path), size)
-
-
-def wrap(draw, text, face, width):
-    output = []
-    for paragraph in text.splitlines():
-        line = ''
-        for word in paragraph.split():
-            possible = f'{line} {word}'.strip()
-            if line and draw.textlength(possible, font=face) > width:
-                output.append(line)
-                line = word
-            else:
-                line = possible
-        if line:
-            output.append(line)
-    return output
-
-
-def block(draw, text, x, y, width, size, color, style='regular', max_lines=4):
-    for point in range(size, 22, -2):
-        face = font(point, style)
-        lines = wrap(draw, text, face, width)
-        if len(lines) <= max_lines and all(draw.textlength(line, font=face) <= width for line in lines):
-            break
-    step = int(point * 1.36)
-    for line in lines:
-        draw.text((x, y), line, fill=color, font=face)
-        y += step
-    return y
-
 
 def card(kind, view):
-    from .stadium_cards import INFORMATIONAL_KINDS, card as informational_card
+    from .stadium_cards import card as stadium_card
 
-    if kind in INFORMATIONAL_KINDS:
-        return informational_card(kind, view)
-    label, title, lines = presentation(kind, view)
-    image = Image.new('RGB', (1080, 1350), BACKGROUND)
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((42, 42, 1038, 1308), 32, outline='#41516A', width=2)
-    draw.arc((765, 91, 981, 307), 12, 336, fill='#36465D', width=2)
-    draw.arc((791, 117, 955, 281), 45, 348, fill='#3E4D63', width=2)
-    draw.ellipse((856, 182, 890, 216), fill=GOLD)
-    draw.line((873, 159, 873, 238), fill=GOLD, width=2)
-    draw.line((834, 199, 912, 199), fill=GOLD, width=2)
-    draw.text((91, 91), 'ARABSNIPERBET', fill=IVORY, font=font(32, 'bold'))
-    draw.text((91, 145), 'GOLD CLASSIC  /  V7.1', fill=MUTED, font=font(22))
-    draw.rounded_rectangle((91, 224, 91 + 37 + draw.textlength(label, font=font(26, 'bold')), 274),
-                           12, fill=GOLD)
-    draw.text((108, 232), label, fill=BACKGROUND, font=font(26, 'bold'))
-    bottom = block(draw, title, 89, 318, 900, 72, IVORY, 'serif', max_lines=3)
-    top = max(bottom + 35, 510)
-    draw.rounded_rectangle((86, top, 994, 1164), 23, fill=PANEL)
-    y = top + 32
-    if kind in ('best', 'studio'):
-        free = view['free']
-        y = block(draw, f"{free['league']}   /   {italian_time(free['kickoff'])}", 120, y, 839, 28, MUTED, max_lines=1) + 17
-    for index, line in enumerate(filter(None, lines)):
-        if y > 1125:
-            break  # Complete text remains in the caption.
-        featured = index == 0 or kind == 'report'
-        y = block(draw, line, 120, y, 839, 32 if kind != 'report' else 29,
-                  GOLD if featured else IVORY, 'bold' if index == 0 else 'regular',
-                  max_lines=3 if kind in ('report', 'best') else 5)
-        y += 17
-    draw.line((91, 1215, 989, 1215), fill=GOLD, width=2)
-    draw.text((91, 1240), 'ARABSNIPERBET.COM', fill=GOLD, font=font(23, 'bold'))
-    draw.text((942, 1240), '18+', fill=MUTED, font=font(23))
-    output = BytesIO()
-    image.save(output, 'JPEG', quality=89, optimize=True)
-    return output.getvalue()
+    return stadium_card(kind, view)

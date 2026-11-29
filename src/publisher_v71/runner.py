@@ -11,7 +11,7 @@ from gold_storage import client
 from multimarket_model import stamp
 from v7_probability import VERSION
 
-from . import cutover, legacy, live, public_feed, report, scores, studio
+from . import cutover, legacy, live, public_feed, report, restyle, scores, studio
 from .channels import Telegram, Facebook
 from .delivery import attempt, can_send, queue
 from .editorial import academy, campaign_active
@@ -39,6 +39,9 @@ def delivery_log(post, status):
     result = post.get('receipt') or {}
     event_log(post['kind'], status, channel=post['channel'], ref=post['marker'],
               id=result.get('id'), attempts=post['attempts'])
+    if post.get('format_only') and status in ('sent', 'reconciled') and result.get('id'):
+        event_log('graphics', 'restyled', original_ref=post.get('original_marker'),
+                  id=result['id'], url='https://t.me/arabsniper_signals/' + str(result['id']))
 
 
 def read_local(path):
@@ -68,7 +71,8 @@ def group_posts(store, group):
 
 
 def first_publication(store, group):
-    times = [stamp(p['receipt']['at']) for p in group_posts(store, group) if p['status'] == 'sent']
+    times = [stamp(p['receipt']['at']) for p in group_posts(store, group)
+             if p['status'] == 'sent' and p.get('publishes_forecast') is not False]
     if group.get('homepage_at'):
         times.append(stamp(group['homepage_at']))
     return min(times, default=None)
@@ -345,6 +349,9 @@ def tick(store, services, gh_token, *, trial_ok, repository=None):
         elif local_minute(now) >= 15 * 60:
             event_log('studio', 'no_due_suggestion', channel=channel, candidates=len(study_pool))
     plan_editorial(store, now, services, best, trial_ok)
+    updated_graphics = safe_read('graphics', lambda: restyle.plan(store, now, services), [])
+    if updated_graphics:
+        event_log('graphics', 'updates_queued', count=len(updated_graphics))
     store.save()
 
     for post in list(store.state['posts'].values()):

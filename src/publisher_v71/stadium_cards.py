@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 SIZE = (1080, 1350)
-INFORMATIONAL_KINDS = frozenset(('gold', 'report', 'agenda', 'academy', 'live'))
+INFORMATIONAL_KINDS = frozenset(('gold', 'report', 'agenda', 'academy', 'live', 'best', 'studio'))
 YELLOW = '#FFE000'
 WHITE = '#F7FBFF'
 CYAN = '#19D5FF'
@@ -215,8 +215,8 @@ def report(canvas, view):
                     20, MUTED, lines=1, align='center', minimum=18)
 
 
-def agenda(canvas, view):
-    canvas.heading('CALENDARIO\nDEL GIORNO', 'Le partite presenti nel cruscotto Gold')
+def agenda(canvas, view, *, title='CALENDARIO\nDEL GIORNO', subtitle='Le partite presenti nel cruscotto Gold'):
+    canvas.heading(title, subtitle)
     fixtures = view.get('fixtures') or []
     for index, row in enumerate(fixtures[:3]):
         top = 537 + index * 180
@@ -231,6 +231,25 @@ def agenda(canvas, view):
                     27, MUTED, lines=1, align='center')
     canvas.text('Apri Gold · ArabSniperBet.com', (80, 1136, 1000, 1180),
                 32, YELLOW, 'bold', 1, 'center')
+
+
+def fixture_information(canvas, view):
+    fixtures = [view['free'], *view['previews']]
+    if len(fixtures) > 1:
+        agenda(canvas, {'fixtures': fixtures}, title='SCHEDE\nDEL GIORNO',
+               subtitle='Informazioni sulle partite nel cruscotto Gold')
+        return
+    row = fixtures[0]
+    at = datetime.fromisoformat(row['kickoff'].replace('Z', '+00:00')).astimezone(ROME)
+    canvas.heading('SCHEDE\nDEL GIORNO', row.get('league') or 'Informazioni sulla partita')
+    canvas.panel((58, 537, 1022, 819))
+    canvas.text(row['match'], (89, 567, 991, 699), 54, WHITE, 'bold', 2, 'center')
+    canvas.badge('ORE ' + at.strftime('%H:%M'), (100, 715, 980, 797), size=45,
+                 label=at.strftime('%d/%m/%Y') + ' · ORA ITALIANA')
+    canvas.panel((58, 850, 1022, 1142))
+    canvas.text('DATI NELLE SCHEDE', (91, 880, 989, 930), 36, YELLOW, 'bold', 1, 'center')
+    canvas.text('Calendario e competizioni\nFase di gioco e aggiornamenti\nPunteggi e risultati',
+                (91, 954, 989, 1115), 37, WHITE, lines=3, align='center')
 
 
 def academy(canvas, view):
@@ -336,6 +355,7 @@ def card(kind, view):
     if kind not in INFORMATIONAL_KINDS:
         raise ValueError('Unsupported informational card kind')
     canvas = Canvas()
-    {'gold': gold, 'report': report, 'agenda': agenda, 'academy': academy, 'live': live}[kind](canvas, view)
+    {'gold': gold, 'report': report, 'agenda': agenda, 'academy': academy, 'live': live,
+     'best': fixture_information, 'studio': fixture_information}[kind](canvas, view)
     canvas.footer()
     return canvas.jpeg()

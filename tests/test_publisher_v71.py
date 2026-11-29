@@ -247,7 +247,9 @@ class PublisherTests(TestCase):
         self.assertNotIn('88.8', json.dumps(payload))
         for post in store.state['posts'].values():
             self.assertNotIn('PRIVATE', post['text'])
-            self.assertIn('quota 1,91', post['text'])
+            self.assertNotIn('quota 1,91', post['text'])
+            self.assertIn(free['match'], post['text'])
+            self.assertFalse(post['publishes_forecast'])
             self.assertLessEqual(len(post['text'].encode('utf-16-le')) // 2, 1024)
         self.assertEqual(public_feed.projection(store.state, NOW + timedelta(minutes=41))['groups'], [])
 
@@ -300,11 +302,11 @@ class PublisherTests(TestCase):
         self.assertEqual(len(post['view']['previews']), 2)
         self.assertEqual(set(post['view']['previews'][0]), set(studio.PREVIEW_FIELDS))
         self.assertNotIn('odd', post['view']['free'])
-        self.assertIn('Over 2,5 finale', post['text'])
-        self.assertEqual(post['text'].count('🔒'), 2)
-        self.assertIn('7 giorni gratis dal 12 al 18/11', post['text'])
+        self.assertNotIn('Over 2,5 finale', post['text'])
+        self.assertIn('Premier League', post['text'])
+        self.assertIn('per chi non l’ha mai utilizzata', post['text'])
         self.assertIn('/prova', post['text'])
-        self.assertIn('10%', post['text'])
+        self.assertNotIn('10%', post['text'])
         self.assertIn('gold-dashboard-live.html', post['text'])
         self.assertLessEqual(len(post['text'].encode('utf-16-le')) // 2, 1024)
         self.assertEqual(Image.open(BytesIO(image)).size, (1080, 1350))
@@ -331,16 +333,17 @@ class PublisherTests(TestCase):
         self.assertEqual(studio.group_for(studio.candidates(boards, later), [post], set(), later)[0],
                          '2026-11-12/18/3')
 
-    def test_best_footer_tracks_trial_health_and_campaign_dates_on_both_channels(self):
+    def test_fixture_footer_tracks_trial_health_on_both_channels(self):
         view = {'free': selection.project_pick(pick(1), True), 'previews': []}
-        active = datetime.fromisoformat('2026-11-12T16:00:00+00:00')
+        active = datetime.fromisoformat('2026-11-29T16:00:00+00:00')
         later = active + timedelta(days=7)
         for channel in ('telegram', 'facebook'):
-            for when, trial_ok, discount in [(active, True, True), (active, False, False), (later, True, False)]:
+            for when, trial_ok in [(active, True), (active, False), (later, True)]:
                 text = editorial.message('best', view, 'AS71-TEST', channel, now=when, trial_ok=trial_ok)
                 self.assertIn('/prova', text)
                 self.assertIn('gold-dashboard-live.html', text)
-                self.assertEqual('10%' in text, discount)
+                self.assertNotIn('10%', text)
+                self.assertEqual('per email o account Telegram' in text, trial_ok)
 
     def test_homepage_receipt_recovers_from_an_already_visible_revision(self):
         store = LocalStore()

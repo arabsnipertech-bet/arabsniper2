@@ -5,7 +5,7 @@ from multimarket_model import stamp
 from v7_decision import fingerprint
 
 from .channels import DeliveryError
-from .editorial import card, message
+from .editorial import FIXTURE_KINDS, TEMPLATE_VERSION, card, message
 from .selection import LEAD, utc
 
 MAX_ATTEMPTS = 3
@@ -24,12 +24,19 @@ def queue(store, kind, key, view, channels, now, until, *, edit=None):
             'created_at': utc(now), 'expires_at': utc(until), 'view': view,
             'marker': marker, 'text': text,
             'status': 'ready', 'attempts': 0, 'edit_id': edit,
+            **({'publishes_forecast': False, 'template_version': TEMPLATE_VERSION}
+               if kind in FIXTURE_KINDS else {}),
         }
 
 
 def can_send(post, now, candidates):
     if now >= stamp(post['expires_at']):
         return 'expired'
+    if post.get('format_only'):
+        if (post.get('channel') != 'telegram' or post.get('kind') not in FIXTURE_KINDS
+                or not str(post.get('edit_id') or '').isdigit()):
+            return 'invalid_graphic_update'
+        return None
     if post['kind'] == 'best':
         view = post['view']
         for p in (view['free'], *view['previews']):
@@ -92,6 +99,13 @@ def attempt(store, post, service, candidates, clock, emit):
         return
 
     try:
+        if post['kind'] in FIXTURE_KINDS:
+            updated = message(post['kind'], post['view'], post['marker'], post['channel'], now=now,
+                              trial_ok=store.state['runtime'].get('trial_verified') is True)
+            if (post['text'] != updated or post.get('template_version') != TEMPLATE_VERSION
+                    or post.get('publishes_forecast') is not False):
+                post.update(text=updated, template_version=TEMPLATE_VERSION, publishes_forecast=False)
+                store.save()
         image = card(post['kind'], post['view'])
     except (OSError, ValueError) as exc:
         post.update(status='failed', reason='render_' + type(exc).__name__)
