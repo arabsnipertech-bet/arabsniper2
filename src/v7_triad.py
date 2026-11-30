@@ -50,11 +50,10 @@ def admissible(role, spec, event, row, priority):
     from v7_decision import GG
     if row.get('price_replaced_by') or not finite(row.get('calibrated')) or not 0 < row['calibrated'] <= 1:
         return False
-    kind, period, side, line = (spec.get(k) for k in ('kind','period','side','line'))
+    kind, period, side = (spec.get(k) for k in ('kind','period','side'))
     if kind not in ('total','result','btts') and not row.get('price_upgrade_source') and event not in priority:
         return False
-    if role == 'most_probable' and period == 'sh' and (kind == 'total' and side == 'under' and line in (.5,1.5)
-                                                       or kind == 'btts' and side == 'no'):
+    if role == 'most_probable' and period == 'sh' and (side == 'under' or kind == 'btts' and side == 'no'):
         return False
     if role == 'recommended_alternative' and kind in JOINT_KINDS:
         return False

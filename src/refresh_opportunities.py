@@ -34,6 +34,11 @@ def selection_coverage(day, as_of):
         for role in roles:
             pick = (snapshot.get('triad') or {}).get(role)
             if pick:
+                if role == 'most_probable':
+                    record = (snapshot.get('markets') or {}).get(pick.get('market_id')) or {}
+                    forbidden = record.get('side') == 'under' or (
+                        record.get('spec_kind') == 'btts' and record.get('side') == 'no')
+                    counts['most_probable_forbidden_st'] += int(record.get('horizon') == 'ST' and forbidden)
                 if pick.get('selected_contract_badge'):
                     counts['extended_badges_evaluated'] += 1
                     counts['extended_badges_' + pick['tier'].lower()] += 1
@@ -60,7 +65,7 @@ def cached_refresh_safe(paths):
                    'src/homepage_preview.py', 'src/context_analysis.py', 'src/refresh_opportunities.py',
                    'src/statistics_integration.py', 'src/gold_policy_audit.py',
                    'src/market_scope.py', 'src/proposal_stability.py',
-                   'src/platinum_policy.py', 'src/platinum_audit.py', 'src/v7_decision.py',
+                   'src/platinum_policy.py', 'src/platinum_audit.py', 'src/v7_decision.py', 'src/v7_triad.py',
                    'src/v7_recent_selection.py', 'src/v7_over15_deficit.py', 'src/v7_confirmation.py',
                    'src/v7_movement_shadow.py','src/v7_shadow_metrics.py','src/decision_shadow.py',
                    'src/v7_learning.py','src/v7_archive.py','src/selection_studies.py','src/gold_explorer.py',
@@ -72,6 +77,7 @@ def cached_refresh_safe(paths):
     # old snapshot cannot recover fixtures previously excluded by the whitelist.
     auxiliary = {'.github/workflows/fast_scan.yml', '.github/workflows/night_scan.yml', '.github/workflows/policy_tests.yml',
                  '.github/workflows/publisher-v71.yml',
+                 'scripts/check-v7-empirical.py', 'scripts/check-v7-empirical-browser.cjs',
                  'scripts/v7-selection-reliability-preflight.py',
                  'scripts/v7-selected-qualification-preflight.py'}
     return bool(set(paths) & price_files) and all(

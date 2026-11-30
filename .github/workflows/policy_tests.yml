@@ -209,7 +209,7 @@ jobs:
       - run: pip install requests ijson==3.6.0 cryptography 'Pillow>=11,<13' 'PyNaCl>=1.5,<2'
       - run: python -m unittest discover -s tests -v
       - name: Verify the empirical triad on sealed Gold boards
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && github.event.pull_request.head.ref == 'feature/v7-empirical-triad-20261130'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && contains(fromJSON('["feature/v7-empirical-triad-20261130","fix/v7-under-st-completo-20261130"]'), github.event.pull_request.head.ref)
         timeout-minutes: 8
         env:
           R2_ACCOUNT_ID: dfdb02b4139b31c0ab4456a50eb371a2
@@ -286,7 +286,7 @@ jobs:
       - name: Check V7 qualifications in desktop and mobile browser
         run: NODE_PATH=/tmp/arabsniper-browser/node_modules node tests/browser_v7_confirmation.cjs
       - name: Open the empirical triad on desktop and mobile
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && github.event.pull_request.head.ref == 'feature/v7-empirical-triad-20261130'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && contains(fromJSON('["feature/v7-empirical-triad-20261130","fix/v7-under-st-completo-20261130"]'), github.event.pull_request.head.ref)
         run: NODE_PATH=/tmp/arabsniper-browser/node_modules node scripts/check-v7-empirical-browser.cjs
       - name: Save dashboard previews
         if: always()

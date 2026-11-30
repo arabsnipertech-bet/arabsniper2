@@ -37,6 +37,7 @@ class EmpiricalTriad(unittest.TestCase):
             board={'matches':[dict(fixture=meta,multimarket=model)]}
             counts=selection_coverage(board,self.at)['counts']
             self.assertEqual(counts['most_probable_quoted'],1)
+            self.assertEqual(counts['most_probable_forbidden_st'],0)
             self.assertEqual(counts['recommended_alternative_estimate'],1)
             for role,pick in snap['triad'].items():
                 why=pick['choice_explanation']
@@ -121,9 +122,17 @@ class EmpiricalTriad(unittest.TestCase):
         self.assertEqual((summary['pattern_sample_n'],summary['pattern_hit_rate_pct'],
                           summary['pattern_break_even_pct'],summary['pattern_hit_margin_pp']),(2,50,25,25))
 
+    def test_triad_only_release_reuses_prices_but_model_changes_recollect(self):
+        from refresh_opportunities import cached_refresh_safe
+        files=['src/v7_triad.py','src/refresh_opportunities.py','.github/workflows/policy_tests.yml',
+               'tests/test_v7_empirical.py','scripts/check-v7-empirical.py']
+        self.assertTrue(cached_refresh_safe(files))
+        self.assertFalse(cached_refresh_safe(files+['src/statistics_first.py']))
+        self.assertFalse(cached_refresh_safe(files+['src/odds_collection.py']))
+
     def test_under_second_half_never_enters_primary(self):
-        for spec in (specification('total','sh','under',.5),specification('total','sh','under',1.5),
-                     specification('btts','sh','no')):
+        for spec in [specification('btts','sh','no'), *(specification('total','sh','under',line)
+                                                      for line in (.5,1.5,2.5,3.5,4.5))]:
             a=assessment()
             source=a['matrix']['rows'][0]
             source.update(spec=spec,id=market_id(spec),odd=1.6,quote_observed_at=self.at,provider_updated_at=self.at)
@@ -131,3 +140,8 @@ class EmpiricalTriad(unittest.TestCase):
             snap=capture(a,dict(META,kickoff=self.start),self.at)
             self.assertNotEqual(snap['triad']['most_probable']['market_id'],source['id'])
             self.assertEqual(len(snap['triad']),3)
+            # The production refresh counter must also detect a violating older board.
+            from refresh_opportunities import selection_coverage
+            model={'matrix':{'v7':dict(snap,triad={'most_probable':dict(market_id=source['id'])})}}
+            before=selection_coverage({'matches':[dict(fixture=dict(META,kickoff=self.start),multimarket=model)]},self.at)
+            self.assertEqual(before['counts']['most_probable_forbidden_st'],1)
