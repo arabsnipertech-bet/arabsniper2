@@ -9,9 +9,10 @@ from random import Random
 
 from adaptive_calibration import HALF_LIFE, WINDOW
 from audit_storage import read_store, write_store
+from lateral_matrix import settle_spec
 from multimarket_model import stamp
 from v7_archive import ABLATIONS, ROME, WEIGHTS, day_path
-from v7_patterns import POLICY as PATTERN_POLICY, active as empirical_active, cell, pattern
+from v7_patterns import POLICY as PATTERN_POLICY, active as empirical_active, cell, macro_id, pattern, proposal_key
 from v7_probability import BASE_WEIGHT, MAX_WEIGHT, MIN_WEIGHT, VERSION, finite, utc
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -256,11 +257,15 @@ SEED = Path(__file__).with_name('v7_pattern_seed.json')
 
 
 @lru_cache(maxsize=1)
-def seed_days():
+def seed_catalogue():
     source = json.loads(SEED.read_text(encoding='utf-8'))
     if source['policy_id'] != PATTERN_POLICY:
         raise ValueError('Pattern seed catalogue mismatch')
-    return source['days']
+    return source
+
+
+def seed_days():
+    return seed_catalogue()['days']
 
 
 def summarize_patterns(days, today):
@@ -327,45 +332,53 @@ def historical_picks(fixture):
 
 def clean_pattern_day(data, cutoff):
     fixtures = data.get('fixtures') or {}
-    counts = data['counts']
-    if (not fixtures or sum(counts.values()) != len(fixtures) or data.get('rejected_forecasts')
-            or data.get('incomplete_fixtures') or any(n for k,n in counts.items() if k not in ('settled','void'))):
-        return None
     proposals = {}
     for fid, fixture in fixtures.items():
         start, captured, observed = (stamp(fixture.get(k)) for k in ('kickoff','captured_at','observed_at'))
         if (not start or not captured or not observed or not captured < start < observed <= cutoff
                 or str(start.astimezone(ROME).date()) != data['date'] or not fixture.get('forecast_sha256')
-                or fixture.get('status') not in ('settled','void')):
-            return None
-        if fixture['status'] == 'void' or fixture.get('kickoff_conflict'):
+                or fixture.get('status') != 'settled' or fixture.get('kickoff_conflict')):
             continue
         score = fixture.get('result') or {}
         if any(type(score.get(k)) is not int or score[k] < 0 for k in ('home_ht','away_ht','home_ft','away_ft')):
-            return None
+            continue
         for market, pick in historical_picks(fixture).items():
-            if pick['outcome'] in (0,1) and finite(pick['odd']) and pick['odd'] > 1 and pick['pattern_id']:
-                proposals[(str(fid),market)] = pick
+            identifier = macro_id(pick.get('pattern_id'))
+            outcome = pick.get('outcome')
+            if (identifier and outcome in (0, 1) and finite(pick.get('odd')) and pick['odd'] > 1
+                    and settle_spec(json.loads(market), score) == (outcome, 1 - outcome)):
+                proposals[(str(fid),market)] = dict(pick, pattern_id=identifier)
     return proposals
 
 
-def clean_pattern_days(days, conflicts, incomplete_dates):
-    result = dict(seed_days())
-    for day in incomplete_dates:
-        result.pop(day,None)
-    for day, proposals in days.items():
-        if not proposals:
-            continue
-        markets = {}
-        for (fid,market),value in proposals.items():
+def clean_pattern_days(days, conflicts):
+    # Each source has already rejected ambiguous duplicates internally. Compare
+    # overlapping sources by contract before accumulating anonymous daily cells.
+    seed = seed_catalogue()['proposals']
+    result = {}
+    for day in set(seed) | set(days):
+        rows = dict(seed.get(day, {}))
+        markets = {value[0] for value in rows.values()}
+        for fid in conflicts:
+            for market in markets:
+                rows.pop(proposal_key(day, fid, market), None)
+        for (fid, market), pick in days.get(day, {}).items():
             if fid in conflicts:
                 continue
-            group = markets.setdefault(market,{}).setdefault(value['pattern_id'],[0,0,0.])
+            key = proposal_key(day, fid, market)
+            value = [market, pick['pattern_id'], pick['outcome'], pick['odd']]
+            if key in rows and rows[key] != value:
+                del rows[key]
+            else:
+                rows[key] = value
+        counts = {}
+        for market, identifier, won, odd in rows.values():
+            group = counts.setdefault(market, {}).setdefault(identifier, [0, 0, 0.])
             group[0] += 1
-            group[1] += value['outcome']
-            group[2] += value['odd']
-        # One authoritative daily cohort. Never add a second export of that date.
-        result[day] = markets
+            group[1] += won
+            group[2] += odd
+        if counts:
+            result[day] = counts
     return result
 
 
@@ -384,7 +397,7 @@ def run(root, cutoff):
     rows, days, anomalies, previous = [], {}, {}, active_weight(cutoff, root)[0]
     fixture_kickoffs = defaultdict(set)
     shadow_archives = []
-    daily_patterns, incomplete_dates = {}, set()
+    daily_patterns = {}
     for offset in range(1, WINDOW + 1):
         day = today - timedelta(days=offset)
         try:
@@ -403,11 +416,7 @@ def run(root, cutoff):
         days[str(day)] = {**data['counts'], 'rejected_forecasts': data.get('rejected_forecasts', 0)}
         rows.extend(data['samples'])
         if empirical_active(cutoff):
-            proposals = clean_pattern_day(data,cutoff)
-            if proposals is None:
-                incomplete_dates.add(str(day))
-            else:
-                daily_patterns[str(day)] = proposals
+            daily_patterns[str(day)] = clean_pattern_day(data,cutoff)
         for fid, fixture in data.get('fixtures', {}).items():
             captured, kickoff = (stamp(fixture.get(k)) for k in ('captured_at','kickoff'))
             seen=stamp(fixture.get('observed_at')) or stamp(data.get('generated_at'))
@@ -421,7 +430,7 @@ def run(root, cutoff):
     state = dict(version=VERSION, trained_at=utc(cutoff), weight=learned['weight'],
                  status=learned['status'])
     if empirical_active(cutoff):
-        cohorts = clean_pattern_days(daily_patterns,conflicts,incomplete_dates)
+        cohorts = clean_pattern_days(daily_patterns,conflicts)
         cohorts = {d:v for d,v in cohorts.items() if 0 < (today-date.fromisoformat(d)).days <= WINDOW}
         state.update(weight=BASE_WEIGHT,status='fixed_80_20',pattern_policy=PATTERN_POLICY,
                      pattern_days=cohorts,patterns=summarize_patterns(cohorts,today))

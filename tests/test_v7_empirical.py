@@ -117,7 +117,7 @@ class EmpiricalTriad(unittest.TestCase):
         self.assertAlmostEqual(over['shadow_probability']+under['shadow_probability'],1.)
         day='2026-11-29'
         days=clean_pattern_days({day:{('1',GG):dict(pattern_id='p',odd=5,outcome=1),
-                                       ('2',GG):dict(pattern_id='p',odd=3,outcome=0)}},set(),set())
+                                       ('2',GG):dict(pattern_id='p',odd=3,outcome=0)}},set())
         summary=summarize_patterns({day:days[day]},stamp(self.at).date())[GG]['p']
         self.assertEqual((summary['pattern_sample_n'],summary['pattern_hit_rate_pct'],
                           summary['pattern_break_even_pct'],summary['pattern_hit_margin_pp']),(2,50,25,25))
@@ -129,6 +129,34 @@ class EmpiricalTriad(unittest.TestCase):
         self.assertTrue(cached_refresh_safe(files))
         self.assertFalse(cached_refresh_safe(files+['src/statistics_first.py']))
         self.assertFalse(cached_refresh_safe(files+['src/odds_collection.py']))
+
+    def test_partial_day_keeps_only_individually_settled_contracts(self):
+        from v7_learning import clean_pattern_day
+        fixture = dict(status='settled', kickoff=self.start, captured_at=self.at,
+                       observed_at='2026-11-30T15:00:00Z', forecast_sha256='verified',
+                       result=dict(status='FT', home_ft=2, away_ft=2, home_ht=1, away_ht=1),
+                       pattern_proposals={GG:dict(odd=4., pattern_id='a+b+c', outcome=1)})
+        data = dict(date='2026-11-30', incomplete_fixtures=1, rejected_forecasts=1,
+                    fixtures={'1':fixture, '2':dict(fixture,status='pending'),
+                              '3':dict(fixture,pattern_proposals={GG:dict(odd=4.,pattern_id='a+b',outcome=0)})})
+        self.assertEqual(clean_pattern_day(data, stamp('2026-12-01T00:00:00Z')),
+                         {('1', GG):dict(odd=4.,pattern_id='a+b',outcome=1)})
+
+    def test_verified_seed_and_private_overlap(self):
+        from v7_learning import seed_days
+        from v7_patterns import proposal_key
+        seed = seed_days()
+        self.assertEqual(sum(r[0] for group in seed['2026-11-14'].values() for r in group.values()), 326)
+        self.assertEqual(len({(m,p) for day in seed.values() for m,g in day.items() for p in g}), 67)
+        day = '2026-11-14'
+        pick = dict(odd=4., pattern_id='a+b', outcome=1)
+        source = {day:{proposal_key(day,'1',GG):[GG,'a+b',1,4.]}}
+        with patch('v7_learning.seed_catalogue', return_value={'proposals':source}):
+            private = {day:{('1',GG):pick, ('2',GG):pick}}
+            self.assertEqual(clean_pattern_days(private,set())[day][GG]['a+b'],[2,2,8.])
+            self.assertEqual(clean_pattern_days(private,{'1'})[day][GG]['a+b'],[1,1,4.])
+            private[day][('1',GG)] = dict(pick, odd=3.)
+            self.assertEqual(clean_pattern_days(private,set())[day][GG]['a+b'],[1,1,4.])
 
     def test_under_second_half_never_enters_primary(self):
         for spec in [specification('btts','sh','no'), *(specification('total','sh','under',line)

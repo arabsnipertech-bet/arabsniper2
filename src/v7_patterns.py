@@ -1,8 +1,10 @@
 """Versioned prematch factor catalogue and empirical certification."""
+from hashlib import sha256
+
 from multimarket_model import stamp
 from v7_probability import finite
 
-POLICY = 'v7-empirical-patterns-1'
+POLICY = 'v7-empirical-patterns-2'
 EFFECTIVE = stamp('2026-11-30T00:00:00+01:00')
 PERIOD = {'ht': ('ht', 'PT', 1.30), 'sh': ('st', 'ST', 1.50), 'ft': ('ft', 'FT', 2.65)}
 
@@ -12,7 +14,7 @@ def active(at):
     return when is not None and when >= EFFECTIVE
 
 
-def pattern(spec, rates, features, favorite=None):
+def triggered_factors(spec, rates, features, favorite=None):
     """Choose one pattern by a fixed order, independent of wins or sample size."""
     period = 'ht' if spec['kind'] == 'pt_btts_ft_total' else spec['period']
     suffix, tag, threshold = PERIOD[period]
@@ -45,7 +47,22 @@ def pattern(spec, rates, features, favorite=None):
         add('intermediate_flow', f'Persistenza {persist:.2f}')
     elif features.get('opposite_ev') is not None and features.get('opposite_conflict_flag') is False:
         add('no_opposite_conflict', 'Opposto verificato')
-    return ('+'.join(f['id'] for f in factors) if len(factors) >= 2 else None), factors
+    return factors
+
+
+def proposal_key(day, fixture_id, market):
+    # Do not publish fixture IDs or link contracts across markets.
+    return sha256(f'{day}|{fixture_id}|{market}'.encode()).hexdigest()
+
+
+def macro_id(identifier):
+    factors = identifier.split('+') if identifier else []
+    return '+'.join(factors[:2]) if len(factors) >= 2 and all(factors[:2]) else None
+
+
+def pattern(spec, rates, features, favorite=None):
+    factors = triggered_factors(spec, rates, features, favorite)[:2]
+    return macro_id('+'.join(f['id'] for f in factors)), factors
 
 
 def cell(n=0, wins=0, odds_sum=0.):
