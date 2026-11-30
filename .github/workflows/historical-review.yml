@@ -1,0 +1,32 @@
+name: Historical evidence export (read only)
+on:
+  push:
+    branches: [research/historical-review-20261130]
+    paths:
+      - research/archive_export.py
+      - research/historical_selection.json
+      - .github/workflows/historical-review.yml
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install read and encryption dependencies
+        run: pip install boto3 cryptography
+      - name: Read existing checkpoint and encrypt evidence
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python research/archive_export.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-historical-evidence
+          path: historical_export/*.box
+          retention-days: 7
+          if-no-files-found: error
