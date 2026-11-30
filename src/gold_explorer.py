@@ -16,6 +16,7 @@ from v7_archive import valid_snapshot
 from v7_decision import TRIAD_LIMITS, TRIAD_MARKETS, AWAY, compatible, confirmed_triad_coherent, stored_offers
 from v7_probability import finite, price_usable
 from selected_qualification import current_tier
+from v7_patterns import POLICY as EMPIRICAL_POLICY
 from selection_display_facts import selection_facts
 
 ROME = ZoneInfo('Europe/Rome')
@@ -141,10 +142,11 @@ def project_match(match, observed):
     if not valid_snapshot(snap, meta, observed.isoformat()):
         return []
     kickoff = stamp(snap['kickoff'])
-    if observed > kickoff-MARGIN:
+    empirical = snap.get('selected_badge_policy') == EMPIRICAL_POLICY
+    if observed >= kickoff or not empirical and observed > kickoff-MARGIN:
         return []
     sources = {r['id']: r for r in matrix.get('rows', []) if r.get('id')}
-    official = snap.get('triad_commitments', snap.get('triad')) or {}
+    official = (snap.get('triad') if empirical else snap.get('triad_commitments', snap.get('triad'))) or {}
     coherent = confirmed_triad_coherent(snap.get('triad') or {})
     anchors = {pick['market_id']: pick.get('label') or 'Proposta Gold'
                for _, pick, _ in stored_offers(match.get('multimarket') or {}, meta, observed.isoformat())}
@@ -171,6 +173,10 @@ def project_match(match, observed):
         observation = qualification_expired or confirmation.get('observation_only') is True
         valid = bool(not observation and usable and original.get('supported') is True and original.get('tier')
                      and finite(ev) and ev > 0 and finite(low) and low >= 0)
+        explanation = original.get('choice_explanation')
+        if empirical:
+            valid = bool(usable and explanation and tier in ('GOLD','PLATINUM'))
+            observation = not valid
         opposed = []
         if not coherent:
             relation = 'inconsistent_gold_triad'
@@ -221,7 +227,12 @@ def project_match(match, observed):
                    origin_tooltip=original.get('origin_tooltip'),
                    motivation=next((pick.get('motivation') for pick in (snap.get('triad') or {}).values()
                                     if pick and pick.get('market_id') == market), None))
-        row['ranking_roles'] = [role for role in TRIAD_MARKETS if eligible(market, row, role)]
+        if explanation:
+            row.update(choice_explanation=explanation, model_fair_odd=original.get('model_fair_odd'),
+                       quote_state='model_estimate' if explanation['price_basis']=='model_fair' else original.get('quote_state'))
+            if row['quote_state']=='model_estimate':
+                row.update(odd=None,ev=None,ev_low=None,quote_usable=False,quote_valid_until=None)
+        row['ranking_roles'] = roles if empirical else [role for role in TRIAD_MARKETS if eligible(market,row,role)]
         rows.append(row)
     return rows
 
@@ -232,8 +243,10 @@ def rank(rows, mode='best', diversify=True):
                   and r.get('coherence_status') not in ('opposed', 'inconsistent_gold_triad')
                   and (not role or role in r['ranking_roles'])]
     def order(r):
-        return ((r['probability'], r['ev_low'], r['ev']) if mode == 'probable' else
-                (r['niche'], r['ev'], r['probability'])) + (r['market'], r['id'])
+        ev = r['ev'] if finite(r['ev']) else float('-inf')
+        low = r['ev_low'] if finite(r['ev_low']) else float('-inf')
+        return ((r['probability'], low, ev) if mode == 'probable' else
+                (r['niche'], ev, r['probability'])) + (r['market'], r['id'])
     result, seen = [], set()
     for row in sorted(candidates, key=order, reverse=True):
         if not diversify or row['fixture_id'] not in seen:

@@ -101,14 +101,56 @@
    '%"></i><b style="left:'+100*p+'%"></b></div><div class="cockpit-key"><span>● V7 '+probability(p)+
    '</span><span>│ Soglia quota '+probability(threshold)+'</span></div></div>';
  }
+ const empiricalReasons={real_price:'quota equa del modello',multi_book:'meno di due bookmaker',
+  sample_20:'campione inferiore a 20',sample_25:'campione inferiore a 25',
+  margin_4pp:'vantaggio storico inferiore a 4 pp',margin_8pp:'vantaggio storico inferiore a 8 pp',
+  margin_9pp:'vantaggio storico inferiore a 9 pp',without_peak_80:'tenuta senza picco sotto l’80% o non documentata',
+  stat_fair_gap:'scarto statistica–fair oltre 15 pp o non verificabile',aggio_75:'aggio oltre 7,5% o non disponibile',
+  aggio_65:'aggio oltre 6,5% o non disponibile',opposite_value_conflict:'EV favorevole sul lato opposto',
+  current_oci_below_50:'OCI corrente sotto 50 non verificato',ft_over_drop:'calo quota almeno del 5%',
+  reversal_unverified:'assenza di inversione non verificata',intermediate_persistence:'persistenza fuori fascia'};
+ function empiricalChoice(explanation,context={}){
+  const c=explanation.certification||{}, m=explanation.mathematics_market||{};
+  const n=c.pattern_sample_n, wins=c.pattern_wins;
+  const fmt=(v,d=1)=>finite(v)?v.toLocaleString('it-IT',{maximumFractionDigits:d,minimumFractionDigits:d}):'n.d.';
+  const prob=v=>finite(v)?fmt(100*v)+'%':'n.d.';
+  const tier=context.tier||c.tier;
+  const status={model_only:'Stima senza prezzo eseguibile',opposite_conflict:'Conflitto con l’opposto',
+   favorable:'Equilibrio favorevole',in_line:'Prezzo in linea',below_fair_price:'Prezzo sotto la quota equa'};
+  const flow={current:'corrente',historical:'storico',neutral:'neutro',missing:'mancante'};
+  const factors=(explanation.factors_triggered||[]).map(f=>f.label).join(' + ');
+  const from=['','Confluenza in fascia','Miglior scelta quotata in fascia','Migliore stima V7'][explanation.fallback_level]||'';
+  const parts=['P stat '+prob(m.p_stat),'P fair '+prob(m.p_fair),'P V7 '+prob(m.p_cal),
+   'Aggio '+(finite(m.margin_pct)?fmt(m.margin_pct)+'%':'n.d.'),'EV '+prob(m.ev)];
+  const gain=finite(m.price_upgrade_pct)?' · Upgrade AH −0,5 +'+fmt(m.price_upgrade_pct)+'%':'';
+  const oci=m.oci_state==='historical'?m.last_confirmed_oci:m.oci;
+  const ociText='OCI '+(flow[m.oci_state]||'mancante')+(finite(oci)?' '+fmt(oci,0):'');
+  const detailFlow=[ociText,'Movimento log fair '+fmt(m.fair_log_move,3),'aggio '+fmt(m.margin_log_move,3),
+   'bookmaker confrontabili '+fmt(m.paired_books,0),'persistenza '+fmt(m.persistence,2),
+   'inversione '+(m.reversal===true?'sì':m.reversal===false?'no':'n.d.')].join(' · ');
+  const history=finite(n)&&n>0?'Resa '+fmt(c.pattern_hit_rate_pct)+'% ('+wins+'/'+n+') · break-even '+
+   fmt(c.pattern_break_even_pct)+'% ('+(c.pattern_hit_margin_pp>=0?'+':'')+fmt(c.pattern_hit_margin_pp)+' pp) · quota media '+fmt(c.pattern_avg_odd,2):
+   'Pattern in raccolta · 0 proposte chiuse';
+  const reasons=tier==='BLU'?c.gold_reasons:tier==='GOLD'?c.platinum_reasons:[];
+  const why=context.expired||tier!==c.tier?'Validità della quota scaduta':(reasons||[]).map(r=>empiricalReasons[r]).filter(Boolean).join(' · ');
+  const label=tier==='BLU'?'Studio BLU':'Certificata '+tier;
+  const head='<strong>Fattori in confluenza</strong><p>'+esc(factors||'Fattori disponibili insufficienti')+'</p>';
+  const body=head+'<strong>Matematica e mercato</strong><p>'+esc(parts.join(' · '))+'<br>'+
+   esc((status[m.ev_state]||'')+gain)+'<br>'+esc(detailFlow)+'</p><strong>'+esc(label)+'</strong><p>'+
+   esc(history)+(why?'<br>'+esc(why):'')+'</p>';
+  return context.presentation==='gold'?'<details class="v7-choice-explanation"><summary title="'+esc(factors+' · '+history)+'">'+
+   esc(label)+' · Perché questa scelta</summary><small>'+esc(from)+'</small>'+body+'</details>':
+   '<section class="v7-choice-explanation" aria-label="Perché questa scelta"><small>'+esc(from)+'</small>'+body+'</section>';
+ }
  function render(value,context){
+  if(value?.choice_explanation?.policy_id==='v7-empirical-patterns-1')return empiricalChoice(value.choice_explanation,context);
   const q=describe(value,context);if(!q)return '';
   return (q.facts.length?'<div class="v7-qualification" data-qualification="'+esc(q.type)+'" aria-label="'+esc(q.label)+'">'+
    '<strong class="v7-qualification-label">Perché questa scelta</strong><span class="v7-qualification-text">'+
    esc(choiceReason(value,q.type))+' '+q.facts.map(v=>'<span>'+esc(v)+'</span>').join('')+'</span>'+comparisonScale(value,context)+'</div>':'')+
    '';
  }
- function help(){return '<details class="v7-numbers-help"><summary>Che cos’è l’EV?</summary><p>L’EV è il rendimento medio stimato alla quota indicata. Con una probabilità del 50% e una quota di 2,10, il modello stima un EV +5%: in media 5 centesimi per euro su molte giocate simili. Una singola giocata può perdere.</p><p>GOLD: supporto statistico, prezzo fresco e valore prudente. PLATINUM: anche statistica prematch concorde, sensibilità verificata e riscontri recenti sul prezzo. OCI descrive il movimento osservato e non certifica una vincita.</p></details>';}
+ function help(){return '<details class="v7-numbers-help"><summary>Che cos’è l’EV?</summary><p>L’EV è il rendimento medio stimato alla quota indicata. Con una probabilità del 50% e una quota di 2,10, il modello stima un EV +5%: in media 5 centesimi per euro su molte giocate simili. Una singola giocata può perdere.</p><p>GOLD richiede almeno 20 proposte chiuse dello stesso pattern e 4 punti sopra il break-even. PLATINUM richiede almeno 25 proposte e un vantaggio di 8 o 9 punti secondo la quota, con controlli più stretti sul mercato. OCI descrive il movimento osservato e non certifica una vincita.</p></details>';}
  const api=Object.freeze({describe,render,help,proposalLabel});
  if(typeof module==='object'&&module.exports)module.exports=api;
  root.ArabV7Qualification=api;

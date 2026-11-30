@@ -70,7 +70,7 @@ class FirstHalfAdmission(unittest.TestCase):
         for records in histories.values():
             for r in records[:3]: r.update(team_xg_for_ht=0., team_xg_against_ht=.8, team_shots_on_target_for_ht=0)
         e = first_half_evidence(a)
-        self.assertTrue(e['xg_supported'])
+        self.assertFalse(e['xg_supported'])  # Three observed xG do not meet the five-match gate.
         self.assertEqual(e['teams']['home']['xg_for_sample'], 3)
         self.assertEqual(e['teams']['home']['xg_for_mean'], 0.)
         self.assertEqual(e['teams']['home']['shots_for_mean'], 0.)

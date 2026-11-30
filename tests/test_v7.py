@@ -785,7 +785,9 @@ class ArchiveAndWorkflow(unittest.TestCase):
         self.assertEqual(evidence['outcomes'][UNDER_ST], {'win': 1., 'loss': 0., 'roi': 1.54})
 
     def test_price_writers_cannot_select_a_different_engine(self):
-        for filename in ('v7-maintenance.yml', 'fast_scan.yml', 'night_scan.yml'):
+        maintenance = (ROOT/'.github/workflows/v7-maintenance.yml').read_text()
+        self.assertIn("V7_SHADOW_ONLY: ${{ vars.V7_SHADOW_ONLY || 'false' }}", maintenance)
+        for filename in ('fast_scan.yml', 'night_scan.yml'):
             workflow = (ROOT/'.github/workflows'/filename).read_text()
             self.assertNotIn('V7_SHADOW_ONLY', workflow)
 

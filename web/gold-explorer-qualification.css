@@ -22,3 +22,8 @@
 .fixture-focus p{margin:0 0 8px;overflow-wrap:anywhere}
 .fixture-focus button{min-height:44px}
 @media(max-width:600px){.v7-qualification{padding:8px 10px}.mx-explorer-match{width:100%}}
+
+.v7-choice-explanation { margin-block: .6rem; padding: .65rem .8rem; border-inline-start: 2px solid #78c6e6; overflow-wrap: anywhere; }
+.v7-choice-explanation summary { cursor: pointer; min-height: 2rem; font-weight: 650; }
+.v7-choice-explanation summary:focus-visible { outline: 2px solid #78c6e6; outline-offset: 2px; }
+.v7-choice-explanation p { margin: .2rem 0 .6rem; line-height: 1.4; }

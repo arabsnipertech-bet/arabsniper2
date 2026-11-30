@@ -90,6 +90,32 @@ def goal_structure(rates):
                                              ('ft', home+rates['home_st'], away+rates['away_st']))})
 
 
+def calibration_shadow(spec, rates, probability, delta_st=.10):
+    """Mean-preserving Gamma-Poisson ST mixture, plus the separate GG FT diagnostic."""
+    period, kind, side = (spec.get(k) for k in ('period','kind','side'))
+    if period == 'ft' and kind == 'btts' and side == 'yes':
+        weak = min(rates['home_ft'], rates['away_ft'])
+        penalty = .085 * max(0., 1-weak)
+        return dict(weaker_side_lambda=weak, shadow_probability=max(0., probability-penalty),
+                    reduction_pp=100*min(probability, penalty), applied_to_p_cal=False)
+    if period != 'sh' or kind not in ('total','btts'):
+        return None
+    h, a = rates['home_st'], rates['away_st']
+    zero = lambda mean: (1+delta_st*mean)**(-1/delta_st)
+    if kind == 'btts':
+        yes = 1-zero(h)-zero(a)+zero(h+a)
+        p = yes if side == 'yes' else 1-yes
+    else:
+        mean = h+a
+        mass = cumulative = zero(mean)
+        for k in range(1, int(spec['line'])+1):
+            mass *= ((1/delta_st+k-1)/k) * (delta_st*mean/(1+delta_st*mean))
+            cumulative += mass
+        p = 1-cumulative if side == 'over' else cumulative
+    return dict(delta_ST=delta_st, shadow_probability=min(1.,max(0.,p)),
+                method='gamma_poisson_shared_tempo', applied_to_p_cal=False)
+
+
 def value_relation(row, estimate):
     """Explain a binary price, without fitting weights or altering admission.
 
@@ -353,10 +379,11 @@ def market_rates(statistics, totals, result=None):
     return _rate_pair(fair_ht, fair_ft - fair_ht, ht_share, st_share)
 
 
-def fair_inputs(rows):
+def fair_inputs(rows, *, statistics=None, derived=None):
     """Accept one fair price per line and one complete same-book 1X2 vector."""
     totals = {'ft': {}, 'ht': {}, 'sh': {}}
     result = None
+    btts = {}
     complete = (row for row in rows if outcome_fair(row) is not None)
     for row in sorted(complete, key=lambda r: (r.get('quote_status') != 'recent',
                                                 r['selected_margin_pct'], str(r.get('bookmaker_id')))):
@@ -368,6 +395,36 @@ def fair_inputs(rows):
                 result = tuple(probabilities[s] for s in ('1', 'x', '2'))
         if spec['kind'] == 'total' and spec['side'] == 'over' and spec['period'] in totals:
             totals[spec['period']].setdefault(spec['line'], outcome_fair(row))
+        if statistics is None or spec['period'] not in totals:
+            continue
+        if spec['kind'] == 'total' and spec['side'] == 'under' and spec['line'] % 1 == .5:
+            totals[spec['period']].setdefault(spec['line'], 1 - outcome_fair(row))
+        if spec['kind'] == 'btts' and spec['side'] in ('yes', 'no'):
+            yes = outcome_fair(row) if spec['side'] == 'yes' else 1 - outcome_fair(row)
+            btts.setdefault(spec['period'], yes)
+
+    # A complete single-book GG partition can anchor a sparse period. Keep
+    # the teams' statistical shares fixed and use the implied scoring volume
+    # exactly once, only when direct total lines are unavailable.
+    for period, yes in btts.items():
+        if totals[period] or (period == 'ft' and result):
+            continue
+        suffix = 'st' if period == 'sh' else period
+        home, away = (statistics[side + '_' + suffix] for side in ('home', 'away'))
+        share = home / (home + away) if home + away else .5
+        if not 0 < share < 1:
+            continue
+        low, high = .01, 12.
+        for _ in range(36):
+            volume = (low + high) / 2
+            if (1-exp(-share*volume)) * (1-exp(-(1-share)*volume)) < yes:
+                low = volume
+            else:
+                high = volume
+        line = 2.5 if period == 'ft' else .5
+        totals[period][line] = poisson_over((low + high) / 2, line)
+        if derived is not None:
+            derived[period] = dict(source='same_book_btts', fair_yes=yes, home_share=share, equivalent_line=line)
     return totals, result
 
 

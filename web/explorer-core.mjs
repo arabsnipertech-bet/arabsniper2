@@ -7,7 +7,7 @@ export const romeDay=t=>formatter.format(t);
 export const fresh=(r,now=Date.now())=>r.quote_usable&&Date.parse(r.quote_valid_until)>now;
 export function qualifiedTier(row,now=Date.now(),historical=false){
  const proof=row.selected_qualification;
- if(historical||proof?.policy_id!=='SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1'||!['GOLD','PLATINUM'].includes(row.tier))return row.tier;
+ if(historical||!['SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1','v7-empirical-patterns-1'].includes(proof?.policy_id)||!['GOLD','PLATINUM'].includes(row.tier))return row.tier;
  if(!(now<Date.parse(proof.gold_valid_until)))return 'BLU';
  return row.tier==='PLATINUM'&&!(now<Date.parse(proof.platinum_valid_until))?'GOLD':row.tier;
 }
@@ -90,7 +90,7 @@ export function historyRows(history,snapshots,reference='final',cohort='validate
    let selected=row;
    if(cohort==='official'){
     const original=Object.values(row.official_references||{})[0];
-    if(original){const same=Date.parse(original.captured_at)===Date.parse(row.captured_at);selected={...row,odd:original.odd??null,probability:same?row.probability:null,ev:same?row.ev:null,ev_low:same?row.ev_low:null,official_original:true};}
+    if(original){const same=Date.parse(original.captured_at)===Date.parse(row.captured_at)||Boolean(row.choice_explanation&&original.choice_explanation&&original.market_id===row.market);selected={...row,odd:original.odd??null,probability:same?row.probability:null,ev:same?row.ev:null,ev_low:same?row.ev_low:null,official_original:true};}
    }
    result.push({...selected,snapshot:hash,reference,fallback_night:ref.fallback_night,result:history.results?.[row.fixture_id],outcome:outcome(selected,history.results?.[row.fixture_id])});
   }

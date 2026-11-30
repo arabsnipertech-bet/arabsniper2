@@ -424,3 +424,27 @@ def best_opportunity(rows, context=None):
     matrix = {'rows': [dict(r) for r in rows], 'goal_context': context or {}}
     return annotate(matrix)
 
+
+def empirical_gold_reasons(row, source, history, estimate=False):
+    from v7_probability import price_identity
+    f = row['features']
+    reasons = []
+    if estimate or not numeric(row.get('odd')) or not price_identity(source):
+        reasons.append('real_price')
+    if (f.get('bookmakers_count') or 0) < 2:
+        reasons.append('multi_book')
+    if history['pattern_sample_n'] < 20:
+        reasons.append('sample_20')
+    elif history['pattern_hit_margin_pp'] + 1e-9 < 4:
+        reasons.append('margin_4pp')
+    peak = f.get('without_peak_pct')
+    if not numeric(peak) or peak < 80-1e-9:
+        reasons.append('without_peak_80')
+    stat, fair_p = row.get('statistics'), row.get('fair')
+    if not numeric(stat) or not numeric(fair_p) or stat-fair_p > .15+1e-9:
+        reasons.append('stat_fair_gap')
+    if not numeric(f.get('margin_pct')) or not 0 <= f['margin_pct'] <= 7.5:
+        reasons.append('aggio_75')
+    if row.get('opposite_conflict_flag') is True:
+        reasons.append('opposite_value_conflict')
+    return reasons

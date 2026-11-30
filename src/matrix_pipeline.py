@@ -152,6 +152,7 @@ def build_board(day, as_of, *, previous_matches=None, provisional=False):
     from adaptive_calibration import calibration_status, market_of
     from v7_decision import TRIAD_MARKETS, VERSION, capture, prior_triad_commitments, recheck_policies
     from v7_learning import active_weight
+    from v7_patterns import POLICY as empirical_policy, active as empirical_active
 
     day['calibration_status'] = calibration_status(as_of=as_of)
     day['decision_model'] = VERSION
@@ -298,11 +299,12 @@ def build_board(day, as_of, *, previous_matches=None, provisional=False):
     day['matrix_summary'] = {'model_id': MODEL_ID, 'as_of': as_of, 'analyzed_fixtures': complete,
         'displayed_fixtures': len(day.get('matches', [])), 'modeled_markets': modeled,
         'priced_markets': priced, 'categories': dict(categories), 'selection_limit': None}
-    day['matrix_summary'].update(opportunity_policy=POLICY_ID, competition_policy=SCOPE_ID, eligible_markets=eligible,
+    gold_policy, platinum_policy = (empirical_policy, empirical_policy) if empirical_active(as_of) else (POLICY_ID, PLATINUM_POLICY_ID)
+    day['matrix_summary'].update(opportunity_policy=gold_policy, competition_policy=SCOPE_ID, eligible_markets=eligible,
                                  upcoming_fixtures_with_proposal=proposals,
-                                 platinum_policy=PLATINUM_POLICY_ID, upcoming_fixtures_with_platinum=platinum)
+                                 platinum_policy=platinum_policy, upcoming_fixtures_with_platinum=platinum)
     day.setdefault('multimarket_method', {}).update(model_id=MODEL_ID,
-        competition_policy=SCOPE_ID, opportunity_policy=POLICY_ID)
+        competition_policy=SCOPE_ID, opportunity_policy=gold_policy)
     refresh_exports(day, as_of)
     return day['selection_board']
 

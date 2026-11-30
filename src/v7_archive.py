@@ -118,6 +118,31 @@ def merge_verified_result(previous, incoming):
     return new
 
 
+def pattern_proposals(snapshot, outcomes):
+    """One priced, actually elected contract per event in the final prematch snapshot."""
+    from v7_patterns import pattern
+    proposals = {}
+    for pick in (snapshot.get('triad') or {}).values():
+        if not pick or not finite(pick.get('odd')) or pick['odd'] <= 1:
+            continue
+        key = pick['market_id']
+        row = snapshot['markets'].get(key) or {}
+        quote = row.get('quote') or {}
+        price_at = stamp(quote.get('quote_observed_at'))
+        result = outcomes.get(key) or {}
+        if (pick['odd'] != row.get('odd') or quote.get('bookmaker_id') is None or not price_at
+                or price_at > stamp(snapshot['captured_at']) or result.get('win') not in (0,1)
+                or result.get('loss') != 1-result['win']):
+            continue
+        event = row.get('price_upgrade_control_market',key)
+        identifier = pick.get('pattern_id')
+        if not identifier:
+            identifier, _ = pattern(json.loads(event),snapshot.get('rates') or {},row.get('features') or {})
+        if identifier:
+            proposals[event] = dict(pattern_id=identifier,odd=pick['odd'],outcome=int(result['win']))
+    return proposals
+
+
 def results_for_day(store, day, at, fetched=None, previous=None):
     """Latest valid pre-kickoff publication per fixture; outcomes kept separately."""
     from decision_shadow import V7_VERSION, settle_v7
@@ -202,7 +227,7 @@ def results_for_day(store, day, at, fetched=None, previous=None):
             profit = win * (odd - 1) - loss if finite(odd) and odd > 1 else None
             outcomes[key] = dict(win=win, loss=loss, roi=profit)
             binary = win + loss == 1 and win in (0, 1)
-            if not binary or key not in MONITORED and not role_for_market.get(key):
+            if not binary or key not in MONITORED and not role_for_market.get(key) and not row.get('choice_explanation'):
                 continue
             comparable = key in benchmarks and row.get('fair') is not None
             if comparable and not models:
@@ -221,6 +246,10 @@ def results_for_day(store, day, at, fetched=None, previous=None):
                 features=row['features'], edge_exclusions=row['edge_exclusions'],
                 policy_exclusions=row['policy_exclusions'], raw=row['raw'], corrected=row['corrected'],
                 calibrated=row['calibrated'], v51=row['v51'], fair=row['fair'], variants=variants))
+            if row.get('choice_explanation'):
+                samples[-1].update(pattern_id=row['pattern_id'], factors_triggered=row['factors_triggered'],
+                    choice_explanation=row['choice_explanation'], calibration_shadow=row.get('calibration_shadow'),
+                    weaker_side_lambda=row.get('weaker_side_lambda'))
             if measured:
                 samples[-1].update(statistics=row.get('statistics'),
                     audit_weight_benchmark=key in benchmarks,
@@ -252,7 +281,9 @@ def results_for_day(store, day, at, fetched=None, previous=None):
                 outcomes[market] = dict(win=win, loss=loss, roi=win * (pick['odd'] - 1) - loss)
         fixtures[fid] = dict(forecast_sha256=snapshot['sha256'], kickoff=snapshot['kickoff'],
                              captured_at=snapshot['captured_at'], observed_at=observed_at,
-                             status=state, result=result, outcomes=outcomes)
+                             status=state, result=result, outcomes=outcomes,
+                             pattern_proposals=pattern_proposals(snapshot,outcomes),
+                             kickoff_conflict=len(kickoffs[fid]) > 1)
         if measured:
             fixtures[fid].update(measurement=snapshot['measurement'], score_periods=score_periods(result))
         if 'triad' in snapshot:
@@ -260,7 +291,9 @@ def results_for_day(store, day, at, fetched=None, previous=None):
             if commitments is not None:
                 from official_selections import archived_choice
                 fixtures[fid]['triad'] = {role: archived_choice(commitments[role], snapshot)
-                    if commitments.get(role) else None for role in SIGNAL_ROLES}
+                    if commitments.get(role) else (snapshot['triad'].get(role)
+                        if (snapshot['triad'].get(role) or {}).get('choice_explanation') else None)
+                    for role in SIGNAL_ROLES}
         if (snapshot.get('decision_shadow') or {}).get('version') == V7_VERSION:
             if len(kickoffs[fid]) > 1:
                 fixtures[fid]['decision_shadow'] = {'status': 'kickoff_conflict'}
@@ -281,12 +314,14 @@ def results_for_day(store, day, at, fetched=None, previous=None):
                 counts=dict(progress), rejected_forecasts=invalid, fixtures=fixtures, samples=samples)
 
 
-def archive_day(root, store, day, at, fetched=None):
+def archive_day(root, store, day, at, fetched=None, *, incomplete_fixtures=None):
     path = day_path(root, day)
     previous = read_store(path, {})
     by_id = {str(m.get('fixture', {}).get('fixture_id')): m.get('fixture', {}).get('result')
              for d in (fetched or {}).get('days', []) for m in d.get('matches', [])}
     output = results_for_day(store, day, at, by_id, previous)
+    if incomplete_fixtures is not None:
+        output['incomplete_fixtures'] = len(incomplete_fixtures)
     if output['fixtures'] or output['rejected_forecasts'] or not path.is_file():
         write_store(path, output)
     elif previous:

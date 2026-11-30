@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
+import json
 from math import log
 from pathlib import Path
 from random import Random
@@ -10,6 +11,7 @@ from adaptive_calibration import HALF_LIFE, WINDOW
 from audit_storage import read_store, write_store
 from multimarket_model import stamp
 from v7_archive import ABLATIONS, ROME, WEIGHTS, day_path
+from v7_patterns import POLICY as PATTERN_POLICY, active as empirical_active, cell, pattern
 from v7_probability import BASE_WEIGHT, MAX_WEIGHT, MIN_WEIGHT, VERSION, finite, utc
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +31,8 @@ def _state(path, mtime, size):
 
 def active_weight(as_of, root=ROOT):
     at = stamp(as_of)
+    if empirical_active(at):
+        return BASE_WEIGHT, 'fixed_80_20'
     if not at:
         return BASE_WEIGHT, 'baseline'
     try:
@@ -248,12 +252,130 @@ def fit(rows, cutoff, previous):
     return report
 
 
+SEED = Path(__file__).with_name('v7_pattern_seed.json')
+
+
+@lru_cache(maxsize=1)
+def seed_days():
+    source = json.loads(SEED.read_text(encoding='utf-8'))
+    if source['policy_id'] != PATTERN_POLICY:
+        raise ValueError('Pattern seed catalogue mismatch')
+    return source['days']
+
+
+def summarize_patterns(days, today):
+    totals = defaultdict(lambda: defaultdict(lambda: [0,0,0.]))
+    for day, markets in sorted(days.items()):
+        if not 0 < (today-date.fromisoformat(day)).days <= WINDOW:
+            continue
+        for market, patterns in markets.items():
+            for identifier, (n, wins, odds_sum) in patterns.items():
+                acc = totals[market][identifier]
+                acc[0] += n
+                acc[1] += wins
+                acc[2] += odds_sum
+    return {market:{identifier:cell(*counts) for identifier,counts in sorted(group.items())}
+            for market,group in sorted(totals.items())}
+
+
+@lru_cache(maxsize=8)
+def _seed_table(today):
+    return summarize_patterns(seed_days(),today)
+
+
+def pattern_table(as_of, root=ROOT):
+    when = stamp(as_of)
+    if not when or not empirical_active(when):
+        return {}
+    day = when.astimezone(ROME).date()
+    path = Path(root)/STATE
+    if path.is_file():
+        stat = path.stat()
+        state = _state(path,stat.st_mtime_ns,stat.st_size)
+        trained = stamp(state.get('trained_at'))
+        if trained and trained <= when and state.get('pattern_policy') == PATTERN_POLICY:
+            if trained.astimezone(ROME).date() == day:
+                return state['patterns']
+            return summarize_patterns(state['pattern_days'],day)
+    return _seed_table(day)
+
+
+def historical_picks(fixture):
+    """Bootstrap older sealed evidence only when both election and price match."""
+    if 'pattern_proposals' in fixture:
+        return fixture['pattern_proposals']
+    measurement = fixture.get('measurement') or {}
+    rates = ((measurement.get('probability_origins') or {}).get('final_v7') or {}).get('rates') or {}
+    result = {}
+    for pick in (fixture.get('triad') or {}).values():
+        if not pick or pick.get('forecast_sha256') != fixture.get('forecast_sha256'):
+            continue
+        key = pick['market_id']
+        audit = (measurement.get('markets') or {}).get(key) or {}
+        outcome = (fixture.get('outcomes') or {}).get(key) or {}
+        odd, fair = audit.get('odd'), audit.get('fair')
+        if (audit.get('quote_usable') is not True or not finite(odd) or odd <= 1 or odd != pick.get('odd')
+                or pick.get('captured_at') != fixture.get('captured_at') or outcome.get('win') not in (0,1)
+                or outcome.get('loss') != 1-outcome['win']):
+            continue
+        margin = 100*(1/(odd*fair)-1) if finite(fair) and 0 < fair < 1 else None
+        identifier,_ = pattern(json.loads(key),rates,{'margin_pct':margin})
+        if identifier:
+            result[key] = dict(pattern_id=identifier,outcome=int(outcome['win']),odd=odd)
+    return result
+
+
+def clean_pattern_day(data, cutoff):
+    fixtures = data.get('fixtures') or {}
+    counts = data['counts']
+    if (not fixtures or sum(counts.values()) != len(fixtures) or data.get('rejected_forecasts')
+            or data.get('incomplete_fixtures') or any(n for k,n in counts.items() if k not in ('settled','void'))):
+        return None
+    proposals = {}
+    for fid, fixture in fixtures.items():
+        start, captured, observed = (stamp(fixture.get(k)) for k in ('kickoff','captured_at','observed_at'))
+        if (not start or not captured or not observed or not captured < start < observed <= cutoff
+                or str(start.astimezone(ROME).date()) != data['date'] or not fixture.get('forecast_sha256')
+                or fixture.get('status') not in ('settled','void')):
+            return None
+        if fixture['status'] == 'void' or fixture.get('kickoff_conflict'):
+            continue
+        score = fixture.get('result') or {}
+        if any(type(score.get(k)) is not int or score[k] < 0 for k in ('home_ht','away_ht','home_ft','away_ft')):
+            return None
+        for market, pick in historical_picks(fixture).items():
+            if pick['outcome'] in (0,1) and finite(pick['odd']) and pick['odd'] > 1 and pick['pattern_id']:
+                proposals[(str(fid),market)] = pick
+    return proposals
+
+
+def clean_pattern_days(days, conflicts, incomplete_dates):
+    result = dict(seed_days())
+    for day in incomplete_dates:
+        result.pop(day,None)
+    for day, proposals in days.items():
+        if not proposals:
+            continue
+        markets = {}
+        for (fid,market),value in proposals.items():
+            if fid in conflicts:
+                continue
+            group = markets.setdefault(market,{}).setdefault(value['pattern_id'],[0,0,0.])
+            group[0] += 1
+            group[1] += value['outcome']
+            group[2] += value['odd']
+        # One authoritative daily cohort. Never add a second export of that date.
+        result[day] = markets
+    return result
+
+
 def run(root, cutoff):
     root = Path(root)
     today = cutoff.astimezone(ROME).date()
     path = root / f'auditarchive/prematch_{today-timedelta(days=1)}_v7_learning.json'
     existing = read_store(path, {})
-    if isinstance(existing, dict) and existing.get('date') == str(today) and existing.get('version') == VERSION:
+    if (isinstance(existing, dict) and existing.get('date') == str(today) and existing.get('version') == VERSION
+            and (not empirical_active(cutoff) or (existing.get('state') or {}).get('pattern_policy') == PATTERN_POLICY)):
         # Recovery can repeat the priority and full nightly phases. Restore the
         # same candidate after a partial write instead of applying a second step.
         if isinstance(existing.get('state'), dict):
@@ -262,6 +384,7 @@ def run(root, cutoff):
     rows, days, anomalies, previous = [], {}, {}, active_weight(cutoff, root)[0]
     fixture_kickoffs = defaultdict(set)
     shadow_archives = []
+    daily_patterns, incomplete_dates = {}, set()
     for offset in range(1, WINDOW + 1):
         day = today - timedelta(days=offset)
         try:
@@ -279,6 +402,12 @@ def run(root, cutoff):
             continue
         days[str(day)] = {**data['counts'], 'rejected_forecasts': data.get('rejected_forecasts', 0)}
         rows.extend(data['samples'])
+        if empirical_active(cutoff):
+            proposals = clean_pattern_day(data,cutoff)
+            if proposals is None:
+                incomplete_dates.add(str(day))
+            else:
+                daily_patterns[str(day)] = proposals
         for fid, fixture in data.get('fixtures', {}).items():
             captured, kickoff = (stamp(fixture.get(k)) for k in ('captured_at','kickoff'))
             seen=stamp(fixture.get('observed_at')) or stamp(data.get('generated_at'))
@@ -291,6 +420,12 @@ def run(root, cutoff):
     learned = fit(settled, cutoff, previous)
     state = dict(version=VERSION, trained_at=utc(cutoff), weight=learned['weight'],
                  status=learned['status'])
+    if empirical_active(cutoff):
+        cohorts = clean_pattern_days(daily_patterns,conflicts,incomplete_dates)
+        cohorts = {d:v for d,v in cohorts.items() if 0 < (today-date.fromisoformat(d)).days <= WINDOW}
+        state.update(weight=BASE_WEIGHT,status='fixed_80_20',pattern_policy=PATTERN_POLICY,
+                     pattern_days=cohorts,patterns=summarize_patterns(cohorts,today))
+        learned.update(applied=False,weight=BASE_WEIGHT,status='fixed_80_20',shadow_candidate=learned['candidate'])
     report = dict(version=VERSION, date=str(today), window_days=WINDOW, half_life_days=HALF_LIFE,
                   state=state, checked_days=days, anomalies=anomalies, verified_fixtures=len({r['fixture_id'] for r in settled}),
                   comparison=evaluate([r for r in settled if r.get('benchmark', True)], today), update=learned,

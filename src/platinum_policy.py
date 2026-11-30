@@ -93,3 +93,25 @@ def annotate(matrix, meta, as_of, *, probability_model=None, quote_filter=None):
         'gold_policy_changed': False}
     if probability_model:
         matrix['platinum_policy']['probability_model'] = probability_model
+
+
+def empirical_platinum_reasons(row, history):
+    from v7_probability import finite
+    f = row['features']
+    reasons = []
+    threshold = 8 if finite(row.get('odd')) and row['odd'] >= 3.50 else 9
+    if history['pattern_sample_n'] < 25:
+        reasons.append('sample_25')
+    if not finite(history['pattern_hit_margin_pp']) or history['pattern_hit_margin_pp'] + 1e-9 < threshold:
+        reasons.append('margin_' + str(threshold) + 'pp')
+    if not finite(f.get('margin_pct')) or not 0 <= f['margin_pct'] <= 6.5:
+        reasons.append('aggio_65')
+    if f.get('oci_state') not in ('current','neutral') or not finite(f.get('oci')) or f['oci'] >= 50:
+        reasons.append('current_oci_below_50')
+    if row.get('ft_over_drop'):
+        reasons.append('ft_over_drop')
+    if f.get('reversal') is not False:
+        reasons.append('reversal_unverified')
+    if (f.get('paired_books') or 0) >= 2 and not (finite(f.get('persistence')) and 0 < f['persistence'] < 1):
+        reasons.append('intermediate_persistence')
+    return reasons
