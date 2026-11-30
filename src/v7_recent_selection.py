@@ -18,7 +18,7 @@ def save(triad, captured_at, previous):
         slot = {key: deepcopy(pick[key]) for key in ('market_id', 'label', 'odd', 'horizon')}
         slot.update(captured_at=captured_at, study_only=pick.get('study_only') is True,
                     selection_timing=dict(id=POLICY_ID, confirmed_at=captured_at))
-        for key in ('ev_recovery', 'selection_policy'):
+        for key in ('ev_recovery', 'selection_policy', 'choice_explanation', 'pattern_id', 'factors_triggered'):
             if pick.get(key):
                 slot[key] = deepcopy(pick[key])
         old = (previous or {}).get(role)

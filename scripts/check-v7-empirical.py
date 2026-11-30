@@ -1,0 +1,114 @@
+"""Replay sealed private boards, with no remote writes or football provider calls."""
+from collections import Counter
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'src'))
+from audit_storage import read_store
+from gold_explorer import project_match
+from gold_storage import client, previous_manifest, restore_subset
+from multimarket_model import stamp
+from v7_archive import valid_snapshot
+from v7_decision import capture
+from v7_patterns import active
+
+
+class Reader:
+    def __init__(self):
+        self.storage = client(fast_restore=True)
+
+    def get_object(self, *, Bucket, Key):
+        if Bucket != 'arabsniper-gold' or not (Key=='state/current.json' or Key.startswith('state/objects/')):
+            raise ValueError('Unrecognized read')
+        return self.storage.get_object(Bucket=Bucket,Key=Key)
+
+
+def verify(match, saved):
+    meta, model = match['fixture'],match['multimarket']
+    at = saved['captured_at']
+    snapshot = capture(model,meta,at,commitments={})
+    assert snapshot and valid_snapshot(snapshot,meta,at)
+    model['matrix']['v7'] = snapshot
+    triad = snapshot['triad']
+    assert set(triad)=={'most_probable','recommended_alternative','high_odds_shot'}
+    spec = json.loads(triad['most_probable']['market_id'])
+    assert not (spec['period']=='sh' and (spec['kind']=='total' and spec['side']=='under'
+                and spec['line'] in (.5,1.5) or spec['kind']=='btts' and spec['side']=='no'))
+    rows = [r for r in project_match(match,stamp(at)) if r['roles']]
+    assert len(rows)==3
+    for row in rows:
+        role, = row['roles']
+        pick = triad[role]
+        why = pick['choice_explanation']
+        assert row['choice_explanation']==why and 2<=len(why['factors_triggered'])<=3
+        assert why['certification']['tier']==pick['tier'] and why['mathematics_market']['p_cal']==pick['probability']
+    # Exercise the same component functions called by both actual page entry points.
+    subprocess.run(['node','-e',NODE],cwd=ROOT,input=json.dumps(dict(match=match,rows=rows,at=at)),
+                   text=True,encoding='utf8',check=True)
+    return rows
+
+
+NODE = """
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const {match,rows,at}=JSON.parse(fs.readFileSync(0,'utf8'));
+const gold=require('./web/lateral-matrix.js'), explorer=require('./web/gold-explorer-qualification.js');
+const now=Date.parse(at), Clock=Date; global.Date=class extends Clock{
+ constructor(...args){super(...(args.length?args:[now]));} static now(){return now;}};
+const html=gold.triadPanel(gold.publishedView(match,now),false,match);
+assert.equal((html.match(/class="v7-choice-explanation"/g)||[]).length,3);
+for(const row of rows){
+ const content=explorer.render(row,{tier:row.tier});
+ for(const field of ['Fattori in confluenza','Matematica e mercato','P stat','P fair','P V7','Aggio','OCI']){
+  assert.ok(content.includes(field)&&html.includes(field),field);
+ }
+ for(const f of row.choice_explanation.factors_triggered) assert.ok(content.includes(f.label)&&html.includes(f.label));
+}
+"""
+
+
+def main():
+    storage = Reader()
+    index = previous_manifest(storage,'arabsniper-gold')
+    levels, roles, bases, dates = Counter(), Counter(), Counter(), set()
+    seen = set()
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        for i in range(1,6):
+            key = f'data/arab_quote_day{i}.json'
+            if key not in index:
+                continue
+            restore_subset(storage,'arabsniper-gold',root,index,[key],fast_restore=True)
+            board = read_store(root/key,{})
+            for source in board.get('matches',[]):
+                match=deepcopy(source)
+                meta=match.get('fixture') or {}
+                saved=(((match.get('multimarket') or {}).get('matrix') or {}).get('v7') or {})
+                captured=saved.get('captured_at')
+                if (not active(captured) or not valid_snapshot(saved,meta,captured) or meta.get('result')
+                        or meta.get('status_short') not in ('NS','TBD') or saved['fixture_id'] in seen):
+                    continue
+                rows=verify(match,saved)
+                seen.add(saved['fixture_id'])
+                dates.add(board['date'])
+                for r in rows:
+                    levels[r['tier']]+=1
+                    roles.update(r['roles'])
+                    bases[r['choice_explanation']['price_basis']]+=1
+                if len(seen)==24:
+                    break
+            if len(seen)==24:
+                break
+    assert seen,'No sealed prematch board at or after activation'
+    print('V7_EMPIRICAL_VERIFIED '+json.dumps(dict(fixtures=len(seen),slots=sum(roles.values()),
+          dates=sorted(dates),tiers=levels,roles=roles,price_basis=bases,empty=0,under_st_primary=0,
+          checked_views=['gold','explorer'],remote_writes=0,football_requests=0)),flush=True)
+
+
+if __name__=='__main__':
+    main()

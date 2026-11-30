@@ -25,7 +25,7 @@ CONFIG = {
     'history_ft': 8, 'history_ht': 4, 'minimum_ft': 6, 'minimum_ht': 4,
     'minimum_league_ft': 12, 'minimum_league_ht': 8, 'context_weight': .60,
     'prior_matches_ft': 4, 'prior_matches_ht': 3, 'xg_max_weight': .60,
-    'minimum_xg': 3, 'robust_mad_scale': 2.5, 'h2h_max_age_days': 730,
+    'minimum_xg': 5, 'robust_mad_scale': 2.5, 'h2h_max_age_days': 730,
     'h2h_max_rate_change': .08, 'minimum_uplift_pp': 5,
     'top_per_market': 5, 'minimum_drop_pct': 3,
     'max_quote_age_hours': 6, 'near_kickoff_quote_age_hours': 1,
@@ -325,6 +325,9 @@ def frozen_goal_observations(histories, profiles, as_of):
                   and all(r['team_'+k+'_ft'] >= r['team_'+k+'_ht'] for k in ('goals', 'conceded'))]
         means[side]['st'] = dict(sample=len(paired),
             scored=mean(r['team_goals_ft']-r['team_goals_ht'] for r in paired) if paired else None,
+            without_peak=(sum(r['team_goals_ft']-r['team_goals_ht'] for r in paired)
+                          -max(r['team_goals_ft']-r['team_goals_ht'] for r in paired))/(len(paired)-1)
+                         if len(paired)>1 else None,
             conceded=mean(r['team_conceded_ft']-r['team_conceded_ht'] for r in paired) if paired else None)
     periods = {}
     for period in ('ft','ht'):

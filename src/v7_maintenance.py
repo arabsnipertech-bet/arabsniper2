@@ -206,6 +206,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('command', choices=('consolidate', 'prices'))
     args = parser.parse_args()
+    if os.getenv('V7_SHADOW_ONLY','').strip().lower() == 'true':
+        print('V7 shadow only: maintenance checkpoint preserved')
+        return
     if os.getenv('GOLD_PRIVATE') != 'true' or os.getenv('GITHUB_REF') != 'refs/heads/main':
         parser.error('V7 maintenance requires private production main')
     if args.command == 'consolidate':

@@ -11,6 +11,7 @@ from market_scope import canonical_market
 from multimarket_model import fair, stamp
 from opportunity_policy import evaluate, goal_market, GOLD_EV_LOW_FLOOR_PCT
 from quote_sources import fresh
+from v7_patterns import POLICY as EMPIRICAL_POLICY
 from v7_probability import VERSION, finite, price_identity, price_usable, utc
 
 POLICY_ID = 'SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1'
@@ -154,7 +155,7 @@ def evaluate_selected(role, pick, record, source, as_of, kickoff, sensitivity, l
 
 
 def current_tier(tier, proof, as_of, *, historical=False):
-    if not isinstance(proof,dict) or proof.get('policy_id') != POLICY_ID or historical:
+    if not isinstance(proof,dict) or proof.get('policy_id') not in (POLICY_ID, EMPIRICAL_POLICY) or historical:
         return tier
     now = stamp(as_of)
     gold, platinum = stamp(proof.get('gold_valid_until')), stamp(proof.get('platinum_valid_until'))

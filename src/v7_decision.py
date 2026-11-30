@@ -16,12 +16,13 @@ from market_scope import COMBO_SPECS, JOINT_KINDS, canonical_market as canonical
 from matrix_quotes import safe_price_row, upgrade_equivalent_prices
 from multimarket_model import fair, stamp
 from opportunity_policy import annotate as annotate_gold, operational_role_allowed, margin_friction
-from statistics_first import market_lambda_profile
+from statistics_first import league_prior, market_lambda_profile
+from v7_patterns import POLICY as EMPIRICAL_POLICY, active as empirical_active
 from platinum_policy import annotate as annotate_platinum, evaluate as evaluate_platinum
 from opportunity_policy import RULES_REVISION, GOLD_EV_LOW_FLOOR_PCT
 from v7_probability import (BASE_WEIGHT, VERSION, blend_rates, fair_inputs, finite,
                             goal_structure, market_rates, outcome_fair, price_usable, pricing_evidence, raw_rates,
-                            score_model, statistical_rates, utc, price_identity)
+                            score_model, statistical_rates, utc, price_identity, calibration_shadow)
 from v7_recent_selection import POLICY_ID as LATEST_PREMATCH_POLICY, save as save_latest_selection
 from v7_over15_deficit import single_deficit, priority_bonus, explain as explain_deficit
 from v7_confirmation import confirmation, oci_context
@@ -504,12 +505,19 @@ def mark_opposite_conflicts(records, sources, as_of, kickoff):
         reverse = ({'over': 'under', 'under': 'over'} if kind == 'total' else
                    {'yes': 'no', 'no': 'yes'} if kind == 'btts' else {})
         opposite = market_id({**spec, 'side': reverse[side]}) if side in reverse else None
-        other = records.get(opposite) or {}
+        opposites = {opposite} if opposite else set()
+        if empirical_active(as_of) and spec.get('period') == 'ft':
+            if kind == 'result' and side in ('1','2') or kind == 'handicap' and spec.get('line') == -.5:
+                home = side in ('1','home')
+                opposites.update((market_id(specification('dc','ft','x2' if home else '1x')),
+                                  market_id(specification('handicap','ft','away' if home else 'home',.5))))
         quote = row.get('quote') or {}
         matches = []
         # Sources include all recorded representations of the same contract.
         for source in sources.values():
-            if (not opposite or market_id(canonical(source.get('spec') or {})) != opposite
+            other_id = market_id(canonical(source.get('spec') or {}))
+            other = records.get(other_id) or {}
+            if (other_id not in opposites
                     or not price_usable(source, as_of, kickoff) or not price_identity(source)
                     or not finite(other.get('calibrated'))
                     or not isclose(row['calibrated']+other['calibrated'],1.,rel_tol=0,abs_tol=1e-7)):continue
@@ -519,7 +527,7 @@ def mark_opposite_conflicts(records, sources, as_of, kickoff):
         best = max(matches, key=lambda v:v[:4]) if matches else None
         conflict = bool(best and best[0] and finite(row.get('ev')) and row['ev'] < 0 and
                         finite(row.get('odd')) and row.get('quote'))
-        evidence = dict(opposite_market=opposite, opposite_odd=best[4]['odd'] if best else None,
+        evidence = dict(opposite_market=market_id(canonical(best[4]['spec'])) if best else opposite, opposite_odd=best[4]['odd'] if best else None,
             opposite_ev=best[2] if best else None, opposite_margin_pct=best[4].get('selected_margin_pct') if best else None,
             opposite_same_operator=best[5] if best else None, cross_same_operator=best[5] if best else None,
             opposite_conflict_flag=conflict,
@@ -1197,129 +1205,12 @@ def promote_selected_contract(pick, record, source, as_of):
     pick.update(tier=level, badge=BADGES[level])
 
 
-def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, commitments=None,
-            triad_refresh=None, recent_selection=None):
-    at, kickoff = stamp(as_of), stamp(meta.get('kickoff'))
-    if (not at or not kickoff or at >= kickoff or meta.get('result') or
-            meta.get('status_short') not in ('NS', 'TBD')):
-        return None
-    matrix = assessment.get('matrix') or {}
-    raw = raw_rates(assessment)
-    original_rows = matrix.get('rows', [])
-    if raw is None or not original_rows:
-        return None
-    chosen, fair_rows = quote_rows(original_rows, as_of, meta['kickoff'])
-    observed = assessment.get('observed_goal_means') or {}
-    statistics_at = stamp(assessment.get('statistics_as_of') or observed.get('captured_at'))
-    if statistics_at and statistics_at > at:
-        return None
-    means = observed.get('teams') or {}
-    stats = statistical_rates(raw, means)
-    totals, fair_result = fair_inputs(fair_rows)
-    projected = market_rates(stats, totals, fair_result)
-    corrected = blend_rates(stats, projected, BASE_WEIGHT)
-    calibrated = blend_rates(stats, projected, weight)
-    raw_model, stat_model, fixed_model = (score_model(r) for r in (raw, stats, corrected))
-    learned_model = fixed_model if calibrated == corrected else score_model(calibrated)
-    baseline = {r['id']: (r.get('v51_pricing') or r).get('statistical_pct') for r in original_rows}
-    publish_prices(assessment, meta, as_of, learned_model, projected, weight, means,
-                   fair_totals=totals, fair_result=fair_result)
-    records, pricing_context = {}, {}
-    sources = {r['id']: r for r in original_rows}
-    profiles = assessment.get('profiles') or {}
-    from v7_movement_shadow import peak_support
-    limited_national_history = national_competition(meta.get('league')) and all(
-        profiles.get(side, {}).get('for_'+period, {}).get('sample', 0) >= minimum
-        for side in ('home', 'away') for period, minimum in (('ft', 3), ('ht', 2)))
-    for key, (row, usable) in chosen.items():
-        source = sources[row['id']]
-        spec = canonical(row['spec'])
-        fair_p = outcome_fair(row) if usable else None
-        original_p = baseline.get(row.get('id'))
-        odd = row.get('odd') if usable else None
-        estimate = learned_model.estimate(spec)
-        raw_estimate, statistical_estimate = raw_model.estimate(spec), stat_model.estimate(spec)
-        pricing_context[key] = row, estimate, raw_estimate, statistical_estimate, usable
-        ev = estimate['win_weight']*(odd-1)-estimate['loss_weight'] if odd else None
-        ev_low = source.get('ev_low_pct')
-        supported = source.get('v7_supported') is True
-        exclusions = []
-        if not usable:
-            exclusions.append('quota_non_eseguibile')
-        if fair_p is None:
-            exclusions.append('fair_non_disponibile')
-        if not supported:
-            exclusions.append('statistica_insufficiente')
-        if ev is not None and ev <= 0:
-            exclusions.append('ev_non_positivo')
-        quote = ({**{k: row.get(k) for k in ('first_odd', 'opening_odd', 'bookmaker', 'bookmaker_id', 'quote_status')},
-                  **{k: utc(row.get(k)) for k in ('first_observed_at', 'quote_observed_at',
-                                                  'provider_updated_at')}} if usable else None)
-        evidence = features(row, usable, as_of)
-        quote_state = ('stable' if usable and (row['quote_status'] == 'cached_stable' or row.get('first_odd') == odd)
-                       else 'moving' if evidence.get('net_delta_pct') else 'observed' if usable else 'missing')
-        records[key] = dict(source_market_id=row['id'], label=label(spec), spec_kind=spec['kind'], side=spec['side'],
-                            horizon='PT+ST' if spec['kind'] in JOINT_KINDS else HORIZONS[spec['period']],
-                            raw=round(min(1., max(0., raw_estimate['p'])), 8),
-                            statistics=round(min(1., max(0., statistical_estimate['p'])), 8),
-                            corrected=round(bounded_probability(fixed_model, spec), 8),
-                            calibrated=round(min(1., max(0., estimate['p'])), 8), fair=fair_p,
-                            v51=original_p/100 if finite(original_p) else None, odd=odd, ev=ev, supported=supported,
-                            study_supported=bool(supported or limited_national_history), quote_state=quote_state,
-                            ev_low=ev_low/100 if usable and finite(ev_low) else None,
-                            model_fair_odd=estimate['fair_odd'], quote=quote, features=evidence,
-                            pricing_evidence=pricing_evidence(row, estimate, raw_estimate, statistical_estimate, usable,
-                                                              include_relations=False),
-                            edge_exclusions=exclusions, policy_exclusions=(source.get('opportunity') or {}).get('reasons') or [],
-                            platinum_exclusions=(source.get('platinum') or {}).get('reasons') or [])
-        records[key]['lambda_profile'] = market_lambda_profile(spec, stats,
-            without_peak=source.get('without_peak') if type(source.get('without_peak')) is bool
-                else peak_support(profiles, spec.get('period')))
-        records[key]['history_support'] = source.get('history_support')
-        records[key]['decision_quality_policy'] = DECISION_QUALITY_POLICY
-    mark_opposite_conflicts(records, sources, as_of, meta['kickoff'])
-    niches, observed_patterns = niche_evidence(records, assessment, calibrated, stats, totals, weight,
-                                               [r for r in fair_rows if r['quote_status'] == 'recent'], means)
-    deficit_context = single_deficit(assessment, meta, as_of)
-    for key, row in records.items():
-        row['niche_id'] = next((name for name, keys in niches.items() if key in keys), None)
-        source = sources[row['source_market_id']]
-        margin = (row.get('features') or {}).get('margin_pct')
-        promotable = (not row.get('opposite_conflict_flag') and finite(row.get('ev')) and row['ev'] > 0
-                      and finite(margin) and 0 <= margin <= 8 and price_identity(source))
-        if promotable and (source.get('platinum') or {}).get('eligible') is True:
-            row['tier'] = 'PLATINUM'
-        elif promotable and (source.get('opportunity') or {}).get('eligible') is True:
-            row['tier'] = 'GOLD'
-        elif row['niche_id'] or (row['supported'] and finite(row['ev']) and row['ev'] > 0
-                                and finite(row['ev_low']) and row['ev_low'] >= 0):
-            row['tier'] = 'BLU'
-        else:
-            row['tier'] = None
-        if key == GOAL['over15_ht'] and deficit_context:
-            floor, minimum, maximum = TRIAD_LIMITS['recommended_alternative']
-            if (row['calibrated'] >= floor and finite(row['odd']) and minimum <= row['odd'] <= maximum):
-                row['selection_context'] = deficit_context
-                if not priority_bonus(key, 'recommended_alternative', row):
-                    row.pop('selection_context')
-        row.update(market_origin(source['spec'], calibrated, row, conversion=observed_patterns['conversion']))
-        legs = COMBO_LEGS.get(key)
-        if legs and row['odd'] is None and all(finite(records.get(leg, {}).get('odd')) for leg in legs):
-            row['reference_legs'] = [dict(market_id=leg, label=records[leg]['label'], odd=records[leg]['odd'],
-                                          quote=records[leg]['quote']) for leg in legs]
-
-    price_upgrades = upgrade_equivalent_prices(records, sources, as_of, meta['kickoff'])
-
-    rome = ZoneInfo('Europe/Rome')
-    days_ahead = (kickoff.astimezone(rome).date()-at.astimezone(rome).date()).days
+def _legacy_election(records, sources, pricing_context, observed_patterns, matrix, meta, as_of, at,
+                     kickoff, calibrated, statistics_at, commitments, triad_refresh, recent_selection,
+                     days_ahead, latest_selection):
     policy = TRIAD_QUALIFIED_REFRESH_V1 if triad_refresh is None else triad_refresh
     alternative_roles = policy.get('alternative_roles', ()) if policy.get('enabled') is True else ()
     national = bool(national_competition(meta.get('league')))
-    # Restore the pre-lock election: rank every usable market in the latest
-    # prematch snapshot. Keep earlier choices only as immutable history.
-    # An explicit disabled override remains available for baseline comparison.
-    latest_selection = commitments is not None and (recent_selection or {}).get('enabled') is not False
-    previous_commitments = commitments
     if latest_selection:
         commitments = {}
     recoveries = ev_recovery_candidates(records, sources, as_of, meta['kickoff'], statistics_at, commitments)
@@ -1404,6 +1295,203 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
             elif pick.get('tier') in ('GOLD','PLATINUM'):
                 pick.update(tier='BLU',badge=BADGES['BLU'])
                 record['tier'] = 'BLU'
+    return triad, signals, commitments, recoveries, alternative_roles, locked
+
+
+def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, commitments=None,
+            triad_refresh=None, recent_selection=None):
+    at, kickoff = stamp(as_of), stamp(meta.get('kickoff'))
+    if (not at or not kickoff or at >= kickoff or meta.get('result') or
+            meta.get('status_short') not in ('NS', 'TBD')):
+        return None
+    matrix = assessment.get('matrix') or {}
+    empirical = empirical_active(at)
+    raw = raw_rates(assessment)
+    original_rows = matrix.setdefault('rows', [])
+    prior_only = False
+    if empirical:
+        from lateral_matrix import matrix_rows
+        from v7_triad import priorities
+        weight = BASE_WEIGHT
+        if (raw is None and any(price_usable(r,as_of,meta['kickoff']) for r in original_rows)
+                or raw is not None and raw['home_ft'] + raw['away_ft'] == 0):
+            prior = (assessment.get('inputs') or {}).get('league') or {}
+            base = {side+'_'+period: league_prior(prior,side,period)[0]
+                    for side in ('home','away') for period in ('ht','ft')}
+            for side in ('home','away'):
+                base[side+'_ht'] = min(base[side+'_ht'], .9*base[side+'_ft'])
+            raw = raw_rates({'rates':base})
+            prior_only = True
+        if raw is not None:
+            present = {market_id(canonical(r['spec'])) for r in original_rows if r.get('spec')}
+            missing = {k:json.loads(k) for markets in priorities().values() for k in markets if k not in present}
+            if missing:
+                original_rows.extend(matrix_rows(assessment,missing,score_model(raw),[]))
+    if raw is None or not original_rows:
+        return None
+    chosen, fair_rows = quote_rows(original_rows, as_of, meta['kickoff'])
+    observed = assessment.get('observed_goal_means') or {}
+    statistics_at = stamp(assessment.get('statistics_as_of') or observed.get('captured_at'))
+    if statistics_at and statistics_at > at:
+        return None
+    means = observed.get('teams') or {}
+    stats = statistical_rates(raw, means)
+    totals, fair_result = fair_inputs(fair_rows)
+    projected = market_rates(stats, totals, fair_result)
+    corrected = blend_rates(stats, projected, BASE_WEIGHT)
+    calibrated = blend_rates(stats, projected, weight)
+    raw_model, stat_model, fixed_model = (score_model(r) for r in (raw, stats, corrected))
+    learned_model = fixed_model if calibrated == corrected else score_model(calibrated)
+    baseline = {r['id']: (r.get('v51_pricing') or r).get('statistical_pct') for r in original_rows}
+    publish_prices(assessment, meta, as_of, learned_model, projected, weight, means,
+                   fair_totals=totals, fair_result=fair_result)
+    records, pricing_context = {}, {}
+    sources = {r['id']: r for r in original_rows}
+    profiles = assessment.get('profiles') or {}
+    from v7_movement_shadow import peak_support
+    limited_national_history = national_competition(meta.get('league')) and all(
+        profiles.get(side, {}).get('for_'+period, {}).get('sample', 0) >= minimum
+        for side in ('home', 'away') for period, minimum in (('ft', 3), ('ht', 2)))
+    for key, (row, usable) in chosen.items():
+        source = sources[row['id']]
+        spec = canonical(row['spec'])
+        fair_p = outcome_fair(row) if usable else None
+        original_p = baseline.get(row.get('id'))
+        odd = row.get('odd') if usable else None
+        estimate = learned_model.estimate(spec)
+        raw_estimate, statistical_estimate = raw_model.estimate(spec), stat_model.estimate(spec)
+        pricing_context[key] = row, estimate, raw_estimate, statistical_estimate, usable
+        ev = estimate['win_weight']*(odd-1)-estimate['loss_weight'] if odd else None
+        ev_low = source.get('ev_low_pct')
+        supported = source.get('v7_supported') is True
+        exclusions = []
+        if not usable:
+            exclusions.append('quota_non_eseguibile')
+        if fair_p is None:
+            exclusions.append('fair_non_disponibile')
+        if not supported:
+            exclusions.append('statistica_insufficiente')
+        if ev is not None and ev <= 0:
+            exclusions.append('ev_non_positivo')
+        quote = ({**{k: row.get(k) for k in ('first_odd', 'opening_odd', 'bookmaker', 'bookmaker_id', 'quote_status')},
+                  **{k: utc(row.get(k)) for k in ('first_observed_at', 'quote_observed_at',
+                                                  'provider_updated_at')}} if usable else None)
+        evidence = features(row, usable, as_of)
+        quote_state = ('stable' if usable and (row['quote_status'] == 'cached_stable' or row.get('first_odd') == odd)
+                       else 'moving' if evidence.get('net_delta_pct') else 'observed' if usable else 'missing')
+        records[key] = dict(source_market_id=row['id'], label=label(spec), spec_kind=spec['kind'], side=spec['side'],
+                            horizon='PT+ST' if spec['kind'] in JOINT_KINDS else HORIZONS[spec['period']],
+                            raw=round(min(1., max(0., raw_estimate['p'])), 8),
+                            statistics=round(min(1., max(0., statistical_estimate['p'])), 8),
+                            corrected=round(bounded_probability(fixed_model, spec), 8),
+                            calibrated=round(min(1., max(0., estimate['p'])), 8), fair=fair_p,
+                            v51=original_p/100 if finite(original_p) else None, odd=odd, ev=ev, supported=supported,
+                            study_supported=bool(supported or limited_national_history), quote_state=quote_state,
+                            ev_low=ev_low/100 if usable and finite(ev_low) else None,
+                            model_fair_odd=estimate['fair_odd'], quote=quote, features=evidence,
+                            pricing_evidence=pricing_evidence(row, estimate, raw_estimate, statistical_estimate, usable,
+                                                              include_relations=False),
+                            edge_exclusions=exclusions, policy_exclusions=(source.get('opportunity') or {}).get('reasons') or [],
+                            platinum_exclusions=(source.get('platinum') or {}).get('reasons') or [])
+        if empirical and quote and not finite(quote.get('opening_odd')):
+            quote['opening_odd'] = quote.get('first_odd') or odd
+        records[key]['lambda_profile'] = market_lambda_profile(spec, stats,
+            without_peak=source.get('without_peak') if type(source.get('without_peak')) is bool
+                else peak_support(profiles, spec.get('period')))
+        if empirical:
+            shadow = calibration_shadow(spec,calibrated,records[key]['calibrated'])
+            if shadow:
+                records[key]['calibration_shadow'] = shadow
+                if 'weaker_side_lambda' in shadow:
+                    records[key]['weaker_side_lambda'] = shadow['weaker_side_lambda']
+        records[key]['history_support'] = source.get('history_support')
+        records[key]['decision_quality_policy'] = DECISION_QUALITY_POLICY
+    mark_opposite_conflicts(records, sources, as_of, meta['kickoff'])
+    niches, observed_patterns = niche_evidence(records, assessment, calibrated, stats, totals, weight,
+                                               [r for r in fair_rows if r['quote_status'] == 'recent'], means)
+    deficit_context = single_deficit(assessment, meta, as_of)
+    for key, row in records.items():
+        row['niche_id'] = next((name for name, keys in niches.items() if key in keys), None)
+        source = sources[row['source_market_id']]
+        margin = (row.get('features') or {}).get('margin_pct')
+        promotable = (not row.get('opposite_conflict_flag') and finite(row.get('ev')) and row['ev'] > 0
+                      and finite(margin) and 0 <= margin <= 8 and price_identity(source))
+        if promotable and (source.get('platinum') or {}).get('eligible') is True:
+            row['tier'] = 'PLATINUM'
+        elif promotable and (source.get('opportunity') or {}).get('eligible') is True:
+            row['tier'] = 'GOLD'
+        elif row['niche_id'] or (row['supported'] and finite(row['ev']) and row['ev'] > 0
+                                and finite(row['ev_low']) and row['ev_low'] >= 0):
+            row['tier'] = 'BLU'
+        else:
+            row['tier'] = None
+        if key == GOAL['over15_ht'] and deficit_context:
+            floor, minimum, maximum = TRIAD_LIMITS['recommended_alternative']
+            if (row['calibrated'] >= floor and finite(row['odd']) and minimum <= row['odd'] <= maximum):
+                row['selection_context'] = deficit_context
+                if not priority_bonus(key, 'recommended_alternative', row):
+                    row.pop('selection_context')
+        row.update(market_origin(source['spec'], calibrated, row, conversion=observed_patterns['conversion']))
+        legs = COMBO_LEGS.get(key)
+        if legs and row['odd'] is None and all(finite(records.get(leg, {}).get('odd')) for leg in legs):
+            row['reference_legs'] = [dict(market_id=leg, label=records[leg]['label'], odd=records[leg]['odd'],
+                                          quote=records[leg]['quote']) for leg in legs]
+
+    price_upgrades = upgrade_equivalent_prices(records, sources, as_of, meta['kickoff'])
+
+    rome = ZoneInfo('Europe/Rome')
+    days_ahead = (kickoff.astimezone(rome).date()-at.astimezone(rome).date()).days
+    # Restore the pre-lock election: rank every usable market in the latest
+    # prematch snapshot. Keep earlier choices only as immutable history.
+    # An explicit disabled override remains available for baseline comparison.
+    latest_selection = commitments is not None and (recent_selection or {}).get('enabled') is not False
+    previous_commitments = commitments
+    if empirical:
+        from v7_learning import pattern_table
+        from v7_triad import elect, favorite_price
+        triad, signals = elect(records, sources, assessment, calibrated, favorite_price(fair_rows),
+                               pattern_table(as_of),as_of,meta['kickoff'])
+        signals.update(observations=observed_patterns)
+        for key, name, reason in ((GOAL['over25_ft'],'radar_conversione','gg_pt_sale_over25_ft_scende'),
+                                  (GG,'radar_sorprese','quota_alta_in_salita')):
+            enabled = observed_patterns['conversion' if name=='radar_conversione' else 'rebound_gg']
+            signals[name] = signal(key,records[key],reason) if enabled and key in records else None
+        picks = {p['market_id']:p for p in triad.values()}
+        for source in original_rows:
+            for name in ('opportunity','platinum'):
+                source[name] = dict(policy_id=EMPIRICAL_POLICY,rules_revision=EMPIRICAL_POLICY,eligible=False,
+                                    strict_eligible=False,rank=None,reasons=['outside_selected_triad'])
+        for key,row in records.items():
+            pick = picks.get(key)
+            source = sources[row['source_market_id']]
+            row['confirmation'] = confirmation(json.loads(key),row,source,as_of,meta['kickoff'],pick=pick,
+                                                patterns=observed_patterns)
+            if pick:
+                row['pricing_evidence'] = pricing_evidence(*pricing_context[key],as_of=as_of)
+                proof = pick['selected_qualification']
+                row['confirmation'].update(observation_only=pick['study_only'],
+                    qualification_type='study' if pick['study_only'] else 'empirical_pattern')
+                pick['confirmation'] = row['confirmation']
+                for name, gate, eligible in (('opportunity','gold_reasons',row['tier']!='BLU'),
+                                            ('platinum','platinum_reasons',row['tier']=='PLATINUM')):
+                    source[name].update(eligible=eligible,strict_eligible=eligible,reasons=proof[gate],
+                                        rank=None,signal='empirical' if eligible else 'excluded')
+            row['policy_exclusions'] = source['opportunity']['reasons']
+            row['platinum_exclusions'] = source['platinum']['reasons']
+        for field, flag in (('opportunity_policy','opportunity'),('platinum_policy','platinum')):
+            eligible = [sources[p['source_market_id']] for p in triad.values()
+                        if sources[p['source_market_id']][flag]['eligible']]
+            for rank,source in enumerate(eligible,1):
+                source[flag]['rank'] = rank
+            best_id = eligible[0]['id'] if eligible else None
+            matrix[field] = dict(id=EMPIRICAL_POLICY,rules_revision=EMPIRICAL_POLICY,evaluated_at=as_of,
+                probability_model=VERSION,eligible_markets=len(eligible),best_market_id=best_id,
+                published_market_id=best_id)
+        locked, recoveries, alternative_roles = {}, {}, ()
+    else:
+        triad, signals, commitments, recoveries, alternative_roles, locked = _legacy_election(
+            records,sources,pricing_context,observed_patterns,matrix,meta,as_of,at,kickoff,calibrated,
+            statistics_at,commitments,triad_refresh,recent_selection,days_ahead,latest_selection)
     for tier_name in ('gold','platinum'):
         signals[tier_name] = next((p for p in triad.values() if p and not p.get('observation_only')
                                    and p['tier'] == tier_name.upper()),None)
@@ -1412,9 +1500,9 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                default='BLU' if niches or any(row['tier'] for row in records.values()) else None)
     payload = dict(version=VERSION, status='published', fixture_id=str(meta['fixture_id']),
                    decision_quality_policy=DECISION_QUALITY_POLICY, price_upgrades=price_upgrades,
-                   selected_badge_policy=SELECTED_BADGE_POLICY if (recent_selection or {}).get('enabled') is not False else None,
-                   qualification_policy=POSITIVE_ALTERNATIVES_POLICY,
-                   study_selection_policy=STUDY_SELECTION_POLICY,
+                   selected_badge_policy=EMPIRICAL_POLICY if empirical else SELECTED_BADGE_POLICY if (recent_selection or {}).get('enabled') is not False else None,
+                   qualification_policy=EMPIRICAL_POLICY if empirical else POSITIVE_ALTERNATIVES_POLICY,
+                   study_selection_policy=EMPIRICAL_POLICY if empirical else STUDY_SELECTION_POLICY,
                    captured_at=utc(at), kickoff=utc(kickoff), statistics_at=utc(statistics_at),
                    statistics=stats, raw_rates=raw, market_projection=projected, rates=calibrated,
                    goal_structure=goal_structure(calibrated),
@@ -1428,6 +1516,8 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                    horizon=first['horizon'] if first else None,
                    niche_id=(first and first['niche_id']) or next(iter(niches), None),
                    niches={name: sorted(keys) for name, keys in niches.items()})
+    if empirical:
+        payload['statistics_basis'] = 'league_prior' if prior_only else 'observed_model'
     if commitments is not None:
         from decision_shadow import capture_v7
         payload['triad_commitments'] = (save_latest_selection(triad, payload['captured_at'], previous_commitments)
@@ -1466,7 +1556,7 @@ def stored_offers(assessment, fixture, as_of):
         market = (snapshot.get('markets') or {}).get(pick.get('market_id')) or {}
         if (not pick.get('study_only') and pick.get('tier') in TIER_RANK and source.get('probability_model') == VERSION
                 and (not source.get('prematch_stable') or pick['tier'] == 'BLU'
-                     or (pick.get('selected_qualification') or {}).get('policy_id') == SELECTED_BADGE_POLICY)
+                     or (pick.get('selected_qualification') or {}).get('policy_id') in (SELECTED_BADGE_POLICY,EMPIRICAL_POLICY))
                 and source['id'] == market.get('source_market_id')
                 and pick.get('odd') == source.get('odd') == market.get('odd')
                 and finite(pick.get('probability')) and pick['probability'] == market.get('calibrated')

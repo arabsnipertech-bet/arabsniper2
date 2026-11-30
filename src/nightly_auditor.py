@@ -165,7 +165,12 @@ def run_legacy(root, clock=lambda: datetime.now(ROME), command_runner=run_comman
         phase('src/private_publication.py', '--results-only')
         if stage != 'history':
             from auditor_history_chunks import advance
-            if not advance(root, work_date, phase, deadline, clock):
+            try:
+                if not advance(root, work_date, phase, deadline, clock):
+                    return 'paused'
+            except (FileNotFoundError, KeyError, ValueError, subprocess.CalledProcessError) as error:
+                # The V7 checkpoint was sealed before the independent legacy batch.
+                legacy_status('partial_v51_skip', f'{report_date}: {type(error).__name__}')
                 return 'paused'
             checkpoint(work_date, 'history')
         phase('src/gold_policy_audit.py')

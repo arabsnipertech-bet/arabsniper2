@@ -347,7 +347,9 @@ def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: 
         day.write(results_path)
         if checkpoint_results is not None:
             checkpoint_results(root, date)
-        v7_signals = signal_diagnostics(archive_day(root, day, date, now, fetched)['samples'])
+        incomplete = disputes | {fid for fid in fixtures if needs_result(scores.get(fid))}
+        v7_signals = signal_diagnostics(archive_day(root, day, date, now, fetched,
+                                                   incomplete_fixtures=incomplete)['samples'])
         progress(f'costruzione rapporto giornaliero {date}')
         daily = build_daily(day, str(date), now.isoformat(), os.environ.get('GITHUB_SHA'))
         try:
@@ -363,7 +365,6 @@ def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: 
             results_path.relative_to(root).as_posix(): digest(results_path)}
         daily['selection_studies'] = build_studies(daily)
         daily['v7_signals'] = v7_signals
-        incomplete = disputes | {fid for fid in fixtures if needs_result(scores.get(fid))}
         excluded = {fid for fid in incomplete - disputes if attempts.get(fid) == 2}
         daily['score_coverage'] = {
             'excluded_after_two_attempts': len(excluded),
@@ -381,7 +382,10 @@ def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: 
                      (markdown(daily)+study_markdown(daily['selection_studies'])).encode())
         seal_evidence(root, date, now, fixtures, scores, incomplete)
         if legacy_evidence:
-            seal_legacy_day(root, date, now, queried, ledger=day)
+            try:
+                seal_legacy_day(root, date, now, queried, ledger=day)
+            except (KeyError, ValueError, FileNotFoundError) as error:
+                progress(f'V5.1 parziale per {date}: {type(error).__name__}. Esiti V7 salvati.')
         del daily
         if combined is not None:
             for collection, key, record in day.records():
@@ -502,7 +506,7 @@ def main():
         return
     if args.mode == 'learn-v7':
         from v7_learning import run as learn_v7
-        report = learn_v7(ROOT, now)
+        report = learn_v7(args.root, now)
         print(f"V7 learning: {report['update']['reason']}; {report['verified_fixtures']} fixtures", flush=True)
         return
     from task_progress import TaskProgress

@@ -90,6 +90,32 @@ def goal_structure(rates):
                                              ('ft', home+rates['home_st'], away+rates['away_st']))})
 
 
+def calibration_shadow(spec, rates, probability, delta_st=.10):
+    """Mean-preserving Gamma-Poisson ST mixture, plus the separate GG FT diagnostic."""
+    period, kind, side = (spec.get(k) for k in ('period','kind','side'))
+    if period == 'ft' and kind == 'btts' and side == 'yes':
+        weak = min(rates['home_ft'], rates['away_ft'])
+        penalty = .085 * max(0., 1-weak)
+        return dict(weaker_side_lambda=weak, shadow_probability=max(0., probability-penalty),
+                    reduction_pp=100*min(probability, penalty), applied_to_p_cal=False)
+    if period != 'sh' or kind not in ('total','btts'):
+        return None
+    h, a = rates['home_st'], rates['away_st']
+    zero = lambda mean: (1+delta_st*mean)**(-1/delta_st)
+    if kind == 'btts':
+        yes = 1-zero(h)-zero(a)+zero(h+a)
+        p = yes if side == 'yes' else 1-yes
+    else:
+        mean = h+a
+        mass = cumulative = zero(mean)
+        for k in range(1, int(spec['line'])+1):
+            mass *= ((1/delta_st+k-1)/k) * (delta_st*mean/(1+delta_st*mean))
+            cumulative += mass
+        p = 1-cumulative if side == 'over' else cumulative
+    return dict(delta_ST=delta_st, shadow_probability=min(1.,max(0.,p)),
+                method='gamma_poisson_shared_tempo', applied_to_p_cal=False)
+
+
 def value_relation(row, estimate):
     """Explain a binary price, without fitting weights or altering admission.
 

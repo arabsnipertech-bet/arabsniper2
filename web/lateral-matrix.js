@@ -947,7 +947,7 @@
   const pick=savedSignal=>{
    let signal=savedSignal;
    const proof=signal?.selected_qualification;
-   const evidencePolicy=proof?.policy_id==='SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1';
+   const evidencePolicy=['SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1','v7-empirical-patterns-1'].includes(proof?.policy_id);
    if(evidencePolicy&&!archived&&['GOLD','PLATINUM'].includes(signal.tier)){
     if(!(now<Date.parse(proof.gold_valid_until))){
      signal={...signal,tier:'BLU',badge:BADGES.blu,study_only:true,observation_only:true};
@@ -960,7 +960,7 @@
    if(!record||!source||source.probability_model!==V7||record.source_market_id!==source.id||
       !Number.isFinite(record.calibrated)||!(record.calibrated>=0&&record.calibrated<=1))return null;
    if(signal.quote_state==='model_estimate'){
-    if(signal.tier!=='BLU'||signal.study_only!==true||signal.odd!==null||record.odd!==null||
+    if(signal.tier!=='BLU'||signal.study_only!==true||signal.odd!==null||(record.odd!==null&&signal.choice_explanation?.price_basis!=='model_fair')||
        !Number.isFinite(record.model_fair_odd)||record.model_fair_odd<=1||
        record.model_fair_odd!==signal.model_fair_odd||signal.probability!==record.calibrated)return null;
     return {record,source,signal,reasons:signal.reasons||[]};
@@ -1133,7 +1133,7 @@
     const recordedOdd=p?.expired?saved?.[role]?.odd:null;
     const hasRecordedOdd=Number.isFinite(recordedOdd)&&recordedOdd>1;
     const estimate=s?.quote_state==='model_estimate'&&!hasRecordedOdd;
-    if(role==='high_odds_shot'&&Date.parse(view.v7?.kickoff)>Date.now()&&
+    if(!s?.choice_explanation&&role==='high_odds_shot'&&Date.parse(view.v7?.kickoff)>Date.now()&&
        (!p||estimate||!(p.source.spec?.kind==='handicap'&&p.record.price_upgrade_source||
          ['result','total','btts'].includes(p.source.spec?.kind)))){
      return '<li data-v7-slot="'+role+'"><div class="mx-triad-heading"><span>'+title+
@@ -1154,18 +1154,18 @@
      triadOutcomeSlot(match,p?.source.spec||triadMarketSpec(commitment))+'</div>'+
      (p?'<div class="mx-triad-market"><b>'+esc(proposalLabel(p.record.label,p.source.spec))+'</b>'+(estimate?'':'<strong>'+num(hasRecordedOdd?recordedOdd:p.record.odd,2)+'</strong>')+'</div>'+
       (hasRecordedOdd?'<small>Quota alla selezione · '+triadTime(view.v7.captured_at)+'</small>':'')+
-      (estimate?'<small>Quota in attesa'+(Number.isFinite(p.record.model_fair_odd)?' · equa '+num(p.record.model_fair_odd,2):'')+'</small>':'')+
+      (estimate?'<small>'+(s.choice_explanation?'[Quota Equa V7] '+num(p.record.model_fair_odd,2):'Quota in attesa · equa '+num(p.record.model_fair_odd,2))+'</small>':'')+
       '<div class="mx-triad-meta"><span>'+esc(s.horizon_label)+'</span></div>'+
       (compact&&match?compactMetrics(p,view):'')+
-      (compact&&match?'<details class="ck-reason"><summary>Perché questa scelta</summary>':'')+
-      (qualifications?.render(p.record,{statistics:view.v7?.statistics,spec:p.source.spec,
+      (compact&&match&&!s.choice_explanation?'<details class="ck-reason"><summary>Perché questa scelta</summary>':'')+
+      (qualifications?.render(p.record,{presentation:'gold',tier:s.tier,expired:p.expired,statistics:view.v7?.statistics,spec:p.source.spec,
        evidence:view.v7?.measurement?.markets?.[s.market_id],evidence_protocol:view.v7?.measurement?.protocol})||
        '<small>P V7 '+v7Estimate(p.record.calibrated)+(Number.isFinite(s.ev)?' · EV '+signed(100*s.ev)+'%':'')+'</small>')+
-      (compact&&match?fixed+'</details>':'')+
+      (compact&&match&&!s.choice_explanation?fixed+'</details>':'')+
       (compact?'':originBadge(marketOrigin(p.source,{rates:view.v7?.rates,record:p.record,signal:s,expired:p.expired,
        conversion:view.v7?.signals?.observations?.conversion===true}))+(p.record.price_upgrade_source?'<small>Quota disponibile sul mercato equivalente '+esc(p.record.label)+'</small>':'')):
       (commitment?'<div class="mx-triad-market"><b>'+esc(proposalLabel(commitment.label,triadMarketSpec(commitment)))+'</b></div>':'')+
-      '<small>'+(saved?.[role]||commitment?'Quota da aggiornare':'Nessun mercato idoneo')+'</small>')+
+      '<small>'+(saved?.[role]||commitment?'Quota da aggiornare':'Proposta prematch non registrata')+'</small>')+
       (compact&&match&&p?'':fixed)+previous+'</li>';
    }).join('')+'</ul>'+(compact&&match?explorerPreview(match,view):explorerMatchLink(match,view.v7));
  }
