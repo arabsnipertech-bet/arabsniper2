@@ -143,25 +143,52 @@
    '<section class="v7-choice-explanation" aria-label="Perché questa scelta"><small>'+esc(from)+'</small>'+body+'</section>';
  }
  function render(value,context){
-  if(value?.choice_explanation?.policy_id==='v7-empirical-patterns-1')return empiricalChoice(value.choice_explanation,context);
+  if(['v7-empirical-patterns-1','v7-empirical-patterns-2'].includes(value?.choice_explanation?.policy_id))return empiricalChoice(value.choice_explanation,context);
   const q=describe(value,context);if(!q)return '';
   return (q.facts.length?'<div class="v7-qualification" data-qualification="'+esc(q.type)+'" aria-label="'+esc(q.label)+'">'+
    '<strong class="v7-qualification-label">Perché questa scelta</strong><span class="v7-qualification-text">'+
-   esc(choiceReason(value,q.type))+' '+q.facts.map(v=>'<span>'+esc(v)+'</span>').join('')+'</span>'+comparisonScale(value,context)+'</div>':'')+
+   esc(choiceReason(value,q.type))+' '+q.facts.filter(v=>!context?.compactFacts||!v.startsWith('λ stat')).map(v=>'<span>'+esc(v)+'</span>').join('')+'</span>'+comparisonScale(value,context)+'</div>':'')+
    '';
  }
  function help(){return '<details class="v7-numbers-help"><summary>Che cos’è l’EV?</summary><p>L’EV è il rendimento medio stimato alla quota indicata. Con una probabilità del 50% e una quota di 2,10, il modello stima un EV +5%: in media 5 centesimi per euro su molte giocate simili. Una singola giocata può perdere.</p><p>GOLD richiede almeno 20 proposte chiuse dello stesso pattern e 4 punti sopra il break-even. PLATINUM richiede almeno 25 proposte e un vantaggio di 8 o 9 punti secondo la quota, con controlli più stretti sul mercato. OCI descrive il movimento osservato e non certifica una vincita.</p></details>';}
 
+ function lambdaValues(row,ctx){
+  const f=row.selection_facts||{}, spec=ctx.spec||{};
+  const factor=row.choice_explanation?.factors_triggered?.find(v=>/^lambda_(ht|st|ft)_(high|low)$/.test(v.id));
+  const period=factor?.id.split('_')[1]||({ht:'ht',sh:'st',ft:'ft'})[
+   spec.kind==='pt_btts_ft_total'?'ht':spec.period||f.period];
+  const tag=({ht:'PT',st:'ST',ft:'FT'})[period];
+  const valid=v=>finite(v)&&v>=0;
+  const pair=(h,a)=>valid(h)&&valid(a)?[h,a]:null;
+  const ratesPair=r=>pair(r?.['home_'+period],r?.['away_'+period]);
+  const model=ratesPair(ctx.rates);
+  const saved=factor?.label?.match(/^λ (PT|ST|FT) (\d+(?:[,.]\d+)?)$/);
+  const calibrated=model?model[0]+model[1]:saved&&saved[1]===tag?Number(saved[2].replace(',','.')):null;
+  const rawPair=ratesPair(ctx.statistics)||(f.period===({ht:'ht',st:'sh',ft:'ft'})[period]?pair(f.lambda_home,f.lambda_away):null);
+  const rawTotal=f['lambda_'+({ht:'pt',st:'st',ft:'ft'})[period]];
+  const statistical=rawPair?rawPair[0]+rawPair[1]:valid(rawTotal)?rawTotal:null;
+  return {tag,calibrated,statistical,rawPair};
+ }
+ function lambdaDetails(row,ctx={}){
+  const {tag,calibrated,statistical,rawPair}=lambdaValues(row,ctx);
+  const text=v=>finite(v)?tag+' '+number(v):'n.d.';
+  const split=rawPair&&['result','handicap','dnb','dc'].includes(ctx.spec?.kind)?
+   ' · C/O '+rawPair.map(number).join(' / '):'';
+  let note='';
+  if(finite(calibrated)&&finite(statistical)){
+   const delta=calibrated-statistical;
+   note=Math.abs(delta)<=.25+1e-10?'Statistica e mercato allineati':delta>0?'Trainato dal mercato':'Trainato dalle medie';
+  }
+  return '<div class="ck-lambda-detail"><div><span>✓ λ V7 (certifica la scelta · Fair + Stat):</span> '+text(calibrated)+
+   '</div><div><span>λ stat (solo medie storiche):</span> '+text(statistical)+split+'</div>'+
+   (note?'<small>'+note+'</small>':'')+'</div>';
+ }
  function chips(row,ctx={}){
   const fmt=(v,d=1)=>v.toLocaleString("it-IT",{maximumFractionDigits:d});
   const e=row.choice_explanation||{}, m=e.mathematics_market||{}, c=e.certification||{};
-  const f=row.selection_facts||row.features||{}, stats=ctx.statistics||{};
-  const period=ctx.spec?.period||f.period, suffix={ht:'ht',sh:'st',ft:'ft'}[period];
-  const home=f.lambda_home??stats['home_'+suffix], away=f.lambda_away??stats['away_'+suffix];
-  const tag={ht:'PT',sh:'ST',ft:'FT'}[period];
-  const factor=e.factors_triggered?.find(v=>v.id?.startsWith('lambda_'))?.label;
-  const motor=factor||(tag&&finite(home)&&finite(away)?'λ '+tag+' '+number(home+away):
-   finite(row.probability??row.calibrated)?'P V7 '+probability(row.probability??row.calibrated):'Modello n.d.');
+  const f=row.selection_facts||row.features||{};
+  const {tag,calibrated}=lambdaValues(row,ctx);
+  const motor=(finite(calibrated)?'✓ ':'')+'λ V7'+(tag?' '+tag:'')+' '+(finite(calibrated)?number(calibrated):'n.d.');
   const margin=m.margin_pct??f.margin_pct;
   const price=e.price_basis==='model_fair'||row.quote_state==='model_estimate'?'Quota Equa V7':
    finite(m.price_upgrade_pct)&&m.price_upgrade_pct>0?'AH −0,5 +'+fmt(m.price_upgrade_pct)+'%':
@@ -169,7 +196,7 @@
   const history=['GOLD','PLATINUM'].includes(ctx.tier)&&finite(c.pattern_hit_rate_pct)&&c.pattern_sample_n>0?
    'Resa '+fmt(c.pattern_hit_rate_pct,0)+'% · '+c.pattern_wins+'/'+c.pattern_sample_n:
    !e.policy_id?'Storico n.d.':c.pattern_sample_n<20?'Pattern in raccolta':'Storico disponibile';
-  return '<div class="ck-chips">'+[motor,price,history].map((value,i)=>'<span title="'+['Matematica','Mercato','Storico'][i]+'">'+esc(value)+'</span>').join('')+'</div>';
+  return '<div class="ck-chips">'+[motor,price,history].map((value,i)=>'<span'+(i===0&&finite(calibrated)?' class="ck-lambda-v7"':'')+' title="'+['Lambda V7 calibrato (mercato Fair + statistica): dato principale che certifica la scelta','Mercato','Storico'][i]+'">'+esc(value)+'</span>').join('')+'</div>';
  }
  function profile(ft,pt,one,two){
   const between=(v,a,b)=>finite(v)&&v>=a&&v<=b;
@@ -179,7 +206,7 @@
    '⚖️ Equilibrio':finite(ft)&&ft>=0&&ft<2.35?'🛡️ Ritmo contenuto':'';
   return label?'<small class="ck-profile">'+label+'</small>':'';
  }
- const api=Object.freeze({describe,render,help,proposalLabel,chips,profile});
+ const api=Object.freeze({describe,render,help,proposalLabel,chips,profile,lambdaDetails});
  if(typeof module==='object'&&module.exports)module.exports=api;
  root.ArabV7Qualification=api;
 })(typeof globalThis==='object'?globalThis:this);

@@ -1158,8 +1158,8 @@
       (hasRecordedOdd?'<small>Quota alla selezione · '+triadTime(view.v7.captured_at)+'</small>':'')+
       (estimate?'<small>'+(s.choice_explanation?'[Quota Equa V7] '+num(p.record.model_fair_odd,2):'Quota in attesa · equa '+num(p.record.model_fair_odd,2))+'</small>':'')+
       '<div class="mx-triad-meta"><span>'+esc(s.horizon_label)+'</span></div>'+
-      (compact&&match?compactMetrics(p,view):'')+
-      (compact&&match?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,statistics:view.v7?.statistics})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary>':'')+
+      (compact&&match?compactMetrics(p):'')+
+      (compact&&match?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:view.v7?.rates,statistics:view.v7?.statistics})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary>'+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:view.v7?.rates,statistics:view.v7?.statistics})||''):'')+
       (qualifications?.render(p.record,{presentation:compact&&match?'detail':'gold',tier:s.tier,expired:p.expired,statistics:view.v7?.statistics,spec:p.source.spec,
        evidence:view.v7?.measurement?.markets?.[s.market_id],evidence_protocol:view.v7?.measurement?.protocol})||
        '<small>P V7 '+v7Estimate(p.record.calibrated)+(Number.isFinite(s.ev)?' · EV '+signed(100*s.ev)+'%':'')+'</small>')+
@@ -1400,15 +1400,10 @@
   return '<div class="ck-prob" aria-label="Probabilità V7 della Più probabile"><span>Probabilità</span>'+
    '<meter min="0" max="1" value="'+p+'">'+pct(100*p)+'</meter><strong>P '+pct(100*p)+'</strong></div>';
  }
- function compactMetrics(p,view){
+ function compactMetrics(p){
   const r=p?.record;if(!r)return '';
-  const spec=p.source?.spec||{},stats=view.v7?.statistics||{},suffix={ft:'ft',ht:'ht',sh:'st'}[spec.period];
-  const h=stats['home_'+suffix],a=stats['away_'+suffix],period={ft:'FT',ht:'PT',sh:'ST'}[spec.period];
-  const facts=qualifications?.describe(r,{spec,statistics:stats})?.facts||[];
-  const lambda=facts.find(f=>f.startsWith('λ'))||(Number.isFinite(h)&&Number.isFinite(a)&&period?
-   'λ '+period+' '+(['btts','result','handicap','dnb'].includes(spec.kind)?num(h,2)+'/'+num(a,2):num(h+a,2)):null);
   return '<span class="ck-stats"><span>P '+(Number.isFinite(r.calibrated)?pct(100*r.calibrated):'—')+'</span>'+
-   '<span>EV '+(Number.isFinite(r.ev)?signed(100*r.ev)+'%':'—')+'</span><span>'+esc(lambda||'λ —')+'</span></span>';
+   '<span>EV '+(Number.isFinite(r.ev)?signed(100*r.ev)+'%':'—')+'</span></span>';
  }
  function card(m,helpers){
   const f=m.fixture||{},a=m.multimarket||{},all=rowsOf(m),fid=String(f.fixture_id);

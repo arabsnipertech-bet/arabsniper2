@@ -231,14 +231,16 @@ body.cockpit[data-gold-ui] .mx-compact>.mx-triad-compact>li[data-v7-slot],.cockp
  border-left:3px solid var(--led);background:linear-gradient(100deg,var(--wash),transparent 70%),#101d2b;
  box-shadow:inset 3px 0 10px -8px var(--led)}
 .cockpit [data-v7-slot=high_odds_shot]{border-image:linear-gradient(#A855F7,#EC4899) 0 0 0 1}
-.cockpit .mx-triad-compact .mx-triad-heading>span:first-child,.cockpit .selection-role{color:var(--led)}
+.cockpit .mx-triad-compact .mx-triad-heading>span:first-child,.cockpit .selection-role{color:#0B1220;font-weight:800}
+.cockpit .selection-role{background:var(--ck-steel);width:fit-content;padding:2px 6px;border-radius:3px}
 .cockpit .mx-triad-market strong,.cockpit .selection .numbers strong{
  background:#070D19;border:1px solid color-mix(in srgb,var(--led) 65%,#273445);border-radius:5px;padding:2px 7px;
  color:#f5faff;font:700 1.18rem/1.2 ui-monospace,monospace;font-variant-numeric:tabular-nums;justify-self:end}
 .ck-chips{display:flex;align-items:center;gap:4px;flex-wrap:wrap;grid-column:1/-1;min-width:0}
 .ck-chips>span,.cockpit .ck-profile{font:550 .72rem/1.35 system-ui;border-radius:4px;white-space:nowrap;padding:2px 5px}
 .ck-chips>span{color:#dcebf6;background:#132536;border:1px solid #365064}
-.ck-chips>span:first-child{color:#b7edf4}.ck-chips>span:last-child{color:#e1d7f9}
+.ck-chips>span.ck-lambda-v7{color:#e6faff;background:#123c52;border-color:#38BDF8;font-weight:700}
+.ck-lambda-detail{display:grid;gap:.25em;margin:.5em 0;font-variant-numeric:tabular-nums}.ck-chips>span:last-child{color:#e1d7f9}
 .cockpit .ck-profile{display:inline-block;background:#213748;color:#f1f8fc;margin:3px 0}
 .cockpit .ck-slot-detail{grid-column:1/-1;margin:0;padding:0;background:transparent;border:0}
 .ck-slot-detail>summary,.ck-filter-box>summary{cursor:pointer;color:#bad9ed;font-size:.78rem;padding:3px 0}
