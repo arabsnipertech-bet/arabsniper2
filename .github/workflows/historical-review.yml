@@ -11,14 +11,14 @@ permissions:
 jobs:
   export:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install read and encryption dependencies
-        run: pip install boto3 cryptography
+        run: pip install boto3 cryptography ijson requests
       - name: Read existing checkpoint and encrypt evidence
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
