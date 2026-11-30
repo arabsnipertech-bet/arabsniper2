@@ -17,7 +17,8 @@ from matrix_pipeline import build_board, selection_export
 from refresh_opportunities import selection_coverage
 from multimarket_model import stamp
 from v7_archive import valid_snapshot
-from v7_decision import capture
+from v7_decision import capture, compatible, GG, GOAL, STRICT_FIRST, STRICT_RESERVE
+from v7_triad import in_band
 from v7_patterns import active
 
 
@@ -29,6 +30,41 @@ class Reader:
         if Bucket != 'arabsniper-gold' or not (Key=='state/current.json' or Key.startswith('state/objects/')):
             raise ValueError('Unrecognized read')
         return self.storage.get_object(Bucket=Bucket,Key=Key)
+
+
+def strict_counts(snap, counts):
+    """Validate the sealed sample independently of the election ordering."""
+    rates=snap['rates']
+    used=[]
+    for role in ('most_probable','recommended_alternative','high_odds_shot'):
+        pick=snap['triad'][role]
+        row=snap['markets'][pick['market_id']]
+        event=row.get('price_upgrade_control_market') or pick['market_id']
+        spec=json.loads(event)
+        assert event in STRICT_FIRST[role]+STRICT_RESERVE[role] and event not in used
+        assert not (spec['period']=='sh' and spec['side'] in ('under','no'))
+        assert spec['kind']!='result' or spec['side']!='x'
+        if used:
+            first=json.loads(used[0])
+            assert not (first['side']=='under' and spec['side']=='over' and first['period']==spec['period'])
+        assert compatible(event,*used)
+        target={'recommended_alternative':GOAL['over15_ht'],'high_odds_shot':GG}.get(role)
+        if target:
+            tag='over15_pt' if role=='recommended_alternative' else 'gg_pt'
+            candidate=snap['markets'].get(target) or {}
+            odd=candidate.get('odd')
+            admissible=(target not in used and isinstance(odd,(float,int)) and in_band(role,odd)
+                        and compatible(target,*used))
+            if role=='recommended_alternative':
+                admissible=admissible and rates['home_ht']+rates['away_ht']>=1.25 and not (
+                    json.loads(used[0])['side']=='under' and json.loads(used[0])['period']=='ht')
+            else:
+                admissible=admissible and candidate.get('calibrated',0)>=.20
+            counts[tag+'_eligible']+=int(admissible)
+            counts[tag+'_selected_eligible']+=int(admissible and event==target and pick.get('odd') is not None)
+            counts[tag+'_selected_book']+=int(event==target and pick.get('odd') is not None)
+        used.append(event)
+    counts['fixtures']+=1
 
 
 def verify(match, saved):
@@ -79,6 +115,7 @@ def main():
     index = previous_manifest(storage,'arabsniper-gold')
     levels, roles, bases, dates = Counter(), Counter(), Counter(), set()
     seen = set()
+    today_counts = Counter()
     browser_sample = None
     published_fixtures = 0
     with tempfile.TemporaryDirectory() as directory:
@@ -108,6 +145,8 @@ def main():
                     selection_export(day,captured)
                     published_fixtures += 1
                 rows=verify(match,saved)
+                if i==1:
+                    strict_counts(match['multimarket']['matrix']['v7'],today_counts)
                 if browser_sample is None or (not browser_sample['has_estimate'] and any(
                         r['choice_explanation']['price_basis']=='model_fair' for r in rows)):
                     browser_sample = dict(match=match,rows=rows,at=captured,has_estimate=any(
@@ -118,10 +157,12 @@ def main():
                     levels[r['tier']]+=1
                     roles.update(r['roles'])
                     bases[r['choice_explanation']['price_basis']]+=1
-                if len(seen)==24:
+                if len(seen)>=24 and i>1:
                     break
-            if len(seen)==24:
+            if len(seen)>=24 and i>1:
                 break
+    assert today_counts['fixtures'], 'No real sealed fixture today'
+    print('V7_STRICT_TODAY '+json.dumps(today_counts),flush=True)
     assert seen,'No sealed prematch board at or after activation'
     if os.environ.get('RUNNER_TEMP'):
         sample = Path(os.environ['RUNNER_TEMP'])/'v7-real-ui.json'

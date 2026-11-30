@@ -145,3 +145,50 @@ class EmpiricalTriad(unittest.TestCase):
             model={'matrix':{'v7':dict(snap,triad={'most_probable':dict(market_id=source['id'])})}}
             before=selection_coverage({'matches':[dict(fixture=dict(META,kickoff=self.start),multimarket=model)]},self.at)
             self.assertEqual(before['counts']['most_probable_forbidden_st'],1)
+
+
+class StrictSlotElection(unittest.TestCase):
+    @staticmethod
+    def market(odd, probability=.60, margin=8.):
+        return dict(odd=odd,calibrated=probability,model_fair_odd=1/probability,
+                    features=dict(margin_pct=margin,without_peak_pct=88.))
+
+    def test_price_tiers_tactical_preference_and_exact_boundaries(self):
+        from v7_decision import strict_slot_choices, GG, GOAL, RESULTS, UNDER35_FT, UNDER15_PT
+        rates=dict(home_ht=.65,away_ht=.65,home_ft=1.4,away_ft=1.2)
+        options=lambda role,rows:strict_slot_choices(role,rows,rates,1.70)
+        rows={GOAL['over15_ht']:self.market(2.25,.49,10),GOAL['over25_ft']:self.market(2.6,.58,4),
+              RESULTS['2']:self.market(8.,.8),UNDER35_FT:self.market(9.),RESULTS['x']:self.market(12.)}
+        rec=options('recommended_alternative',rows)
+        self.assertEqual(rec[0][2],GOAL['over15_ht'])
+        self.assertNotIn(UNDER35_FT,[v[2] for v in rec])
+        self.assertNotIn(RESULTS['x'],[v[2] for v in rec])
+        rows[GG]=self.market(5.,.20)
+        self.assertEqual(options('high_odds_shot',rows)[0][2],GG)
+        rows[GG]['calibrated']=.19999
+        self.assertNotIn(GG,[v[2] for v in options('high_odds_shot',rows)])
+        rows={UNDER35_FT:self.market(1.8),UNDER15_PT:self.market(1.8)}
+        self.assertEqual(options('most_probable',rows),[])
+        rates.update(home_ft=1.39,home_ht=.49)
+        self.assertEqual({v[2] for v in options('most_probable',rows)},set(rows))
+
+    def test_priority_outranks_reserves_and_ignores_offlist_shots(self):
+        from v7_decision import strict_triad, compatible, RESULTS, GG, GOAL, UNDER35_FT
+        rates=dict(home_ht=.7,away_ht=.65,home_ft=1.3,away_ft=1.2)
+        records={GG:self.market(4.,.21),RESULTS['x']:self.market(20.,.8),
+                 GOAL['over25_ft']:self.market(1.61,.46),UNDER35_FT:self.market(2.19,.96),
+                 GOAL['over15_ht']:self.market(2.5,.38),GOAL['over25_sh']:self.market(12.,.7)}
+        for line in (.5,1.5,2.5):
+            key=market_id(specification('total','sh','under',line))
+            records[key]=self.market(4.1)
+        triad=strict_triad(records,rates,None)
+        self.assertEqual([v[2] for v in triad],[GOAL['over25_ft'],GOAL['over15_ht'],GG])
+        self.assertTrue(compatible(*(v[2] for v in triad)))
+
+    def test_under_primary_excludes_same_period_over_even_when_scores_overlap(self):
+        from v7_decision import strict_triad, UNDER35_FT, GOAL, RESULTS, GG
+        rates=dict(home_ht=.50,away_ht=.50,home_ft=1.2,away_ft=1.1)
+        rows={UNDER35_FT:self.market(1.80), GOAL['over25_ft']:self.market(2.50),
+              GOAL['over15_ht']:self.market(2.21),RESULTS['2']:self.market(5.,.27),GG:self.market(6.,.20)}
+        chosen=strict_triad(rows,rates,1.56)
+        self.assertEqual([x[2] for x in chosen[:2]],[UNDER35_FT,GOAL['over15_ht']])
