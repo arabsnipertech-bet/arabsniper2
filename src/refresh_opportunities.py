@@ -34,6 +34,11 @@ def selection_coverage(day, as_of):
         for role in roles:
             pick = (snapshot.get('triad') or {}).get(role)
             if pick:
+                if role == 'most_probable':
+                    record = (snapshot.get('markets') or {}).get(pick.get('market_id')) or {}
+                    forbidden = record.get('side') == 'under' or (
+                        record.get('spec_kind') == 'btts' and record.get('side') == 'no')
+                    counts['most_probable_forbidden_st'] += int(record.get('horizon') == 'ST' and forbidden)
                 if pick.get('selected_contract_badge'):
                     counts['extended_badges_evaluated'] += 1
                     counts['extended_badges_' + pick['tier'].lower()] += 1

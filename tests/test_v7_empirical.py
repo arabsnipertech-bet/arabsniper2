@@ -37,6 +37,7 @@ class EmpiricalTriad(unittest.TestCase):
             board={'matches':[dict(fixture=meta,multimarket=model)]}
             counts=selection_coverage(board,self.at)['counts']
             self.assertEqual(counts['most_probable_quoted'],1)
+            self.assertEqual(counts['most_probable_forbidden_st'],0)
             self.assertEqual(counts['recommended_alternative_estimate'],1)
             for role,pick in snap['triad'].items():
                 why=pick['choice_explanation']
@@ -139,3 +140,8 @@ class EmpiricalTriad(unittest.TestCase):
             snap=capture(a,dict(META,kickoff=self.start),self.at)
             self.assertNotEqual(snap['triad']['most_probable']['market_id'],source['id'])
             self.assertEqual(len(snap['triad']),3)
+            # The production refresh counter must also detect a violating older board.
+            from refresh_opportunities import selection_coverage
+            model={'matrix':{'v7':dict(snap,triad={'most_probable':dict(market_id=source['id'])})}}
+            before=selection_coverage({'matches':[dict(fixture=dict(META,kickoff=self.start),multimarket=model)]},self.at)
+            self.assertEqual(before['counts']['most_probable_forbidden_st'],1)
