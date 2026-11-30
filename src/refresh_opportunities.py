@@ -215,10 +215,13 @@ def main(directory='data'):
             origin_coverage['markets'] += len(markets)
             origin_coverage['badged_markets'] += sum(bool(r.get('origin_badge') and r.get('origin_tooltip')) for r in markets)
         required = {market_id(s) for s in base_specs()}
+        from v7_patterns import POLICY as empirical_policy
         for a in upcoming:
-            if a.get('matrix', {}).get('platinum_policy', {}).get('id') != PLATINUM_POLICY_ID:
+            snap = a.get('matrix', {}).get('v7') or {}
+            empirical = snap.get('selected_badge_policy') == empirical_policy
+            if a.get('matrix', {}).get('platinum_policy', {}).get('id') != (empirical_policy if empirical else PLATINUM_POLICY_ID):
                 raise RuntimeError('Incomplete Platinum migration; refusing publication')
-            if a.get('matrix', {}).get('opportunity_policy', {}).get('id') != POLICY_ID:
+            if a.get('matrix', {}).get('opportunity_policy', {}).get('id') != (empirical_policy if empirical else POLICY_ID):
                 raise RuntimeError('Incomplete Gold policy migration; refusing publication')
             if a.get('rates') and not required.issubset({r['id'] for r in a['matrix']['rows']}):
                 raise RuntimeError('Incomplete Gold market migration; refusing publication')

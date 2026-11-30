@@ -13,6 +13,7 @@ from lateral_matrix import MODEL_ID, settle_spec
 from multimarket_model import stamp
 from platinum_policy import POLICY_ID, LEGACY_POLICY_ID, evaluate
 from selected_qualification import POLICY_ID as SELECTED_POLICY_ID, evaluate_selected
+from v7_patterns import POLICY as EMPIRICAL_POLICY, certify
 
 FIELDS = ('id', 'label', 'spec', 'odd', 'first_odd', 'quote_status', 'bookmaker',
           'bookmaker_id', 'provider_updated_at', 'quote_observed_at', 'cache_source_at',
@@ -32,6 +33,7 @@ def selected_snapshot(match, observed_at):
     assessment, meta = match['multimarket'], match['fixture']
     matrix = assessment['matrix']; saved = matrix['v7']
     at = saved.get('captured_at')
+    policy_id = saved.get('selected_badge_policy')
     if not valid_snapshot(saved,meta,observed_at):
         raise ValueError('Selected Platinum snapshot mismatch; refusing publication')
     sources = {row['id']:row for row in matrix.get('rows',[])}
@@ -44,12 +46,20 @@ def selected_snapshot(match, observed_at):
         if not record or not source or source.get('id') != record.get('source_market_id'):
             raise ValueError('Selected Platinum source mismatch; refusing publication')
         saved_proof = pick.get('selected_qualification') or {}
-        if saved_proof.get('policy_id') != SELECTED_POLICY_ID or stamp(saved_proof.get('evaluated_at')) != stamp(at):
+        if saved_proof.get('policy_id') != policy_id or stamp(saved_proof.get('evaluated_at')) != stamp(at):
             raise ValueError('Selected Platinum decision clock mismatch; refusing publication')
         held = [other['market_id'] for name,other in saved['triad'].items()
                 if name != role and other and not other.get('study_only') and not other.get('observation_only')]
-        proof = evaluate_selected(role,pick,record,source,saved_proof['evaluated_at'],meta['kickoff'],
-                                  saved.get('sensitivity') or {},TRIAD_LIMITS,compatible(key,*held))
+        if policy_id == EMPIRICAL_POLICY:
+            explanation = pick.get('choice_explanation') or {}
+            if (explanation != record.get('choice_explanation') or explanation.get('price_basis') != 'bookmaker'
+                    or pick.get('odd') != source.get('odd') or pick.get('odd') != record.get('odd')):
+                raise ValueError('Empirical Platinum contract mismatch')
+            proof = certify(record,source,explanation['certification'])
+            proof.update({k:saved_proof.get(k) for k in ('evaluated_at','gold_valid_until','platinum_valid_until')})
+        else:
+            proof = evaluate_selected(role,pick,record,source,saved_proof['evaluated_at'],meta['kickoff'],
+                                      saved.get('sensitivity') or {},TRIAD_LIMITS,compatible(key,*held))
         if (proof.get('tier') != 'PLATINUM' or pick.get('study_only') or pick.get('observation_only')
                 or pick.get('selected_qualification') != proof
                 or record.get('selected_qualification') != proof):
@@ -57,11 +67,13 @@ def selected_snapshot(match, observed_at):
         choice = {k:deepcopy(source.get(k)) for k in FIELDS if k != 'platinum'}
         choice.update(role=role,market_id=key,source_market_id=source['id'],
             probability=record['calibrated'],statistics=record.get('statistics'),
-            statistical_pct=100*record['calibrated'],ev_pct=100*record['ev'],ev_low_pct=100*record['ev_low'],
+            statistical_pct=100*record['calibrated'],ev_pct=100*record['ev'],ev_low_pct=100*record['ev_low'] if record.get('ev_low') is not None else None,
             selected_qualification=deepcopy(proof),
             price_observation_evidence=deepcopy(source.get('price_observation_evidence')),
             audit_partitions=deepcopy(source.get('audit_partitions')),
             sensitivity_weights=deepcopy(source.get('sensitivity_weights')))
+        if policy_id == EMPIRICAL_POLICY:
+            choice['choice_explanation'] = deepcopy(pick['choice_explanation'])
         choices.append(choice)
     primary = choices[0]['source_market_id'] if choices else None
     signal = (saved.get('signals') or {}).get('platinum') or {}
@@ -69,7 +81,7 @@ def selected_snapshot(match, observed_at):
     if (primary != signal.get('source_market_id') or primary != policy.get('published_market_id')
             or primary and signal != saved['triad'][choices[0]['role']]):
         raise ValueError('Selected Platinum published choice mismatch; refusing publication')
-    return dict(policy_id=SELECTED_POLICY_ID,decision_at=at,kickoff=meta['kickoff'],
+    return dict(policy_id=policy_id,decision_at=at,kickoff=meta['kickoff'],
                 statistics_captured_at=assessment.get('captured_at'),forecast_sha256=saved['sha256'],
                 choice=choices[0] if choices else None,selected_choices=choices,
                 legacy_flow_policy_id=policy.get('id'))
@@ -91,11 +103,11 @@ def capture(store, match, observed_at):
     meta, assessment = match.get('fixture') or {}, match.get('multimarket') or {}
     matrix = assessment.get('matrix') or {}; policy = matrix.get('platinum_policy') or {}
     now, kickoff, decision = stamp(observed_at), stamp(meta.get('kickoff')), stamp(policy.get('evaluated_at'))
-    if (assessment.get('model_id') != MODEL_ID or policy.get('id') != POLICY_ID
+    if (assessment.get('model_id') != MODEL_ID or policy.get('id') not in (POLICY_ID,EMPIRICAL_POLICY)
             or not output_allowed(match) or not now or not kickoff or not decision
             or not decision <= now < kickoff or meta.get('result')
             or meta.get('status_short') not in ('NS', 'TBD')): return False
-    if (matrix.get('v7') or {}).get('selected_badge_policy') == SELECTED_POLICY_ID:
+    if (matrix.get('v7') or {}).get('selected_badge_policy') in (SELECTED_POLICY_ID,EMPIRICAL_POLICY):
         return save_snapshot(store,meta,selected_snapshot(match,observed_at),observed_at)
     primary = policy.get('published_market_id', policy.get('best_market_id'))
     chosen = next((r for r in matrix.get('rows', []) if r['id'] == primary), None)

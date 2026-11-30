@@ -181,7 +181,7 @@ def robust(values):
     return [min(v, cap) for v in values], cap
 
 
-def component(rows, side, direction, period, prior, use_xg=True, use_robust=True):
+def component(rows, side, direction, period, prior, use_xg=True, use_robust=True, *, peak_control=False):
     pool = period_rows(rows, period)
     field = f'team_{"goals" if direction == "for" else "conceded"}_{period}'
     pool = [r for r in pool if numeric(r.get(field))]
@@ -195,6 +195,10 @@ def component(rows, side, direction, period, prior, use_xg=True, use_robust=True
     trimmed, cap = robust(values) if use_robust else (values, None)
     raw = weighted(values, pool, side)
     goal_rate = weighted(trimmed, pool, side)
+    without_peak = (sum(values)-max(values))/(len(values)-1) if len(values)>1 else None
+    if peak_control and use_robust and len(values)>=4 and without_peak < .8*mean(values):
+        # Cap an isolated peak once, before xG blending and real-sample shrinkage.
+        goal_rate = min(goal_rate, without_peak)
     # Halftime accepts halftime xG only. Fulltime xG never generates an HT bonus.
     xfield = f'team_xg_{direction}'+('_ht' if period == 'ht' else '')
     paired = [r for r in pool if numeric(r.get(xfield)) and r[xfield] >= 0]
@@ -226,7 +230,7 @@ def component(rows, side, direction, period, prior, use_xg=True, use_robust=True
             'mean': mean(values), 'context_mean': mean([r[field] for r in pool if r.get('side') == side]) if any(r.get('side') == side for r in pool) else None,
             'weighted_mean': raw, 'robust_mean': goal_rate, 'robust_cap': cap,
             'last': last, 'without_last': reference,
-            'without_peak': (sum(values)-max(values))/(len(values)-1) if len(values)>1 else None,
+            'without_peak': without_peak,
             'last_deviation': deviation,
             'last_state': 'above' if deviation is not None and deviation > .75 else
                           'below' if deviation is not None and deviation < -.75 else 'in_line',
@@ -267,6 +271,8 @@ def valid_h2h(stats, meta, as_of, histories):
 
 
 def rates_for(histories, league, h2h, as_of, use_xg=True, use_robust=True):
+    from v7_patterns import active as empirical_active
+    peak_control = empirical_active(as_of)
     profiles, rates = {}, {}
     for side in ('home', 'away'):
         other = 'away' if side == 'home' else 'home'
@@ -274,8 +280,8 @@ def rates_for(histories, league, h2h, as_of, use_xg=True, use_robust=True):
         for period in ('ft', 'ht'):
             attack_prior, _ = league_prior(league, side, period)
             defense_prior, _ = league_prior(league, other, period)
-            profiles[side]['for_'+period] = component(histories[side], side, 'for', period, attack_prior, use_xg, use_robust)
-            profiles[side]['against_'+period] = component(histories[side], side, 'against', period, defense_prior, use_xg, use_robust)
+            profiles[side]['for_'+period] = component(histories[side], side, 'for', period, attack_prior, use_xg, use_robust, peak_control=peak_control)
+            profiles[side]['against_'+period] = component(histories[side], side, 'against', period, defense_prior, use_xg, use_robust, peak_control=peak_control)
     adjustments = {}
     for period in ('ft', 'ht'):
         for side, other in (('home', 'away'), ('away', 'home')):
