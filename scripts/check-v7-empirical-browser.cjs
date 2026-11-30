@@ -36,9 +36,14 @@ async function check(browser, width, sample) {
     await page.evaluate(match => {
       document.getElementById('app').hidden = false;
       document.getElementById('loginOverlay').classList.remove('show');
-      const host = document.getElementById('matchResearch');
+      // A background calendar refresh may replace the day grid after navigation.
+      const host = document.body.appendChild(document.createElement('section'));
+      host.id = 'verified-gold-card';
+      host.className = 'mx-dashboard';
       host.innerHTML = window.ArabMatrix.card(match, {});
     }, match);
+    assert.equal(await page.locator('#verified-gold-card details.v7-choice-explanation').count(), 3,
+      'Each role must have its own Gold explanation');
     for (const row of rows) {
       const role = row.roles[0];
       const box = page.locator('[data-v7-slot="' + role + '"] details.v7-choice-explanation').first();
