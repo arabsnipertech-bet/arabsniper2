@@ -181,7 +181,7 @@ def elect(records, sources, assessment, rates, favorite, table, as_of, kickoff):
                     choice_explanation=explanation, selected_qualification=proof,
                     pattern_id=row['pattern_id'], factors_triggered=row['factors_triggered'],
                     price_label='[Quota Equa V7]' if estimate else 'Quota bookmaker',
-                    selection_policy=POLICY, badge=BADGES[tier])
+                    selection_policy=dict(id=POLICY), badge=BADGES[tier])
         triad[role] = pick
     return triad, {name:triad[role] if role in triad and triad[role]['tier'] != 'BLU' else None
                    for role,name in SIGNAL_ROLES.items()}

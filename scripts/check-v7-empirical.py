@@ -13,6 +13,8 @@ sys.path.insert(0,str(ROOT/'src'))
 from audit_storage import read_store
 from gold_explorer import project_match
 from gold_storage import client, previous_manifest, restore_subset
+from matrix_pipeline import build_board, selection_export
+from refresh_opportunities import selection_coverage
 from multimarket_model import stamp
 from v7_archive import valid_snapshot
 from v7_decision import capture
@@ -78,6 +80,7 @@ def main():
     levels, roles, bases, dates = Counter(), Counter(), Counter(), set()
     seen = set()
     browser_sample = None
+    published_fixtures = 0
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         for i in range(1,6):
@@ -94,6 +97,16 @@ def main():
                 if (not active(captured) or not valid_snapshot(saved,meta,captured) or meta.get('result')
                         or meta.get('status_short') not in ('NS','TBD') or saved['fixture_id'] in seen):
                     continue
+                if published_fixtures == 0:
+                    day = {**board,'matches':[deepcopy(source)]}
+                    build_board(day,captured)
+                    coverage = selection_coverage(day,captured)['counts']
+                    assert coverage['fixtures']==1 and not any(v for k,v in coverage.items() if k.endswith('_empty'))
+                    published, = day['matches']
+                    assert day['matrix_summary']['opportunity_policy']==published['multimarket']['matrix']['v7']['qualification_policy']
+                    assert len(published['display']['ranked_choices'])==3
+                    selection_export(day,captured)
+                    published_fixtures += 1
                 rows=verify(match,saved)
                 if browser_sample is None or (not browser_sample['has_estimate'] and any(
                         r['choice_explanation']['price_basis']=='model_fair' for r in rows)):
@@ -117,7 +130,7 @@ def main():
             json.dump(browser_sample,stream)
     print('V7_EMPIRICAL_VERIFIED '+json.dumps(dict(fixtures=len(seen),slots=sum(roles.values()),
           dates=sorted(dates),tiers=levels,roles=roles,price_basis=bases,empty=0,under_st_primary=0,
-          checked_views=['gold','explorer'],remote_writes=0,football_requests=0)),flush=True)
+          checked_views=['gold','explorer'],full_board_exports=published_fixtures,remote_writes=0,football_requests=0)),flush=True)
 
 
 if __name__=='__main__':

@@ -176,9 +176,11 @@ def refresh_day(day, state, as_of):
 
 def main(directory='data'):
     from v7_decision import TRIAD_MARKETS
+    from v7_patterns import POLICY as empirical_policy, active as empirical_active
 
     directory = Path(directory)
     as_of = datetime.now(timezone.utc).isoformat()
+    policy_version = empirical_policy if empirical_active(as_of) else POLICY_ID
     state = read_store(directory/'arab_quote_state.json')
     refreshed, counters = {}, {}
     for path in sorted(directory.glob('arab_quote_day[1-5].json')):
@@ -215,7 +217,6 @@ def main(directory='data'):
             origin_coverage['markets'] += len(markets)
             origin_coverage['badged_markets'] += sum(bool(r.get('origin_badge') and r.get('origin_tooltip')) for r in markets)
         required = {market_id(s) for s in base_specs()}
-        from v7_patterns import POLICY as empirical_policy
         for a in upcoming:
             snap = a.get('matrix', {}).get('v7') or {}
             empirical = snap.get('selected_badge_policy') == empirical_policy
@@ -255,7 +256,7 @@ def main(directory='data'):
                 missing = len(monitor['waiting_markets'])
                 coverage['all_six' if missing == 0 else 'none' if missing == 6 else 'partial'] += 1
         counters[path.name]['radar_goal_quote_coverage'] = dict(coverage)
-        print(f'{path.name}: {counters[path.name]}; policy {POLICY_ID}; API calls: 0', flush=True)
+        print(f'{path.name}: {counters[path.name]}; policy {policy_version}; API calls: 0', flush=True)
     if not refreshed: raise RuntimeError('No day files restored; refusing publication')
     dashboard_path = directory/'arab_quote_dashboard.json'
     dashboard = read_store(dashboard_path)
@@ -266,12 +267,12 @@ def main(directory='data'):
     from adaptive_calibration import calibration_status
     from v7_probability import VERSION
     dashboard['calibration_status'] = calibration_status(as_of=as_of)
-    dashboard['opportunity_refresh'] = {'policy_id': POLICY_ID, 'at': as_of, 'api_calls': 0, 'days': counters}
+    dashboard['opportunity_refresh'] = {'policy_id': policy_version, 'at': as_of, 'api_calls': 0, 'days': counters}
     dashboard.setdefault('method', {}).setdefault('user_policy', {}).update(
         competition_policy=SCOPE_ID, universal_observation=False, romania_allowed=True,
-        goals_only_proposals=True, drought_probability_bonus=0)
+        goals_only_proposals=not empirical_active(as_of), drought_probability_bonus=0)
     dashboard['method'].setdefault('active_analysis', {}).update(
-        competition_policy=SCOPE_ID, opportunity_policy=POLICY_ID, decision_model=VERSION,
+        competition_policy=SCOPE_ID, opportunity_policy=policy_version, decision_model=VERSION,
         universal_observation=False, all_whitelisted_fixtures=True)
     dashboard['method'].update(
         competition_filter=SCOPE_DESCRIPTION,

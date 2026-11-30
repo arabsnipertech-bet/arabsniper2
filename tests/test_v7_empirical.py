@@ -33,6 +33,11 @@ class EmpiricalTriad(unittest.TestCase):
             self.assertEqual(snap['weight'],.8)
             self.assertEqual(len(snap['triad']),3)
             self.assertEqual(snap['triad']['most_probable']['odd'],1.65)
+            from refresh_opportunities import selection_coverage
+            board={'matches':[dict(fixture=meta,multimarket=model)]}
+            counts=selection_coverage(board,self.at)['counts']
+            self.assertEqual(counts['most_probable_quoted'],1)
+            self.assertEqual(counts['recommended_alternative_estimate'],1)
             for role,pick in snap['triad'].items():
                 why=pick['choice_explanation']
                 self.assertEqual(pick['tier'],'BLU')
