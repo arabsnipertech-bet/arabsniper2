@@ -1097,7 +1097,7 @@
  function proposalLabel(label,spec){
   return qualifications?.proposalLabel(label,spec)??label;
  }
- function triadHistoryPanel(match,role){
+ function triadHistoryPanel(match,role,inline=false){
   const versions=match?._gold_triad_history?.[role];
   if(!Array.isArray(versions)||!versions.length)return '';
   const items=versions.slice().reverse().map(version=>{
@@ -1110,6 +1110,7 @@
    return '<li class="mx-triad-version">'+time+'<strong>'+esc(proposalLabel(version.label,spec))+'</strong>'+
     '<small>'+(version.study_only?'Studio · ':'')+price+'</small>'+triadOutcomeSlot(match,spec,true)+'</li>';
   }).join('');
+  if(inline)return items?'<section class="mx-triad-history"><strong>Precedenti</strong><ol class="mx-triad-versions">'+items+'</ol></section>':'';
   return items?'<details class="mx-triad-history" data-mx-triad-history="'+role+'"><summary>'+
    (versions.length===1?'Vedi precedente':'Vedi precedenti')+'</summary>'+
    '<ol class="mx-triad-versions">'+items+'</ol></details>':'';
@@ -1140,7 +1141,8 @@
       '</span></div><small>In attesa di una singola con quota bookmaker.</small></li>';
     }
     const badge=s&&levelBadge(String(s.tier).toLowerCase(),s.badge);
-    const previous=p||commitment?triadHistoryPanel(match,role):'';
+    const previous=p||commitment?triadHistoryPanel(match,role,compact&&!!s?.choice_explanation):'';
+    const legacyHistory=previous&&!s?.choice_explanation;
     const selected=commitment?.selection_timing;
     const selectionLabel=selected?.id==='TRIAD_LATEST_PREMATCH_V1'?'Ultima scelta prematch del ':
      selected?.id==='TRIAD_RECENT_SELECTION_V1'?'Scelta registrata il ':'Mercato fissato il ';
@@ -1157,16 +1159,16 @@
       (estimate?'<small>'+(s.choice_explanation?'[Quota Equa V7] '+num(p.record.model_fair_odd,2):'Quota in attesa · equa '+num(p.record.model_fair_odd,2))+'</small>':'')+
       '<div class="mx-triad-meta"><span>'+esc(s.horizon_label)+'</span></div>'+
       (compact&&match?compactMetrics(p,view):'')+
-      (compact&&match&&!s.choice_explanation?'<details class="ck-reason"><summary>Perché questa scelta</summary>':'')+
-      (qualifications?.render(p.record,{presentation:'gold',tier:s.tier,expired:p.expired,statistics:view.v7?.statistics,spec:p.source.spec,
+      (compact&&match?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,statistics:view.v7?.statistics})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary>':'')+
+      (qualifications?.render(p.record,{presentation:compact&&match?'detail':'gold',tier:s.tier,expired:p.expired,statistics:view.v7?.statistics,spec:p.source.spec,
        evidence:view.v7?.measurement?.markets?.[s.market_id],evidence_protocol:view.v7?.measurement?.protocol})||
        '<small>P V7 '+v7Estimate(p.record.calibrated)+(Number.isFinite(s.ev)?' · EV '+signed(100*s.ev)+'%':'')+'</small>')+
-      (compact&&match&&!s.choice_explanation?fixed+'</details>':'')+
+      (compact&&match?fixed+(legacyHistory?'':previous)+'</details>':'')+
       (compact?'':originBadge(marketOrigin(p.source,{rates:view.v7?.rates,record:p.record,signal:s,expired:p.expired,
        conversion:view.v7?.signals?.observations?.conversion===true}))+(p.record.price_upgrade_source?'<small>Quota disponibile sul mercato equivalente '+esc(p.record.label)+'</small>':'')):
       (commitment?'<div class="mx-triad-market"><b>'+esc(proposalLabel(commitment.label,triadMarketSpec(commitment)))+'</b></div>':'')+
       '<small>'+(saved?.[role]||commitment?'Quota da aggiornare':view.v7?.qualification_policy==='v7-empirical-patterns-1'?'Proposta prematch non registrata':'Nessun mercato idoneo')+'</small>')+
-      (compact&&match&&p?'':fixed)+previous+'</li>';
+      (compact&&match&&p?(legacyHistory?previous:''):fixed+previous)+'</li>';
    }).join('')+'</ul>'+(compact&&match?explorerPreview(match,view):explorerMatchLink(match,view.v7));
  }
  function explorerPreview(match,view){
@@ -1413,8 +1415,11 @@
   const noSnapshot=a.status==='no_prematch_snapshot';
   const tier=cockpitTier(m,helpers);
   const elite=tier.tone==='platinum',view=publishedView(m);
+  const stats=view?.v7?.statistics||view?.v7?.rates||{},sum=k=>Number.isFinite(stats['home_'+k])&&Number.isFinite(stats['away_'+k])?stats['home_'+k]+stats['away_'+k]:null;
+  const price=side=>{const r=all.find(x=>x.spec?.kind==='result'&&x.spec.period==='ft'&&x.spec.side===side);return r?(studyObservation(r,{kickoff:f.kickoff})?.odd??(priced(r)?r.odd:r.last_odd)):null;};
+  const profile=qualifications?.profile(sum('ft'),sum('ht'),price('1'),price('2'))||'';
   const quotes=compactQuotes(all,{kickoff:f.kickoff,closed:m._gold_history||(helpers.phase||phase)(m)!=='upcoming'});
-  return '<article class="mx-card mx-compact mx-tone-'+tier.tone+(elite?' mx-card-platinum':'')+'" data-live-fixture="'+esc(fid)+'"><header><div>'+matchBadge(tier)+'<time>'+esc(f.time||'')+'</time><small>'+esc(f.country)+' · '+esc(f.league)+'</small>'+'<h3>'+esc(f.match)+'</h3>'+quotes+'</div><div class="mx-live"><button type="button" class="mx-save" data-mx-save="'+esc(fid)+'" aria-label="Osserva '+esc(f.match)+'" aria-pressed="'+observedFixtures.has(fid)+'">'+(observedFixtures.has(fid)?'★':'☆')+'</button><span data-live-slot="badge">'+(helpers.liveBadge?.(m)||'')+'</span><span data-live-slot="state">'+esc(helpers.stateLabel?.(m)||'')+'</span><span data-live-slot="halftime">'+halfTimeText(helpers.firstHalf?.(m))+'</span></div><div class="ck-dials">'+instrumentDials(m)+'</div>'+leadingProbability(view)+'</header>'+
+  return '<article class="mx-card mx-compact mx-tone-'+tier.tone+(elite?' mx-card-platinum':'')+'" data-live-fixture="'+esc(fid)+'"><header><div>'+matchBadge(tier)+'<time>'+esc(f.time||'')+'</time><small>'+esc(f.country)+' · '+esc(f.league)+'</small>'+'<h3>'+esc(f.match)+'</h3>'+quotes+profile+'</div><div class="mx-live"><button type="button" class="mx-save" data-mx-save="'+esc(fid)+'" aria-label="Osserva '+esc(f.match)+'" aria-pressed="'+observedFixtures.has(fid)+'">'+(observedFixtures.has(fid)?'★':'☆')+'</button><span data-live-slot="badge">'+(helpers.liveBadge?.(m)||'')+'</span><span data-live-slot="state">'+esc(helpers.stateLabel?.(m)||'')+'</span><span data-live-slot="halftime">'+halfTimeText(helpers.firstHalf?.(m))+'</span></div><div class="ck-dials">'+instrumentDials(m)+'</div>'+leadingProbability(view)+'</header>'+
    (m._gold_history?'<div data-live-slot="panel">'+(helpers.livePanel?.(m)||'')+'</div>':'')+
    (noSnapshot?'<p class="mx-explanation">Nessuna analisi prematch salvata per questa partita.</p>':compactProposal(m,helpers,view))+
    (all.length?'<button class="mx-open" type="button" data-mx-open="'+esc(fid)+'" aria-haspopup="dialog">Apri analisi <span>↗</span></button>':'')+'</article>';
@@ -1452,13 +1457,16 @@
   const active=all.some(m=>m.multimarket?.matrix?.publication_model===V7);
   const count=key=>key==='all'?all.length:all.filter(m=>matchingRows(m,{...state,category:key,family:'all',period:'all'},Date.now(),services.phase||phase).length).length;
   const options=(items,chosen)=>Object.entries(items).map(([v,l])=>'<option value="'+v+'" '+(v===chosen?'selected':'')+'>'+esc(l)+'</option>').join('');
+  const compactFilters=active&&typeof matchMedia==='function'&&matchMedia('(max-width:768px)').matches;
+  const quickCategory=key=>['all','gold','studio'].includes(key);
+  const filtersOpen=h.querySelector?.('.ck-filter-box')?.open??(typeof matchMedia==='function'&&matchMedia('(min-width:769px)').matches);
   h.innerHTML=(p._gold_loading?'<p class="mx-loading-notice" role="status">Elenco parziale · caricamento in corso. Conteggi e confronti riguardano solo le partite già ricevute.</p>':'')+'<section class="mx-dashboard"><header class="mx-heading"><div><span>ARABSNIPER · GOLD</span><h2>Analisi <em>prematch</em></h2><p>Una scelta principale, un’alternativa e un colpaccio quando i dati lo consentono.</p></div><b>'+(active?'GOLD V7':'GOLD v6.1')+'</b></header>'+
-   '<div class="mx-counters"><span><b>'+all.length+'</b> partite in whitelist</span><span><b>'+rows.length+'</b> mercati calcolati</span><span><b>'+rows.filter(r=>priced(r)).length+'</b> quote utilizzabili · '+rows.filter(r=>r.quote_status==='cached_stable').length+' da cache</span><span><b>'+all.filter(m=>['gold','platinum'].includes(cockpitTier(m,services).tone)).length+'</b>Gold + Platinum<small>'+(active?'Selezioni del motore V7':'Proposte su 5 mercati gol · Combo PT+ST')+'</small></span></div>'+(!p.gold_scope.ready?'<p class="mx-caption">Dati in aggiornamento alla whitelist: i campionati della versione precedente restano nascosti.</p>':'')+
-   '<nav class="mx-categories" aria-label="Lettura del mercato">'+Object.entries(CATEGORIES).map(([k,l])=>'<button type="button" data-mx-category="'+k+'" aria-pressed="'+(state.category===k)+'">'+esc(l)+' <b>'+count(k)+'</b></button>').join('')+'</nav>'+
-   '<div class="mx-controls"><label>Mercati<select data-mx-filter="family">'+options(FAMILIES,state.family)+'</select></label><label>Periodo<select data-mx-filter="period">'+options({all:'Tutti i periodi',ft:'Finale',ht:'Primo tempo',sh:'Secondo tempo'},state.period)+'</select></label>'+
+   '<div class="ck-mobile-counts">'+[[matches.length,'Partite'],[matches.reduce((n,m)=>n+rowsOf(m).length,0),'Mercati'],[matches.reduce((n,m)=>n+rowsOf(m).filter(r=>Number.isFinite(r.delta_pct)&&r.delta_pct!==0).length,0),'Mov.'],[new Set(matches.map(m=>m.fixture?.league).filter(Boolean)).size,'Leghe']].map(([n,l])=>'<span><b>'+n+'</b>'+l+'</span>').join('')+'</div><div class="mx-counters"><span><b>'+all.length+'</b> partite in whitelist</span><span><b>'+rows.length+'</b> mercati calcolati</span><span><b>'+rows.filter(r=>priced(r)).length+'</b> quote utilizzabili · '+rows.filter(r=>r.quote_status==='cached_stable').length+' da cache</span><span><b>'+all.filter(m=>['gold','platinum'].includes(cockpitTier(m,services).tone)).length+'</b>Gold + Platinum<small>'+(active?'Selezioni del motore V7':'Proposte su 5 mercati gol · Combo PT+ST')+'</small></span></div>'+(!p.gold_scope.ready?'<p class="mx-caption">Dati in aggiornamento alla whitelist: i campionati della versione precedente restano nascosti.</p>':'')+
+   '<nav class="mx-categories" aria-label="Lettura del mercato">'+Object.entries(CATEGORIES).filter(([k])=>!compactFilters||quickCategory(k)).map(([k,l])=>'<button type="button" data-mx-category="'+k+'" aria-pressed="'+(state.category===k)+'">'+esc(l)+' <b>'+count(k)+'</b></button>').join('')+'</nav>'+
+   '<details class="ck-filter-box" '+(filtersOpen?'open':'')+'><summary>Filtri &amp; Legenda ⚙</summary><nav class="ck-secondary-categories">'+Object.entries(CATEGORIES).filter(([key])=>compactFilters&&!quickCategory(key)).map(([key,label])=>'<button type="button" data-mx-category="'+key+'" aria-pressed="'+(key===state.category)+'">'+esc(label)+'</button>').join('')+'</nav><div class="mx-controls"><label>Mercati<select data-mx-filter="family">'+options(FAMILIES,state.family)+'</select></label><label>Periodo<select data-mx-filter="period">'+options({all:'Tutti i periodi',ft:'Finale',ht:'Primo tempo',sh:'Secondo tempo'},state.period)+'</select></label>'+
    '<label>Stato<select data-mx-filter="phase">'+options({all:'Tutte le partite',upcoming:'Da iniziare',live:'In corso',finished:'Terminate',other:'Rinviate / altri stati'},state.phase)+'</select></label><label>Ordine<select data-mx-filter="sort">'+options({time:'Orario partita',oci:'OCI più alto',odd:'Quota più alta',value:'Criteri interni di valore'},state.sort)+'</select></label>'+
    '<label class="mx-search">Cerca<input type="search" data-mx-filter="search" value="'+esc(state.search)+'" placeholder="Squadra o campionato"></label></div>'+
-   (qualifications?.help()||'')+
+   (qualifications?.help()||'')+'</details>'+
    '<div class="mx-results" aria-live="polite"><p class="mx-results-count">'+matches.length+' di '+all.length+' partite · '+esc(CATEGORIES[state.category])+'</p>'+
    (matches.length?activeMatches.map(m=>card(m,services)).join(''):'<div class="mx-empty">Nessuna partita con questi filtri. <button type="button" data-mx-reset>Mostra tutto il palinsesto</button></div>')+
    (inactiveMatches.length?'<details class="mx-reading-help mx-inactive"><summary>Rinviate, annullate o sospese · '+inactiveMatches.length+'</summary>'+inactiveMatches.map(m=>card(m,services)).join('')+'</details>':'')+'</div>'+

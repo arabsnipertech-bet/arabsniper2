@@ -151,7 +151,35 @@
    '';
  }
  function help(){return '<details class="v7-numbers-help"><summary>Che cos’è l’EV?</summary><p>L’EV è il rendimento medio stimato alla quota indicata. Con una probabilità del 50% e una quota di 2,10, il modello stima un EV +5%: in media 5 centesimi per euro su molte giocate simili. Una singola giocata può perdere.</p><p>GOLD richiede almeno 20 proposte chiuse dello stesso pattern e 4 punti sopra il break-even. PLATINUM richiede almeno 25 proposte e un vantaggio di 8 o 9 punti secondo la quota, con controlli più stretti sul mercato. OCI descrive il movimento osservato e non certifica una vincita.</p></details>';}
- const api=Object.freeze({describe,render,help,proposalLabel});
+
+ function chips(row,ctx={}){
+  const fmt=(v,d=1)=>v.toLocaleString("it-IT",{maximumFractionDigits:d});
+  const e=row.choice_explanation||{}, m=e.mathematics_market||{}, c=e.certification||{};
+  const f=row.selection_facts||row.features||{}, stats=ctx.statistics||{};
+  const period=ctx.spec?.period||f.period, suffix={ht:'ht',sh:'st',ft:'ft'}[period];
+  const home=f.lambda_home??stats['home_'+suffix], away=f.lambda_away??stats['away_'+suffix];
+  const tag={ht:'PT',sh:'ST',ft:'FT'}[period];
+  const factor=e.factors_triggered?.find(v=>v.id?.startsWith('lambda_'))?.label;
+  const motor=factor||(tag&&finite(home)&&finite(away)?'λ '+tag+' '+number(home+away):
+   finite(row.probability??row.calibrated)?'P V7 '+probability(row.probability??row.calibrated):'Modello n.d.');
+  const margin=m.margin_pct??f.margin_pct;
+  const price=e.price_basis==='model_fair'||row.quote_state==='model_estimate'?'Quota Equa V7':
+   finite(m.price_upgrade_pct)&&m.price_upgrade_pct>0?'AH −0,5 +'+fmt(m.price_upgrade_pct)+'%':
+   finite(margin)?'Aggio '+fmt(margin)+'%':'Aggio n.d.';
+  const history=['GOLD','PLATINUM'].includes(ctx.tier)&&finite(c.pattern_hit_rate_pct)&&c.pattern_sample_n>0?
+   'Resa '+fmt(c.pattern_hit_rate_pct,0)+'% · '+c.pattern_wins+'/'+c.pattern_sample_n:
+   !e.policy_id?'Storico n.d.':c.pattern_sample_n<20?'Pattern in raccolta':'Storico disponibile';
+  return '<div class="ck-chips">'+[motor,price,history].map((value,i)=>'<span title="'+['Matematica','Mercato','Storico'][i]+'">'+esc(value)+'</span>').join('')+'</div>';
+ }
+ function profile(ft,pt,one,two){
+  const between=(v,a,b)=>finite(v)&&v>=a&&v<=b;
+  const fav=one>1&&two>1?Math.min(one,two):null;
+  const label=between(fav,1.50,1.70)&&pt>=1.25?'🎯 Favorita vulnerabile':
+   ft>=2.90||pt>=1.35?'⚡ Gara aperta':between(one,2.10,3.10)&&between(two,2.10,3.10)?
+   '⚖️ Equilibrio':finite(ft)&&ft>=0&&ft<2.35?'🛡️ Ritmo contenuto':'';
+  return label?'<small class="ck-profile">'+label+'</small>':'';
+ }
+ const api=Object.freeze({describe,render,help,proposalLabel,chips,profile});
  if(typeof module==='object'&&module.exports)module.exports=api;
  root.ArabV7Qualification=api;
 })(typeof globalThis==='object'?globalThis:this);
