@@ -88,8 +88,11 @@ def selection_options(role, priority, records):
             score += .15*max(-.5,min(.5,ev)) if finite(ev) else 0
         score -= .40*conflict + .05*bool((row.get('lambda_profile') or {}).get('weak_side'))
         saturated = ((finite(f.get('oci')) and f['oci'] >= 50) or row['ft_over_drop'] or f.get('persistence') == 1)
-        if role == 'recommended_alternative' and row['ft_over'] and saturated:
-            score -= .20
+        if role == 'recommended_alternative':
+            if 2.05 <= price <= 3.49:
+                score += .025
+            if row['ft_over'] and saturated:
+                score -= .20
         reserve = role == 'recommended_alternative' and event in (GG_SH,RESULTS['1'],RESULTS['2'])
         if role == 'high_odds_shot':
             reserve = event in priority[3:]

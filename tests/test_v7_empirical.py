@@ -73,6 +73,14 @@ class EmpiricalTriad(unittest.TestCase):
         self.assertEqual(snap['statistics_basis'],'league_prior')
         self.assertEqual(len(snap['triad']),3)
 
+    def test_near_zero_sparse_model_still_has_three_documented_estimates(self):
+        a=assessment()
+        a['matrix']['rows']=[]
+        a['rates']=dict(home_ft=1e-8,away_ft=0,home_ht=0,away_ht=0)
+        snap=capture(a,dict(META,kickoff=self.start),self.at,commitments={})
+        self.assertEqual(snap['statistics_basis_reason'],'below_model_resolution')
+        self.assertEqual([p['fallback_level'] for p in snap['triad'].values()],[3,3,3])
+
     def test_empirical_thresholds_and_opposite_conflict(self):
         source=dict(bookmaker_id=1,odd=4.,selected_margin_pct=5.,selected_market_fair_pct=100/(4*1.05))
         row=dict(odd=4.,statistics=.35,fair=.24,opposite_conflict_flag=False,

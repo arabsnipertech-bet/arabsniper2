@@ -1308,20 +1308,24 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
     empirical = empirical_active(at)
     raw = raw_rates(assessment)
     original_rows = matrix.setdefault('rows', [])
-    prior_only = False
+    prior_reason = None
     if empirical:
         from lateral_matrix import matrix_rows
         from v7_triad import priorities
         weight = BASE_WEIGHT
-        if (raw is None and any(price_usable(r,as_of,meta['kickoff']) for r in original_rows)
-                or raw is not None and raw['home_ft'] + raw['away_ft'] == 0):
+        if raw is None and any(price_usable(r,as_of,meta['kickoff']) for r in original_rows):
+            prior_reason = 'team_rates_unavailable'
+        elif raw is not None and raw['home_ft'] + raw['away_ft'] < .01:
+            # Below the market fitter's minimum volume, rare-event odds fall
+            # below the precision of the published probabilities.
+            prior_reason = 'below_model_resolution'
+        if prior_reason:
             prior = (assessment.get('inputs') or {}).get('league') or {}
             base = {side+'_'+period: league_prior(prior,side,period)[0]
                     for side in ('home','away') for period in ('ht','ft')}
             for side in ('home','away'):
                 base[side+'_ht'] = min(base[side+'_ht'], .9*base[side+'_ft'])
             raw = raw_rates({'rates':base})
-            prior_only = True
         if raw is not None:
             present = {market_id(canonical(r['spec'])) for r in original_rows if r.get('spec')}
             missing = {k:json.loads(k) for markets in priorities().values() for k in markets if k not in present}
@@ -1519,7 +1523,9 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                    niches={name: sorted(keys) for name, keys in niches.items()})
     if empirical:
         payload['fair_inputs']['derived_totals'] = derived_fair
-        payload['statistics_basis'] = 'league_prior' if prior_only else 'observed_model'
+        payload['statistics_basis'] = 'league_prior' if prior_reason else 'observed_model'
+        if prior_reason:
+            payload['statistics_basis_reason'] = prior_reason
     if commitments is not None:
         from decision_shadow import capture_v7
         payload['triad_commitments'] = (save_latest_selection(triad, payload['captured_at'], previous_commitments)
