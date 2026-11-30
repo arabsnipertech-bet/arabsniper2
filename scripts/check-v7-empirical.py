@@ -40,8 +40,8 @@ def verify(match, saved):
     triad = snapshot['triad']
     assert set(triad)=={'most_probable','recommended_alternative','high_odds_shot'}
     spec = json.loads(triad['most_probable']['market_id'])
-    assert not (spec['period']=='sh' and (spec['kind']=='total' and spec['side']=='under'
-                and spec['line'] in (.5,1.5) or spec['kind']=='btts' and spec['side']=='no'))
+    assert not (spec['period']=='sh' and (spec['side']=='under'
+                or spec['kind']=='btts' and spec['side']=='no'))
     rows = [r for r in project_match(match,stamp(at)) if r['roles']]
     assert len(rows)==3
     for row in rows:

@@ -121,9 +121,17 @@ class EmpiricalTriad(unittest.TestCase):
         self.assertEqual((summary['pattern_sample_n'],summary['pattern_hit_rate_pct'],
                           summary['pattern_break_even_pct'],summary['pattern_hit_margin_pp']),(2,50,25,25))
 
+    def test_triad_only_release_reuses_prices_but_model_changes_recollect(self):
+        from refresh_opportunities import cached_refresh_safe
+        files=['src/v7_triad.py','src/refresh_opportunities.py','.github/workflows/policy_tests.yml',
+               'tests/test_v7_empirical.py','scripts/check-v7-empirical.py']
+        self.assertTrue(cached_refresh_safe(files))
+        self.assertFalse(cached_refresh_safe(files+['src/statistics_first.py']))
+        self.assertFalse(cached_refresh_safe(files+['src/odds_collection.py']))
+
     def test_under_second_half_never_enters_primary(self):
-        for spec in (specification('total','sh','under',.5),specification('total','sh','under',1.5),
-                     specification('btts','sh','no')):
+        for spec in [specification('btts','sh','no'), *(specification('total','sh','under',line)
+                                                      for line in (.5,1.5,2.5,3.5,4.5))]:
             a=assessment()
             source=a['matrix']['rows'][0]
             source.update(spec=spec,id=market_id(spec),odd=1.6,quote_observed_at=self.at,provider_updated_at=self.at)
