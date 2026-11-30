@@ -58,7 +58,12 @@ async function check(browser, width, sample) {
     await page.goto(origin + '/gold-explorer.html');
     await page.locator('#message').filter({ hasText: 'Dati caricati.' }).waitFor();
     await page.selectOption('#mode', 'triad');
+    // The real sample may be booked for tomorrow. Open the same calendar
+    // filter an Explorer reader uses to display all available match days.
+    await page.locator('#filters summary').click();
+    await page.selectOption('[name=period]', 'all');
     const boxes = page.locator('#results .selection .v7-choice-explanation');
+    await boxes.nth(2).waitFor();
     assert.equal(await boxes.count(), 3, 'Explorer must display all three official roles');
     for (const row of rows) {
       const expected = row.choice_explanation.factors_triggered.map(f => f.label).join(' + ');
