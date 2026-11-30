@@ -1165,7 +1165,7 @@
       (compact?'':originBadge(marketOrigin(p.source,{rates:view.v7?.rates,record:p.record,signal:s,expired:p.expired,
        conversion:view.v7?.signals?.observations?.conversion===true}))+(p.record.price_upgrade_source?'<small>Quota disponibile sul mercato equivalente '+esc(p.record.label)+'</small>':'')):
       (commitment?'<div class="mx-triad-market"><b>'+esc(proposalLabel(commitment.label,triadMarketSpec(commitment)))+'</b></div>':'')+
-      '<small>'+(saved?.[role]||commitment?'Quota da aggiornare':'Proposta prematch non registrata')+'</small>')+
+      '<small>'+(saved?.[role]||commitment?'Quota da aggiornare':view.v7?.qualification_policy==='v7-empirical-patterns-1'?'Proposta prematch non registrata':'Nessun mercato idoneo')+'</small>')+
       (compact&&match&&p?'':fixed)+previous+'</li>';
    }).join('')+'</ul>'+(compact&&match?explorerPreview(match,view):explorerMatchLink(match,view.v7));
  }

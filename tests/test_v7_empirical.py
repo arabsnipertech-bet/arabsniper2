@@ -43,6 +43,21 @@ class EmpiricalTriad(unittest.TestCase):
             rows=project_match(dict(fixture=meta,multimarket=model),stamp(self.at))
             self.assertEqual({r['roles'][0] for r in rows if r['roles']},snap['triad'].keys())
 
+    def test_single_btts_partition_or_under_alone_anchors_the_market(self):
+        for spec in (specification('btts','ft','yes'),specification('total','sh','under',1.5)):
+            a=assessment()
+            row=a['matrix']['rows'][0]
+            row.update(id=market_id(spec),spec=spec,odd=1.7,bookmakers_count=1,
+                       selected_market_fair_pct=100/(1.7*1.05),
+                       quote_observed_at=self.at,provider_updated_at=self.at)
+            a['matrix']['rows']=[row]
+            snap=capture(a,dict(META,kickoff=self.start),self.at,commitments={})
+            self.assertEqual(snap['weight'],.8)
+            self.assertEqual(len(snap['triad']),3)
+            self.assertEqual({p['tier'] for p in snap['triad'].values()},{'BLU'})
+            if spec['kind']=='btts':
+                self.assertEqual(snap['fair_inputs']['derived_totals']['ft']['source'],'same_book_btts')
+
     def test_no_team_model_but_real_price_retains_coverage(self):
         a=assessment()
         del a['rates']

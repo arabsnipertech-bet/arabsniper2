@@ -1336,7 +1336,8 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
         return None
     means = observed.get('teams') or {}
     stats = statistical_rates(raw, means)
-    totals, fair_result = fair_inputs(fair_rows)
+    derived_fair = {}
+    totals, fair_result = fair_inputs(fair_rows, statistics=stats if empirical else None, derived=derived_fair)
     projected = market_rates(stats, totals, fair_result)
     corrected = blend_rates(stats, projected, BASE_WEIGHT)
     calibrated = blend_rates(stats, projected, weight)
@@ -1517,6 +1518,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                    niche_id=(first and first['niche_id']) or next(iter(niches), None),
                    niches={name: sorted(keys) for name, keys in niches.items()})
     if empirical:
+        payload['fair_inputs']['derived_totals'] = derived_fair
         payload['statistics_basis'] = 'league_prior' if prior_only else 'observed_model'
     if commitments is not None:
         from decision_shadow import capture_v7

@@ -29,6 +29,8 @@ def pattern(spec, rates, features, favorite=None):
         elif total:
             symmetry = 4*h*a/total**2
             add('balanced' if symmetry >= .80 else 'asymmetric', f'Simmetria {tag} {100*symmetry:.0f}%')
+        else:
+            add('both_zero', f'Squadra debole {tag} a 0,00 gol attesi')
     margin, peak = features.get('margin_pct'), features.get('without_peak_pct')
     oci, persist = features.get('oci'), features.get('persistence')
     if finite(favorite) and 1.50 <= favorite <= 1.69:

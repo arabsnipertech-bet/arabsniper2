@@ -285,6 +285,9 @@ jobs:
         run: NODE_PATH=/tmp/arabsniper-browser/node_modules node tests/browser_gold_explorer.cjs
       - name: Check V7 qualifications in desktop and mobile browser
         run: NODE_PATH=/tmp/arabsniper-browser/node_modules node tests/browser_v7_confirmation.cjs
+      - name: Open the empirical triad on desktop and mobile
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && github.event.pull_request.head.ref == 'feature/v7-empirical-triad-20261130'
+        run: NODE_PATH=/tmp/arabsniper-browser/node_modules node scripts/check-v7-empirical-browser.cjs
       - name: Save dashboard previews
         if: always()
         uses: actions/upload-artifact@v4

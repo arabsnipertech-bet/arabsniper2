@@ -77,6 +77,7 @@ def main():
     index = previous_manifest(storage,'arabsniper-gold')
     levels, roles, bases, dates = Counter(), Counter(), Counter(), set()
     seen = set()
+    browser_sample = None
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         for i in range(1,6):
@@ -94,6 +95,10 @@ def main():
                         or meta.get('status_short') not in ('NS','TBD') or saved['fixture_id'] in seen):
                     continue
                 rows=verify(match,saved)
+                if browser_sample is None or (not browser_sample['has_estimate'] and any(
+                        r['choice_explanation']['price_basis']=='model_fair' for r in rows)):
+                    browser_sample = dict(match=match,rows=rows,at=captured,has_estimate=any(
+                        r['choice_explanation']['price_basis']=='model_fair' for r in rows))
                 seen.add(saved['fixture_id'])
                 dates.add(board['date'])
                 for r in rows:
@@ -105,6 +110,11 @@ def main():
             if len(seen)==24:
                 break
     assert seen,'No sealed prematch board at or after activation'
+    if os.environ.get('RUNNER_TEMP'):
+        sample = Path(os.environ['RUNNER_TEMP'])/'v7-real-ui.json'
+        with sample.open('w',encoding='utf8') as stream:
+            sample.chmod(0o600)
+            json.dump(browser_sample,stream)
     print('V7_EMPIRICAL_VERIFIED '+json.dumps(dict(fixtures=len(seen),slots=sum(roles.values()),
           dates=sorted(dates),tiers=levels,roles=roles,price_basis=bases,empty=0,under_st_primary=0,
           checked_views=['gold','explorer'],remote_writes=0,football_requests=0)),flush=True)
