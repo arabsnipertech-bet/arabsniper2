@@ -1,0 +1,28 @@
+name: Exact historical publication evidence (read only)
+on:
+  push:
+    branches: [research/historical-review-20261130]
+    paths: [research/archive_exact_export.py, .github/workflows/historical-exact.yml]
+permissions:
+  contents: read
+jobs:
+  exact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install boto3 cryptography ijson requests
+      - name: Read exact original records and encrypt the export
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python research/archive_exact_export.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-exact-historical-evidence
+          path: historical_exact/*.box
+          retention-days: 7
+          if-no-files-found: error
