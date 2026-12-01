@@ -260,3 +260,20 @@ class ExecutablePriceTests(unittest.TestCase):
             prices = [dict(odd=odd,bookmaker_id=i) for i,odd in enumerate(odds)]
             chosen = max(executable_offers(prices),key=lambda p:p['odd'])
             self.assertEqual(chosen,prices[odds.index(expected)])
+
+class VisselKobeRegression(unittest.TestCase):
+    def test_vissel_kobe_newcastle_jets_away_22_only_in_shot(self):
+        from matrix_quotes import executable_offers
+        from v7_decision import RESULTS, linear_election
+        # Public prematch card: FT lambda 3.82, PT 1.64, away P 6.2%.
+        # Bookmaker panels below exercise both an isolated and a supported 22.
+        rates = dict(home_ft=3.12, away_ft=.70, home_ht=1.30, away_ht=.34)
+        for prices, expected in [([15.,15.,22.],15.),([21.,22.,22.],22.)]:
+            offers = [dict(odd=price,bookmaker_id=i) for i,price in enumerate(prices)]
+            away = max(o['odd'] for o in executable_offers(offers))
+            self.assertEqual(away,expected)
+            records = {GOAL['over15_sh']:StrictSlotElection.market(1.53,.640),
+                       RESULTS['2']:StrictSlotElection.market(away,.062)}
+            slots = {role:(key,reason) for role,_,key,_,reason,_ in linear_election(records,rates,1.15,set())}
+            self.assertEqual(slots['recommended_alternative'],(None,'Nessuna quota in fascia'))
+            self.assertEqual(slots['high_odds_shot'],(RESULTS['2'],None))

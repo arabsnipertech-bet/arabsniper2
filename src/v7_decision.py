@@ -1391,6 +1391,7 @@ def strict_triad(records, rates, favorite):
 
 
 def _ranked_election(records, rates, favorite, certified):
+    from v7_triad import in_band
     ft = rates['home_ft'] + rates['away_ft']
     ht = rates['home_ht'] + rates['away_ht']
     used = set()
@@ -1418,7 +1419,9 @@ def _ranked_election(records, rates, favorite, certified):
                 if event == GG and min(rates['home_ht'],rates['away_ht']) < .45:
                     continue
             eligible.append((rank,key,event))
-        priced = [choice for choice in eligible if choice[0][0] < 2]
+        # Recheck the executable bookmaker quote, including equivalent-price upgrades.
+        priced = [choice for choice in eligible if choice[0][0] < 2
+                  and finite(records[choice[1]].get('odd')) and in_band(role, records[choice[1]]['odd'])]
         rank, key, event = (priced or eligible or [((2,), None, None)])[0]
         pt = bool(event and json.loads(event)['period'] == 'ht')
         reason = None
