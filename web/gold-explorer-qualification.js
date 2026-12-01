@@ -206,7 +206,28 @@
    '⚖️ Equilibrio':finite(ft)&&ft>=0&&ft<2.35?'🛡️ Ritmo contenuto':'';
   return label?'<small class="ck-profile">'+label+'</small>':'';
  }
- const api=Object.freeze({describe,render,help,proposalLabel,chips,profile,lambdaDetails});
+ // Display bands in percentage points: outer amber limits and inner green limits.
+ const marketBands={
+  most_probable:[-1,.5,4,6.5],
+  recommended_alternative:[0,1,4.5,7],
+  high_odds_shot:[0,1,4.5,6.5]
+ };
+ function marketGap(role,p,fairPct){
+  const bands=marketBands[role];
+  if(!Array.isArray(bands))return '';
+  let value='—',tone='neutral';
+  if(finite(p)&&p>=0&&p<=1&&finite(fairPct)&&fairPct>=0&&fairPct<=100){
+   // Remove binary conversion noise at exact bounds before formatting the label.
+   const delta=Number((100*p-fairPct).toFixed(12));
+   const [low,greenLow,greenHigh,high]=bands;
+   tone=delta<low||delta>high?'red':delta>=greenLow&&delta<=greenHigh?'green':'amber';
+   const displayed=Number(delta.toFixed(1))||0;
+   value=(displayed>0?'+':'')+displayed.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
+  }
+  const band={green:'verde',amber:'giallo',red:'rosso',neutral:'dato assente'}[tone];
+  return '<span class="mx-market-gap" data-tone="'+tone+'" title="P V7 meno probabilità fair del mercato, in punti percentuali · '+band+'">vs Mercato '+value+'</span>';
+ }
+ const api=Object.freeze({marketGap,describe,render,help,proposalLabel,chips,profile,lambdaDetails});
  if(typeof module==='object'&&module.exports)module.exports=api;
  root.ArabV7Qualification=api;
 })(typeof globalThis==='object'?globalThis:this);

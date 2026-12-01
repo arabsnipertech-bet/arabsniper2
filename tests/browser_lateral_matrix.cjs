@@ -6,7 +6,7 @@ async function matrixPage(browser,payload,options={}){
  await page.setContent(fs.readFileSync('web/gold-dashboard-live.html','utf8'));
  await page.addStyleTag({content:fs.readFileSync('web/lateral-matrix.css','utf8')});
  await page.addStyleTag({content:fs.readFileSync('web/gold-explorer-cockpit.css','utf8')});
- for(const name of ['competition-scope.js','lateral-matrix.js','live-scores.js'])
+ for(const name of ['competition-scope.js','gold-explorer-qualification.js','lateral-matrix.js','live-scores.js'])
   await page.addScriptTag({content:fs.readFileSync('web/'+name,'utf8')});
  await page.evaluate(p=>{document.getElementById('app').hidden=false;document.getElementById('loginOverlay').classList.remove('show');currentPayload=p;renderMatchResearch(p)},payload);
  return page;
@@ -15,7 +15,7 @@ async function verifyCachedRelease(browser,payload){
  const http=require('node:http'),requests=[];
  const html=fs.readFileSync('web/gold-dashboard-live.html','utf8');
  const script=html.match(/<script src="(\/lateral-matrix\.js[^\"]*)"><\/script>/)[1];
- const assets=new Set(['vendor/fflate-0.8.2.js','competition-scope.js','statistics-first.js','statistics-first.css','lateral-matrix.js','lateral-matrix.css','live-scores.js']);
+ const assets=new Set(['gold-explorer-qualification.js','vendor/fflate-0.8.2.js','competition-scope.js','statistics-first.js','statistics-first.css','lateral-matrix.js','lateral-matrix.css','live-scores.js']);
  const oldScript='/lateral-matrix.js?v=5.10';
  const server=http.createServer((req,res)=>{
   requests.push(req.url);
@@ -100,7 +100,7 @@ async function verifyCachedRelease(browser,payload){
 async function verifyCalendarRollover(browser,payload){
  const http=require('node:http');
  let dates=['2026-10-28','2026-10-29','2026-10-30','2026-10-31','2026-11-01'];
- const assets=new Set(['vendor/fflate-0.8.2.js','competition-scope.js','statistics-first.js','statistics-first.css','lateral-matrix.js','lateral-matrix.css','live-scores.js']);
+ const assets=new Set(['gold-explorer-qualification.js','vendor/fflate-0.8.2.js','competition-scope.js','statistics-first.js','statistics-first.css','lateral-matrix.js','lateral-matrix.css','live-scores.js']);
  const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://127.0.0.1');
   res.setHeader('Cache-Control','no-store');
@@ -408,6 +408,16 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
   }
   for(const width of [1280,390,360]){
    await page.setViewportSize({width,height:900});
+   for(const [delta,tone,color] of [[2,'green','rgb(16, 185, 129)'],[5,'amber','rgb(245, 158, 11)'],[8,'red','rgb(239, 68, 68)']]){
+    const sample=structuredClone(activePayload),m=sample.matches[0].multimarket.matrix;
+    for(const choice of Object.values(m.v7.triad)){
+     m.rows.find(r=>r.id===choice.source_market_id).selected_market_fair_pct=100*choice.probability-delta;
+    }
+    await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},sample);
+    const badges=page.locator('.mx-card .mx-market-gap[data-tone="'+tone+'"]');
+    assert.equal(await badges.count(),3);
+    assert.deepEqual(await badges.evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el,'::before').backgroundColor)),Array(3).fill(color));
+   }
    await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},activePayload);
    const card=page.locator('.mx-card');
    assert.equal(await card.locator('header .mx-level').innerText(),'★ PLATINUM');

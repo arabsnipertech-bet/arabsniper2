@@ -172,6 +172,23 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  marker=calls.length;await page.goto('https://explorer.test/gold-explorer.html?fixture=2');await page.locator('#message').filter({hasText:'Dati caricati.'}).waitFor();
  assert.equal(await page.locator('#results .selection').count(),5);
  assert(!calls.slice(marker).includes('/api/auth/explorer/objects/'+todayHash),'A fixture link downloads only its exact current pages');
+ const roleNames=['most_probable','recommended_alternative','high_odds_shot'];
+ const samples=Array.from({length:10},(_,i)=>({...rows[i],roles:[roleNames[i%3]],fixture_id:String(200+i),
+  selected_market_fair_pct:i===9?null:[58,55,52][Math.floor(i/3)],fair:null}));
+ currentOverride={pages:[add({version:1,rows:samples})],count:samples.length,generated_at:new Date(now).toISOString()};
+ await page.goto('https://explorer.test/gold-explorer.html');
+ await page.locator('#message').filter({hasText:'Dati caricati.'}).waitFor();
+ await page.selectOption('#mode','triad');
+ for(const width of [1280,390,360]){
+  await page.setViewportSize({width,height:900});
+  for(const role of roleNames){
+   const gaps=page.locator('#results [data-v7-slot="'+role+'"] .mx-market-gap');
+   const colors=await gaps.evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el,'::before').backgroundColor));
+   assert.deepEqual(colors,role===roleNames[0]?['rgb(16, 185, 129)','rgb(245, 158, 11)','rgb(239, 68, 68)','rgb(167, 179, 191)']:
+    ['rgb(16, 185, 129)','rgb(245, 158, 11)','rgb(239, 68, 68)'],role+' at '+width);
+  }
+  assert.equal(await page.locator('#results .mx-market-gap[data-tone="neutral"]').innerText(),'vs Mercato —');
+ }
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({status:'PASS',rows:rows.length,viewports:4,explorer_requests:calls.length,page_errors:errors,football_requests:0,fixture:'synthetic QA only'}));
  }finally{await browser.close();}

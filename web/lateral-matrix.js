@@ -1175,7 +1175,7 @@
       (hasRecordedOdd?'<small>Quota alla selezione · '+triadTime(view.v7.captured_at)+'</small>':'')+
       (estimate?'<small>'+(s.choice_explanation?'[Quota Equa V7] '+num(p.record.model_fair_odd,2):'Quota in attesa · equa '+num(p.record.model_fair_odd,2))+'</small>':'')+
       '<div class="mx-triad-meta"><span>'+esc(s.horizon_label)+'</span></div>'+
-      (compact&&match?compactMetrics(p):'')+
+      (compact&&match?compactMetrics(p,role):'')+
       (compact&&match?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:view.v7?.rates,statistics:view.v7?.statistics})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary><small>EV '+(Number.isFinite(auditEv)?signed(100*auditEv)+'%':'—')+'</small>'+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:view.v7?.rates,statistics:view.v7?.statistics})||''):'')+
       (qualifications?.render(p.record,{presentation:compact&&match?'detail':'gold',tier:s.tier,expired:p.expired,statistics:view.v7?.statistics,spec:p.source.spec,
        evidence:view.v7?.measurement?.markets?.[s.market_id],evidence_protocol:view.v7?.measurement?.protocol})||
@@ -1417,16 +1417,10 @@
   return '<div class="ck-prob" aria-label="Probabilità V7 della Più probabile"><span>Probabilità</span>'+
    '<meter min="0" max="1" value="'+p+'">'+pct(100*p)+'</meter><strong>P '+pct(100*p)+'</strong></div>';
  }
- function compactMetrics(p){
-  const probability=p.record.calibrated,fair=p.source.selected_market_fair_pct;
-  let comparison='—',tone='neutral';
-  if(Number.isFinite(probability)&&probability>=0&&probability<=1&&Number.isFinite(fair)&&fair>=0&&fair<=100){
-   const delta=Number((100*probability-fair).toFixed(1));
-   comparison=signed(delta||0)+'%';
-   tone=delta>0?'positive':delta<0?'negative':'neutral';
-  }
+ function compactMetrics(p,role){
+  const probability=p.record.calibrated;
   return '<span class="ck-stats"><span>P '+(Number.isFinite(probability)?pct(100*probability):'—')+'</span>'+
-   '<span class="mx-market-gap" data-tone="'+tone+'" title="P V7 meno probabilità fair del mercato, in punti percentuali">vs Mercato '+comparison+'</span></span>';
+   qualifications.marketGap(role,probability,p.source.selected_market_fair_pct)+'</span>';
  }
  function card(m,helpers){
   const f=m.fixture||{},a=m.multimarket||{},all=rowsOf(m),fid=String(f.fixture_id);

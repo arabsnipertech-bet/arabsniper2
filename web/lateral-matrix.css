@@ -368,5 +368,3 @@ body[data-gold-design] .mx-card.mx-compact h3{font-size:21px;margin-bottom:0}
 @keyframes mx-card-result-glow{0%,100%{filter:brightness(1)}50%{filter:brightness(1.18)}}
 @media(prefers-reduced-motion:reduce){.mx-triad li[data-v7-slot]:has(.mx-triad-outcome){animation:none}}
 
-.ck-stats .mx-market-gap[data-tone="positive"] {color:#8ed6ae}
-.ck-stats .mx-market-gap[data-tone="negative"] {color:#abb8c4}

@@ -297,3 +297,9 @@ body.cockpit[data-gold-ui] .mx-compact>.mx-triad-compact>li[data-v7-slot],.cockp
 .cockpit [data-v7-slot][data-level="NO_BET"]{--led:#64748b;--wash:#33415533;border-image:none;opacity:.82}
 .cockpit [data-tier=no_bet],.cockpit [data-level="NO_BET"] .badge{background:#334155;color:#e2e8f0;border:1px solid #64748b}
 @media(min-width:769px){.cockpit .ck-quick{display:block}}
+
+.mx-market-gap[data-tone] {color:#a7b3bf;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mx-market-gap[data-tone="green"] {color:#10B981}
+.mx-market-gap[data-tone="amber"] {color:#F59E0B}
+.mx-market-gap[data-tone="red"] {color:#EF4444}
+.mx-market-gap::before {content:"";display:inline-block;width:.52em;height:.52em;margin-inline-end:.35em;border-radius:50%;background:currentColor;vertical-align:.08em}
