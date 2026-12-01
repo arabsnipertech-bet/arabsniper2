@@ -1390,7 +1390,7 @@ def strict_triad(records, rates, favorite):
     raise ValueError('No complete coherent V7 triad from the permitted market lists')
 
 
-def linear_election(records, rates, favorite, certified):
+def _ranked_election(records, rates, favorite, certified):
     ft = rates['home_ft'] + rates['away_ft']
     ht = rates['home_ht'] + rates['away_ht']
     used = set()
@@ -1448,6 +1448,18 @@ def linear_election(records, rates, favorite, certified):
             if role=='most_probable':
                 primary = event
         yield role,rank,key,event,reason,not finite(row.get('odd'))
+
+
+def linear_election(records, rates, favorite, certified):
+    picks = list(_ranked_election(records, rates, favorite, certified))
+    goals = any(event and (json.loads(event)['side'] in ('over','yes') or
+                           json.loads(event)['kind']=='halves_total')
+                for _,_,_,event,_,_ in picks)
+    for role, rank, key, event, reason, estimate in picks:
+        if reason == 'Ritmo PT contenuto' and not goals:
+            yield role,rank,UNDER15_PT,UNDER15_PT,'Gara chiusa',not finite(records[UNDER15_PT].get('odd'))
+        else:
+            yield role,rank,key,event,reason,estimate
 
 
 def elect_strict(records, sources, assessment, rates, favorite, table, as_of, kickoff):

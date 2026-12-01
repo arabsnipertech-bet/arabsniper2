@@ -219,7 +219,7 @@ def capture_v7(records, sources, observed, published, *, locked, allow_model_est
     def encode(triad):
         result = {}
         for role, pick in triad.items():
-            if not pick:
+            if not pick or pick.get('quote_state') == 'no_offer':
                 result[role] = None
                 continue
             row = records[pick['market_id']]

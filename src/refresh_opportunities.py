@@ -50,6 +50,8 @@ def selection_coverage(day, as_of):
             elif isinstance(pick.get('odd'), (int, float)) and pick['odd'] > 1 and pick.get('quote_state') != 'model_estimate':
                 counts[role+'_quoted'] += 1
                 quoted += 1
+            elif pick.get('quote_state') == 'no_offer':
+                counts[role+'_no_offer'] += 1
             else:
                 counts[role+'_estimate'] += 1
         counts['three_quoted'] += quoted == 3

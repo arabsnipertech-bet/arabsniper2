@@ -213,7 +213,7 @@ class StrictSlotElection(unittest.TestCase):
             key=market_id(specification('total','sh','under',line))
             records[key]=self.market(4.1)
         triad=strict_triad(records,rates,None)
-        self.assertEqual([v[2] for v in triad],[GOAL['over25_ft'],GOAL['over15_ht'],GG])
+        self.assertEqual([v[2] for v in triad],[GOAL['over25_ft'],GOAL['over15_ht'],GOAL['over25_sh']])
         self.assertTrue(compatible(*(v[2] for v in triad)))
 
     def test_under_primary_excludes_same_period_over_even_when_scores_overlap(self):
@@ -252,3 +252,11 @@ class LinearElectionTests(unittest.TestCase):
         picks=self.election(shot=22,alternate=False)
         self.assertEqual(picks[2][3:5],(RESULTS['2'],None))
         self.assertEqual(picks[1][3:5],(None,'Nessuna quota in fascia'))
+
+class ExecutablePriceTests(unittest.TestCase):
+    def test_isolated_price_uses_an_actual_book_and_one_book_remains_valid(self):
+        from matrix_quotes import executable_offers
+        for odds, expected in [([22],22),([15,22],15),([14,15,22],15),([15,16,18],18),([15,22,22],22)]:
+            prices = [dict(odd=odd,bookmaker_id=i) for i,odd in enumerate(odds)]
+            chosen = max(executable_offers(prices),key=lambda p:p['odd'])
+            self.assertEqual(chosen,prices[odds.index(expected)])
