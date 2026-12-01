@@ -36,6 +36,10 @@ def checkpoint_files(root, verified=None, *, patterns=None):
             if not allowed(key) or not p.is_file() or p.is_symlink(): continue
             raw = p.read_bytes()
             yield key, raw
+            # Incremental publication inherits the manifest and all immutable
+            # remote chunks. An identical verified pointer requires no re-upload.
+            if patterns is not None and os.getenv('ARAB_FAST_TWO_DAYS') == '1' and unchanged(key,raw):
+                continue
             if p.suffix=='.json':
                 value=json.loads(raw)
                 if isinstance(value,dict) and value.get('_storage')==FORMAT:
@@ -94,10 +98,21 @@ def previous_objects(s3,bucket):
 
 def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
     root=Path(root)
-    # Validate every Gold file before writing anything, avoiding partial corrupt releases.
-    gold={} if checkpoint_only else {name:json.dumps(read_store(root/'data'/name),ensure_ascii=False,separators=(',',':')).encode() for name in GOLD if (root/'data'/name).exists()}
-    if not checkpoint_only and len(gold)!=len(GOLD): raise ValueError('Missing Gold files; publication aborted')
     verified=previous_manifest(s3,bucket)
+    active_names = list(GOLD_DAYS)
+    retained = {}
+    if not checkpoint_only and selected_paths and os.getenv('ARAB_FAST_TWO_DAYS') == '1':
+        third = GOLD_DAYS[2]
+        pointer = root/'data'/third
+        if pointer.exists() and sha(pointer.read_bytes()) == verified.get('data/'+third,{}).get('sha256'):
+            previous_catalog = json.loads(read_checkpoint_object(s3,bucket,'arab_quote_model_research.json'))
+            board = previous_catalog.get('_gold_browser_days',{}).get(third)
+            if board and board.get('date'):
+                retained[third] = board
+                active_names.remove(third)
+    # Retain the immutable Night pages and original day3 object in place.
+    gold={} if checkpoint_only else {name:json.dumps(read_store(root/'data'/name),ensure_ascii=False,separators=(',',':')).encode() for name in GOLD if name not in retained and (root/'data'/name).exists()}
+    if not checkpoint_only and len(gold)+len(retained)!=len(GOLD): raise ValueError('Missing Gold files; publication aborted')
     # Optional display archive: the scan files and decision engine stay untouched.
     if not checkpoint_only:
         try:
@@ -144,11 +159,11 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
     # Add the browser index to the already-authenticated metadata endpoint.
     # Keep every original daily feed unchanged for Telegram/Facebook readers.
     catalog = json.loads(gold['arab_quote_model_research.json'])
-    boards = catalog['_gold_browser_days'] = {}
+    boards = catalog['_gold_browser_days'] = dict(retained)
     triad_history = read_triad_history(s3, bucket)
     now = datetime.now(timezone.utc)
     keep_visible_days(triad_history, now)
-    for name in GOLD_DAYS:
+    for name in active_names:
         day = json.loads(gold[name])
         observe_day(triad_history, day, now)
         boards[name] = browser_project(day, upload_browser_page, triad_history=triad_history)
@@ -175,8 +190,9 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
             from explorer_lease import writer
             with writer(s3, bucket) as explorer_store:
                 if explorer_store is not None:
-                    publish_explorer(explorer_store, bucket, root, [json.loads(gold[name]) for name in GOLD_DAYS],
-                                     phase, scan_started=started, source_manifest=index)
+                    publish_explorer(explorer_store, bucket, root, [json.loads(gold[name]) for name in active_names],
+                                     phase, scan_started=started, source_manifest=index,
+                                     retained_dates={board['date'] for board in retained.values()})
                 else:
                     print('Explorer writer busy; Gold publication already complete', flush=True)
         except Exception as error:
@@ -322,9 +338,10 @@ def restore_subset(storage, bucket, root, index, paths, *, fast_restore=False):
                     raise
 
             parts = set()
-            with ThreadPoolExecutor(max_workers=8) as pool:
+            workers = 24 if os.getenv('ARAB_FAST_TWO_DAYS') == '1' else 8
+            with ThreadPoolExecutor(max_workers=workers) as pool:
                 remaining = iter(groups.items())
-                tasks = {pool.submit(grouped, item) for _, item in zip(range(8), remaining)}
+                tasks = {pool.submit(grouped, item) for _, item in zip(range(workers), remaining)}
                 count = 0
                 try:
                     while tasks:
@@ -419,12 +436,21 @@ def restore_fast(storage, bucket, root):
         receipts = {f'auditarchive/prematch_{today-timedelta(days=i)}_daily.json' for i in range(1,31)}
         receipts.add(f'auditarchive/prematch_{today-timedelta(days=1)}_v7.json')
         paths = {path for path in paths if path in receipts or path.startswith('data/') and
-                 not re.search(r'(?:selections_)?day[45]\.json$',path)}
+                 not re.search(r'(?:selections_)?day[45]\.json$',path) and
+                 not re.fullmatch(r'data/arab_quote_price_history_\d{8}(?:_[0-9a-f])?\.json',path)}
     if not all('data/'+name in paths for name in GOLD):
         raise ValueError('Private Fast checkpoint is missing Gold feeds')
     with TemporaryDirectory(prefix='.gold-fast-', dir=root) as directory:
         staging = Path(directory)
         restore_subset(storage, bucket, staging, index, paths, fast_restore=True)
+        if os.getenv('ARAB_FAST_TWO_DAYS') == '1':
+            from quote_history import PREFIX as PRICE_PREFIX, INDEX as PRICE_INDEX
+            mapping = read_store(staging/'data'/PRICE_INDEX, {}).get('fixtures', {})
+            fixture_ids = {str(m.get('fixture', {}).get('fixture_id')) for name in GOLD_DAYS[:2]
+                           for m in read_store(staging/'data'/name, {}).get('matches', [])}
+            partitions = {'data/'+PRICE_PREFIX+mapping[fid]+'.json' for fid in fixture_ids if fid in mapping}
+            restore_subset(storage, bucket, staging, index, partitions, fast_restore=True)
+            atomic_bytes(staging/'.gold-fast-sources.json',json.dumps(index).encode())
         for path in staging.rglob('*'):
             if path.is_file():
                 target = root/path.relative_to(staging)

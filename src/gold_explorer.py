@@ -293,7 +293,7 @@ def legacy_universe(path):
     return sorted(latest.values(), key=lambda r: r['id'])
 
 
-def publish(storage, bucket, root, days, phase, now=None, scan_started=None, legacy_limit=1, source_manifest=None):
+def publish(storage, bucket, root, days, phase, now=None, scan_started=None, legacy_limit=1, source_manifest=None, retained_dates=()):
     now, root = now or datetime.now(timezone.utc), Path(root)
     catalog = read(storage, bucket, PREFIX+'catalog.json', {'version': 1, 'days': {}})
     if catalog.get('version') != 1:
@@ -369,6 +369,14 @@ def publish(storage, bucket, root, days, phase, now=None, scan_started=None, leg
         catalog['days'][day] = {**info, 'scans': len(history['scans']), 'results': len(history['results']),
             'pending_freeze': any(not r['frozen'] for r in history['references'].values())}
     if phase in ('night', 'fast', 'refresh'):
+        if retained_dates:
+            previous = read(storage, bucket, PREFIX+'current.json', {})
+            for page in previous.get('page_index', []):
+                if set(page['dates']).intersection(retained_dates):
+                    cached = read(storage,bucket,PREFIX+'objects/'+page['sha256']+'.json')
+                    for row in cached['rows']:
+                        if row['date'] in retained_dates:
+                            active.setdefault(row['id'],row)
         rows = sorted(active.values(), key=lambda r: r['id'])
         put(storage, bucket, PREFIX+'current.json', indexed_current(storage, bucket, rows,
             {'version': 1, 'generated_at': now.isoformat(), 'phase': phase,
