@@ -9,7 +9,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COM
 from audit_storage import read_store, atomic_bytes, FORMAT, validate_store
 from quote_history import OPENING_SNAPSHOT
 PUBLIC = {'data/arab_quote_homepage.json','data/arab_quote_results_public.json'}
-GOLD = [f'arab_quote_day{i}.json' for i in range(1,6)]+['arab_quote_prediction_audit.json','arab_quote_model_research.json']
+GOLD_DAYS = [f'arab_quote_day{i}.json' for i in range(1,4)]
+GOLD = GOLD_DAYS +['arab_quote_prediction_audit.json','arab_quote_model_research.json']
 WEIGHTS = 'data/arab_calibration_weights.json'
 FAST_DATA = (WEIGHTS, 'data/'+OPENING_SNAPSHOT, 'data/arab_quote_*.json')
 
@@ -147,7 +148,7 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
     triad_history = read_triad_history(s3, bucket)
     now = datetime.now(timezone.utc)
     keep_visible_days(triad_history, now)
-    for name in GOLD[:5]:
+    for name in GOLD_DAYS:
         day = json.loads(gold[name])
         observe_day(triad_history, day, now)
         boards[name] = browser_project(day, upload_browser_page, triad_history=triad_history)
@@ -174,7 +175,7 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
             from explorer_lease import writer
             with writer(s3, bucket) as explorer_store:
                 if explorer_store is not None:
-                    publish_explorer(explorer_store, bucket, root, [json.loads(gold[name]) for name in GOLD[:5]],
+                    publish_explorer(explorer_store, bucket, root, [json.loads(gold[name]) for name in GOLD_DAYS],
                                      phase, scan_started=started, source_manifest=index)
                 else:
                     print('Explorer writer busy; Gold publication already complete', flush=True)

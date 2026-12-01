@@ -10,7 +10,7 @@ import tempfile
 import time
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
-from gold_storage import client, previous_manifest, restore_subset, GOLD
+from gold_storage import client, previous_manifest, restore_subset, GOLD_DAYS
 from gold_explorer import publish, read
 from explorer_lease import writer
 from audit_storage import read_store
@@ -55,7 +55,7 @@ def release(s3,target):
     for statement in (ROOT/'workers/stripe-access/explorer-schema.sql').read_text().split(';'):
         if statement.strip():ops.query(statement)
     index=previous_manifest(s3,bucket);assert index
-    feeds=['data/'+name for name in GOLD[:5]]
+    feeds=['data/'+name for name in GOLD_DAYS]
     results=sorted(p for p in index if p.startswith('auditarchive/prematch_') and p.endswith('_v7.json'))
     legacy=sorted(p for p in index if p.startswith('auditordata/prematch_') and p.endswith('.json') and len(Path(p).stem)==19)
     target=ExplorerStore(target);started=time.monotonic()

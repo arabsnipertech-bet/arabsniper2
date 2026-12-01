@@ -205,7 +205,7 @@
   root.addEventListener?.('resize',positionOrigin);
  }
  const FAMILIES={all:'Mercati utili', '1x2':'1X2',totals:'Over / Under',btts:'Goal / No Goal',combo:'Combo',asian:'Riferimenti asiatici'};
- const CATEGORIES={all:'Tutte',gold:'Gold',platinum:'Platinum',studio:'Studio',saved:'Osservate',market_signal:'Radar di Mercato',combo:'Combo',convergence:'Convergenza',divergence:'Contrarian',lateral:'Riferimenti asiatici',value:'Criteri di valore',no_quote:'Quote da aggiornare'};
+ const CATEGORIES={all:'Tutte (incl. No Bet)',playable:'Giocabili',premium:'Gold / Platinum',blu:'Blu',gold:'Gold',platinum:'Platinum',studio:'Studio',saved:'Osservate',market_signal:'Radar di Mercato',combo:'Combo',convergence:'Convergenza',divergence:'Contrarian',lateral:'Riferimenti asiatici',value:'Criteri di valore',no_quote:'Quote da aggiornare'};
  const STATUS={mature:'CONVERGENZA STATISTICA',contrarian:'DIVERGENZA STATISTICA',lateral:'LATERALE',value_watch:'VALORE IN OSSERVAZIONE',limited_data:'STORICO LIMITATO',no_edge:'PREZZO SENZA VANTAGGIO',no_quote:'SOLO STATISTICA',previous_version:'VERSIONE PRECEDENTE'};
  const QUALITY={supported:'Storico presente',limited:'Storico limitato',prior_dominant:'Una squadra con dati mancanti',prior_only:'Solo valori di riferimento'};
  const REASONS={market:'mercato escluso',probability:'stima bassa',price:'quota fuori range',stale:'quota da aggiornare',history:'storico insufficiente',ht_history:'meno di 4 PT per squadra',adapter:'quota da verificare',margin:'aggio oltre limite',edge:'criterio di valore non raggiunto',sensitivity:'criterio prudente non raggiunto',coherence:'stime incoerenti'};
@@ -268,10 +268,19 @@
     quote_status:r.quote_status||'missing',first_odd:r.quote?.movement?.first_odds?.[r.selection],
     bookmaker:r.quote?.bookmaker,category:'previous_version',quality:'limited'}));
  }
+ function tierMatches(category,tier){
+  if(category==='playable')return ['BLU','GOLD','PLATINUM'].includes(tier);
+  if(category==='premium')return ['GOLD','PLATINUM'].includes(tier);
+  return category!=='blu'||tier==='BLU';
+ }
  function matchingRows(m,options=state,now=Date.now(),lifecycle=phase){
   const all=rowsOf(m),tierOptions={now,archived:lifecycle(m,now)!=='upcoming',kickoff:m.fixture?.kickoff,monitoring:m.multimarket?.matrix?.quote_monitoring};
   if(options.category==='saved'&&!observedFixtures.has(String(m.fixture?.fixture_id)))return [];
   const v7=publishedView(m,now);
+  if(['playable','premium','blu'].includes(options.category)){
+   return Object.values(v7?.triad||{}).filter(p=>p&&tierMatches(options.category,p.signal.tier))
+    .map(p=>p.source).filter(r=>(options.family==='all'||options.family===r.family)&&(options.period==='all'||options.period===r.period));
+  }
   if(v7&&['gold','platinum','studio','market_signal'].includes(options.category)){
    const wanted=options.category==='market_signal'?(v7.triad?'blu':'radar'):options.category;
    if(wanted!==v7.tier)return [];
@@ -917,8 +926,8 @@
   stima_prematch:'Stima statistica prima del calcio d’inizio',
   gg_pt_sale_over25_ft_scende:'Movimenti opposti su GG PT e Over 2,5 FT',
   quota_alta_in_salita:'Quota alta in salita, in osservazione'};
- const V7_TIERS={gold:'GOLD',platinum:'PLATINUM',blu:'BLU',studio:'STUDIO',radar:'RADAR BLU'};
- const BADGES={blu:'◆ BLU',gold:'● GOLD',platinum:'★ PLATINUM'};
+ const V7_TIERS={no_bet:'NO BET',gold:'GOLD',platinum:'PLATINUM',blu:'BLU',studio:'STUDIO',radar:'RADAR BLU'};
+ const BADGES={no_bet:'⊘ NO BET',blu:'◆ BLU',gold:'● GOLD',platinum:'★ PLATINUM'};
  const TRIAD={most_probable:'Più probabile',recommended_alternative:'Consigliata',high_odds_shot:'Colpaccio'};
  const MODEL_ESTIMATE='Stima V7 · in attesa di quote bookmaker';
  const quoteStateLabel=(signal,source)=>signal?.quote_state==='model_estimate'?MODEL_ESTIMATE:
@@ -960,7 +969,7 @@
    if(!record||!source||source.probability_model!==V7||record.source_market_id!==source.id||
       !Number.isFinite(record.calibrated)||!(record.calibrated>=0&&record.calibrated<=1))return null;
    if(signal.quote_state==='model_estimate'){
-    if(signal.tier!=='BLU'||signal.study_only!==true||signal.odd!==null||(record.odd!==null&&signal.choice_explanation?.price_basis!=='model_fair')||
+    if(!['BLU','NO_BET'].includes(signal.tier)||signal.study_only!==true||signal.odd!==null||(record.odd!==null&&signal.choice_explanation?.price_basis!=='model_fair')||
        !Number.isFinite(record.model_fair_odd)||record.model_fair_odd<=1||
        record.model_fair_odd!==signal.model_fair_odd||signal.probability!==record.calibrated)return null;
     return {record,source,signal,reasons:signal.reasons||[]};
@@ -979,7 +988,7 @@
      if(!Number.isFinite(record.model_fair_odd)||record.model_fair_odd<=1||
         signal.probability!==record.calibrated)return null;
      return {record:{...record,odd:null},source,expired:true,reasons:signal.reasons||[],
-      signal:{...signal,tier:'BLU',badge:BADGES.blu,odd:null,ev:null,study_only:true,quote_state:'model_estimate'}};
+      signal:{...signal,tier:signal.tier==='NO_BET'?'NO_BET':'BLU',badge:signal.tier==='NO_BET'?BADGES.no_bet:BADGES.blu,odd:null,ev:null,study_only:true,quote_state:'model_estimate'}};
     }
    }
    return {record,source,signal,reasons:signal.reasons||[]};
@@ -987,7 +996,7 @@
   if(v7.triad){
    const triad=Object.fromEntries(Object.keys(TRIAD).map(role=>[role,pick(v7.triad[role])]));
    const selected=Object.values(triad).filter(Boolean);
-   const tier=['platinum','gold','blu'].find(level=>selected.some(p=>p.signal.tier===level.toUpperCase()))
+   const tier=['platinum','gold','blu','no_bet'].find(level=>selected.some(p=>p.signal.tier===level.toUpperCase()))
     ||(v7.tier==='BLU'?'blu':'studio');
    return {v7,triad,tier,badge:BADGES[tier],primary:triad.most_probable};
   }
@@ -1038,6 +1047,7 @@
   if(VOID_SCORE.has(status))return 'void';
   const {kind,period,side,line,extra}=spec;
   const ht=halftimeScore(m,f);
+  if(kind==='halves_total'&&line===.5&&extra===.5&&COMPLETED_HALF.has(status)&&ht?.[0]===0&&ht[1]===0)return 'lost';
   if(!FINISHED_SCORE.has(status)&&(period!=='ht'||!COMPLETED_HALF.has(status)))return 'pending';
   const half=ht&&(!ft||ht.every((n,i)=>n<=ft[i]))?ht:null;
   const second=half&&ft?ft.map((n,i)=>n-half[i]):null;
@@ -1130,6 +1140,7 @@
   return timingNote+'<ul class="mx-triad'+(compact?' mx-triad-compact':'')+'" aria-label="Triade prematch V7">'+
    Object.entries(TRIAD).map(([role,title])=>{
     const p=view.triad[role],s=p?.signal;
+    if(compact&&!tierMatches(state.category,s?.tier))return '';
     const commitment=commitments[role];
     const recordedOdd=p?.expired?saved?.[role]?.odd:null;
     const hasRecordedOdd=Number.isFinite(recordedOdd)&&recordedOdd>1;
@@ -1152,7 +1163,7 @@
     const study=s?.study_only??commitment?.study_only;
     const observation=s?.observation_only??commitment?.observation_only;
     const heading=title;
-    return '<li data-v7-slot="'+role+'"><div class="mx-triad-heading"><span>'+heading+'</span>'+(badge||'')+
+    return '<li data-v7-slot="'+role+'" data-level="'+esc(s?.tier||'')+'"><div class="mx-triad-heading"><span>'+heading+'</span>'+(badge||'')+
      triadOutcomeSlot(match,p?.source.spec||triadMarketSpec(commitment))+'</div>'+
      (p?'<div class="mx-triad-market"><b>'+esc(proposalLabel(p.record.label,p.source.spec))+'</b>'+(estimate?'':'<strong>'+num(hasRecordedOdd?recordedOdd:p.record.odd,2)+'</strong>')+'</div>'+
       (hasRecordedOdd?'<small>Quota alla selezione · '+triadTime(view.v7.captured_at)+'</small>':'')+
@@ -1453,7 +1464,7 @@
   const count=key=>key==='all'?all.length:all.filter(m=>matchingRows(m,{...state,category:key,family:'all',period:'all'},Date.now(),services.phase||phase).length).length;
   const options=(items,chosen)=>Object.entries(items).map(([v,l])=>'<option value="'+v+'" '+(v===chosen?'selected':'')+'>'+esc(l)+'</option>').join('');
   const compactFilters=active&&typeof matchMedia==='function'&&matchMedia('(max-width:768px)').matches;
-  const quickCategory=key=>['all','gold','studio'].includes(key);
+  const quickCategory=key=>['all','playable','premium','blu'].includes(key);
   const filtersOpen=h.querySelector?.('.ck-filter-box')?.open??(typeof matchMedia==='function'&&matchMedia('(min-width:769px)').matches);
   h.innerHTML=(p._gold_loading?'<p class="mx-loading-notice" role="status">Elenco parziale · caricamento in corso. Conteggi e confronti riguardano solo le partite già ricevute.</p>':'')+'<section class="mx-dashboard"><header class="mx-heading"><div><span>ARABSNIPER · GOLD</span><h2>Analisi <em>prematch</em></h2><p>Una scelta principale, un’alternativa e un colpaccio quando i dati lo consentono.</p></div><b>'+(active?'GOLD V7':'GOLD v6.1')+'</b></header>'+
    '<div class="ck-mobile-counts">'+[[matches.length,'Partite'],[matches.reduce((n,m)=>n+rowsOf(m).length,0),'Mercati'],[matches.reduce((n,m)=>n+rowsOf(m).filter(r=>Number.isFinite(r.delta_pct)&&r.delta_pct!==0).length,0),'Mov.'],[new Set(matches.map(m=>m.fixture?.league).filter(Boolean)).size,'Leghe']].map(([n,l])=>'<span><b>'+n+'</b>'+l+'</span>').join('')+'</div><div class="mx-counters"><span><b>'+all.length+'</b> partite in whitelist</span><span><b>'+rows.length+'</b> mercati calcolati</span><span><b>'+rows.filter(r=>priced(r)).length+'</b> quote utilizzabili · '+rows.filter(r=>r.quote_status==='cached_stable').length+' da cache</span><span><b>'+all.filter(m=>['gold','platinum'].includes(cockpitTier(m,services).tone)).length+'</b>Gold + Platinum<small>'+(active?'Selezioni del motore V7':'Proposte su 5 mercati gol · Combo PT+ST')+'</small></span></div>'+(!p.gold_scope.ready?'<p class="mx-caption">Dati in aggiornamento alla whitelist: i campionati della versione precedente restano nascosti.</p>':'')+

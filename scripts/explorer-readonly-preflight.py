@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
-from gold_storage import client, previous_manifest, restore_subset, GOLD
+from gold_storage import client, previous_manifest, restore_subset, GOLD_DAYS
 from audit_storage import read_store
 from gold_explorer import publish, project_match, signature
 from multimarket_model import stamp
@@ -42,7 +42,7 @@ def main():
     result={'mode':'read-only; local projection only','remote_writes':0,'football_requests':0}
     source=ReadOnly(client());index=previous_manifest(source,'arabsniper-gold')
     assert index,'Private checkpoint missing'
-    days=['data/'+name for name in GOLD[:5]]
+    days=['data/'+name for name in GOLD_DAYS]
     assert all(p in index for p in days),'Private daily feed missing'
     archives=sorted(p for p in index if p.startswith('auditarchive/prematch_') and p.endswith('_v7.json'))[-2:]
     legacy=sorted(p for p in index if p.startswith('auditordata/prematch_') and p.endswith('.json') and len(Path(p).stem)==19)[-1:]

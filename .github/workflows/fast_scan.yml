@@ -167,7 +167,7 @@ jobs:
 
       # Code releases migrate saved boards to the active policy. The normal
       # Fast runner already builds boards for the dates it collects.
-      - name: Refresh all five saved days to the active Gold policy (zero API calls)
+      - name: Refresh saved scan days to the active Gold policy (zero API calls)
         if: steps.fast_guard.outputs.run == 'true' && github.event_name == 'push'
         run: python src/refresh_opportunities.py
 
@@ -209,7 +209,7 @@ jobs:
           ls -lh data/arab_quote_*.json
           test -f data/arab_quote_dashboard.json
           test -f data/arab_quote_state.json
-          for day in {1..5}; do test -f "data/arab_quote_day$day.json"; done
+          for day in {1..2}; do test -f "data/arab_quote_day$day.json"; done
 
       - name: Record verified Fast completion [${{ steps.fast_guard.outputs.scope }} ${{ steps.fast_guard.outputs.slot }}]
         if: steps.fast_guard.outputs.run == 'true' && steps.refresh.outputs.mode != 'cached'

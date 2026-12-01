@@ -189,7 +189,7 @@ def main(directory='data'):
     policy_version = empirical_policy if empirical_active(as_of) else POLICY_ID
     state = read_store(directory/'arab_quote_state.json')
     refreshed, counters = {}, {}
-    for path in sorted(directory.glob('arab_quote_day[1-5].json')):
+    for path in sorted(directory.glob('arab_quote_day[1-3].json')):
         day = read_store(path)
         before_selection = selection_coverage(day, as_of)
         count = refresh_day(day, state, as_of)

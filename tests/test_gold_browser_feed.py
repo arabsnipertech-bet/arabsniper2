@@ -55,7 +55,7 @@ class GoldBrowserFeed(unittest.TestCase):
         s=S3();original=dict(s.files);publish_catalog(s,'test')
         for key in original:
             if key!='arab_quote_model_research.json':self.assertEqual(s.files[key],original[key])
-        catalog=json.loads(s.files['arab_quote_model_research.json']);self.assertTrue(catalog['summary']['existing']);self.assertEqual(len(catalog['_gold_browser_days']),5)
+        catalog=json.loads(s.files['arab_quote_model_research.json']);self.assertTrue(catalog['summary']['existing']);self.assertEqual(len(catalog['_gold_browser_days']),3)
         s.changed=True;before=s.files['arab_quote_model_research.json']
         with self.assertRaisesRegex(ValueError,'changed'):publish_catalog(s,'test')
         self.assertEqual(s.files['arab_quote_model_research.json'],before)

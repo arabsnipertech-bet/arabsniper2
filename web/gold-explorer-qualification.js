@@ -133,7 +133,7 @@
    'Pattern in raccolta · 0 proposte chiuse';
   const reasons=tier==='BLU'?c.gold_reasons:tier==='GOLD'?c.platinum_reasons:[];
   const why=context.expired||tier!==c.tier?'Validità della quota scaduta':(reasons||[]).map(r=>empiricalReasons[r]).filter(Boolean).join(' · ');
-  const label=tier==='BLU'?'Studio BLU':'Certificata '+tier;
+  const label=tier==='NO_BET'?'⊘ NO BET':tier==='BLU'?'Studio BLU':'Certificata '+tier;
   const head='<strong>Fattori in confluenza</strong><p>'+esc(factors||'Fattori disponibili insufficienti')+'</p>';
   const body=head+'<strong>Matematica e mercato</strong><p>'+esc(parts.join(' · '))+'<br>'+
    esc((status[m.ev_state]||'')+gain)+'<br>'+esc(detailFlow)+'</p><strong>'+esc(label)+'</strong><p>'+
@@ -193,7 +193,7 @@
   const price=e.price_basis==='model_fair'||row.quote_state==='model_estimate'?'Quota Equa V7':
    finite(m.price_upgrade_pct)&&m.price_upgrade_pct>0?'AH −0,5 +'+fmt(m.price_upgrade_pct)+'%':
    finite(margin)?'Aggio '+fmt(margin)+'%':'Aggio n.d.';
-  const history=['GOLD','PLATINUM'].includes(ctx.tier)&&finite(c.pattern_hit_rate_pct)&&c.pattern_sample_n>0?
+  const history=ctx.tier==='NO_BET'?(row.no_bet_reason==='EV negativo'?'Prezzo sfavorevole':row.no_bet_reason||'Solo lettura'):['GOLD','PLATINUM'].includes(ctx.tier)&&finite(c.pattern_hit_rate_pct)&&c.pattern_sample_n>0?
    'Resa '+fmt(c.pattern_hit_rate_pct,0)+'% · '+c.pattern_wins+'/'+c.pattern_sample_n:
    !e.policy_id?'Storico n.d.':c.pattern_sample_n<20?'Pattern in raccolta':'Storico disponibile';
   return '<div class="ck-chips">'+[motor,price,history].map((value,i)=>'<span'+(i===0&&finite(calibrated)?' class="ck-lambda-v7"':'')+' title="'+['Lambda V7 calibrato (mercato Fair + statistica): dato principale che certifica la scelta','Mercato','Storico'][i]+'">'+esc(value)+'</span>').join('')+'</div>';

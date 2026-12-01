@@ -158,7 +158,7 @@ def publish_catalog(s3, bucket):
     def upload(path, raw):
         s3.put_object(Bucket=bucket, Key=path, Body=raw,
                       ContentType='application/octet-stream', CacheControl='private, no-store')
-    for day in range(1, 6):
+    for day in range(1, 4):
         name = f'arab_quote_day{day}.json'
         response = s3.get_object(Bucket=bucket, Key=name)
         versions[name] = response['ETag']

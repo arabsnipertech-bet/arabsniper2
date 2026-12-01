@@ -1,4 +1,4 @@
-"""One completed five-day Night Scan per Rome date, across all triggers.
+"""One completed three-day Night Scan per Rome date, across all triggers.
 
 The marker travels with the private checkpoint. Since its pointer is published
 last, an incomplete R2 publication cannot make a later workflow skip recovery.
@@ -27,7 +27,7 @@ def timestamp(value):
 
 def window(now):
     day = now.astimezone(TZ).date()
-    return [(day + timedelta(days=i)).isoformat() for i in range(5)]
+    return [(day + timedelta(days=i)).isoformat() for i in range(3)]
 
 
 def valid_window(root, dates, started_at=None, completed_at=None, *, start_index=1):
@@ -66,7 +66,7 @@ def record_completion(root, started_at, completed_at):
         raise ValueError('Night Scan crossed the Rome date or has invalid timestamps')
     dates = window(started)
     if not valid_window(root, dates, started, completed):
-        raise ValueError('Night Scan did not refresh all five expected dates')
+        raise ValueError('Night Scan did not refresh all three expected dates')
     marker = {'schema_version': 1, 'status': 'complete', 'dates': dates,
               'started_at': started_at, 'completed_at': completed_at,
               'run_id': os.getenv('GITHUB_RUN_ID'), 'run_attempt': os.getenv('GITHUB_RUN_ATTEMPT')}

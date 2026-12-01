@@ -83,7 +83,7 @@ jobs:
         if: steps.night_guard.outputs.run == 'true'
         run: |
           python -c "import os; from datetime import datetime,timezone; open(os.environ['GITHUB_ENV'],'a').write('EXPLORER_SCAN_STARTED_AT='+datetime.now(timezone.utc).isoformat()+'\n')"
-          python src/3appdays_runner.py --night --days 5
+          python src/3appdays_runner.py --night --days 3
 
       - name: Preserve legacy model comparison archive
         if: steps.night_guard.outputs.run == 'true'
@@ -117,8 +117,6 @@ jobs:
           test -f data/arab_quote_day1.json
           test -f data/arab_quote_day2.json
           test -f data/arab_quote_day3.json
-          test -f data/arab_quote_day4.json
-          test -f data/arab_quote_day5.json
 
       - name: Hand off verified fixture IDs to the live score collector
         if: steps.night_guard.outputs.run == 'true' && vars.GOLD_PRIVATE == 'true'

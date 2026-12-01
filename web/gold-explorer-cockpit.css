@@ -293,3 +293,7 @@ body.cockpit[data-gold-ui] .mx-compact>.mx-triad-compact>li[data-v7-slot],.cockp
  .cockpit .intro h1,.cockpit .intro .toolbar{margin:0}
  .cockpit #app>.tabs{margin-block:8px}
 }
+
+.cockpit [data-v7-slot][data-level="NO_BET"]{--led:#64748b;--wash:#33415533;border-image:none;opacity:.82}
+.cockpit [data-tier=no_bet],.cockpit [data-level="NO_BET"] .badge{background:#334155;color:#e2e8f0;border:1px solid #64748b}
+@media(min-width:769px){.cockpit .ck-quick{display:block}}

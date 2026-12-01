@@ -119,7 +119,7 @@ async function verifyCalendarRollover(browser,payload){
     date,kickoff:date+'T18:00:00Z',status_short:'NS',time:'19:00'};
    const archived=structuredClone(match);
    archived.fixture.status_short='FT';archived.fixture.result={status:'FT',home_ft:2,away_ft:1,home_ht:1,away_ht:0};
-   archived._gold_history={version:'gold-history-v1',verified_prematch:true,name:'GOLD',tone:'gold',category:'gold',proposal_id:archived.multimarket.matrix.rows[0].id,captured_at:date+'T10:00:00Z',platinum_ids:[],radar_ids:[]};
+   archived._gold_history={auditor_settled:true,version:'gold-history-v1',verified_prematch:true,name:'GOLD',tone:'gold',category:'gold',proposal_id:archived.multimarket.matrix.rows[0].id,captured_at:date+'T10:00:00Z',platinum_ids:[],radar_ids:[]};
    const current_day_archive={...payload,date,history_view:true,history_version:'gold-history-v1',matches:[archived]};
    return res.end(JSON.stringify({...payload,date,updated_at:'2026-10-28T23:22:00Z',matches:[match],current_day_archive}));
   }
@@ -156,10 +156,11 @@ async function verifyCalendarRollover(browser,payload){
   await page.locator('.day-btn[data-day="2"]').click();
   await page.waitForFunction(()=>document.getElementById('fileSource').textContent.includes('day3.json'));
   assert((await page.locator('.mx-card').textContent()).includes('2026-10-30'));
-  await page.locator('.day-btn[data-day="5"]').click();
+  assert.equal(await page.locator('.day-btn').count(),4);
+  await page.locator('.day-btn[data-day="3"]').click();
   await page.waitForFunction(()=>document.getElementById('liveStatus').textContent==='Giornata in aggiornamento');
   assert.equal(await page.locator('.mx-card').count(),0);
-  assert((await page.locator('#matchResearch').textContent()).includes('02/11 non ancora pubblicati'));
+  assert((await page.locator('#matchResearch').textContent()).includes('31/10 non ancora pubblicati'));
   // New Night publication: the same calendar selection now resolves to day1.
   dates=['2026-10-29','2026-10-30','2026-10-31','2026-11-01','2026-11-02'];
   await page.locator('.day-btn[data-day="1"]').click();
@@ -169,7 +170,7 @@ async function verifyCalendarRollover(browser,payload){
   await page.clock.setFixedTime(new Date('2026-10-29T23:01:00Z'));
   await page.clock.runFor(60000);
   await page.waitForFunction(()=>document.getElementById('selectedDay').textContent==='Oggi · 30/10'&&document.getElementById('fileSource').textContent.includes('day2.json'));
-  assert((await page.locator('.day-btn.active').textContent()).includes('30/10'));
+  assert.equal(await page.locator('.day-btn.active').textContent(),'Oggi');
   assert((await page.locator('.mx-card').textContent()).includes('2026-10-30'));
   console.log('PASS Gold calendar: real HTTP stale/current feeds, desktop/mobile, missing date and open-page Rome midnight');
  }finally{await context.close();await new Promise(resolve=>server.close(resolve));}

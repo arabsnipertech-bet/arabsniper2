@@ -17,13 +17,14 @@ assert.equal(api.matchingRows(blue,{...api.state,category:'market_signal'}).leng
 assert.equal(api.cockpitTier(blue).name,'RADAR BLU');
 const html=fs.readFileSync('web/gold-dashboard-live.html','utf8');
 const source=html.slice(html.indexOf('    async function loadCalendarDay('),html.indexOf('    async function loadCurrentDay('));
+m._gold_history.auditor_settled=true;
 let feed={date:'2026-11-05',previous_day:{date:'2026-11-04',history_version:'gold-history-v1',matches:[m]}};
 const ctx={loadJson:async()=>feed,formatDateIt:x=>x,Date,Set};vm.createContext(ctx);vm.runInContext(source,ctx);
 (async()=>{
- let value=await ctx.loadCalendarDay(0,'2026-11-04');assert.equal(value.payload,feed.previous_day);
+ let value=await ctx.loadCalendarDay(0,'2026-11-04');assert.equal(value.payload.matches[0],m);
  await assert.rejects(ctx.loadCalendarDay(0,'2026-11-03'),e=>e.code==='GOLD_DAY_PENDING');
  feed={date:'2026-11-04',current_day_archive:feed.previous_day};
- value=await ctx.loadCalendarDay(0,'2026-11-04');assert.equal(value.payload,feed.current_day_archive,'Midnight does not depend on the next Night Scan');
+ value=await ctx.loadCalendarDay(0,'2026-11-04');assert.equal(value.payload.matches[0],m,'Midnight does not depend on the next Night Scan');
  feed={date:'2026-11-05'};await assert.rejects(ctx.loadCalendarDay(0,'2026-11-04'),e=>e.code==='GOLD_DAY_PENDING');
  assert(html.includes("let currentDay = 1"));
  console.log('PASS yesterday: frozen colors/quotes, separate results, missing archive, date validation and today default');

@@ -41,7 +41,7 @@ class EmpiricalTriad(unittest.TestCase):
             self.assertEqual(counts['recommended_alternative_estimate'],1)
             for role,pick in snap['triad'].items():
                 why=pick['choice_explanation']
-                self.assertEqual(pick['tier'],'BLU')
+                self.assertEqual(pick['tier'],'BLU' if role=='most_probable' else 'NO_BET')
                 self.assertIn(len(why['factors_triggered']),(2,3))
                 if role!='most_probable':
                     self.assertEqual(pick['fallback_level'],3)
@@ -60,7 +60,7 @@ class EmpiricalTriad(unittest.TestCase):
             snap=capture(a,dict(META,kickoff=self.start),self.at,commitments={})
             self.assertEqual(snap['weight'],.8)
             self.assertEqual(len(snap['triad']),3)
-            self.assertEqual({p['tier'] for p in snap['triad'].values()},{'BLU'})
+            self.assertTrue(all(p['tier']==('BLU' if p['playable'] else 'NO_BET') for p in snap['triad'].values()))
             if spec['kind']=='btts':
                 self.assertEqual(snap['fair_inputs']['derived_totals']['ft']['source'],'same_book_btts')
 
@@ -220,3 +220,32 @@ class StrictSlotElection(unittest.TestCase):
               GOAL['over15_ht']:self.market(2.21),RESULTS['2']:self.market(5.,.27),GG:self.market(6.,.20)}
         chosen=strict_triad(rows,rates,1.56)
         self.assertEqual([x[2] for x in chosen[:2]],[UNDER35_FT,GOAL['over15_ht']])
+
+class LinearElectionTests(unittest.TestCase):
+    def election(self, ft=3, shot=6, ev=-.02, certified=False, alternate=True):
+        from v7_decision import linear_election, UNDER25_FT, UNDER15_PT, RESULTS
+        def row(odd, probability, ev):
+            return dict(odd=odd, calibrated=probability, ev=ev, model_fair_odd=1/probability,
+                        features=dict(margin_pct=5.,without_peak_pct=88))
+        over35 = GOAL['over35_ft']
+        rows = {GOAL['over25_ft']:row(1.7,.64,.088),over35:row(2.4,.42,ev),
+                UNDER25_FT:row(1.4,.67,-.06),UNDER15_PT:row(1.65,.62,.023),
+                RESULTS['2']:row(shot,.22,.10)}
+        if alternate:rows[GOAL['over15_sh']]=row(2.2,.36,-.03)
+        rates = dict(home_ft=ft/2,away_ft=ft/2,home_ht=.65,away_ht=.65)
+        return list(linear_election(rows,rates,None,{over35} if certified else set()))
+
+    def test_closed_and_nested_risk(self):
+        from v7_decision import UNDER25_FT, UNDER15_PT
+        self.assertTrue(all(r[3] in (UNDER25_FT,UNDER15_PT) and r[4] for r in self.election(ft=2.39)))
+        self.assertEqual(self.election()[1][3],GOAL['over15_sh'])
+        self.assertEqual(self.election(ev=0)[1][3],GOAL['over35_ft'])
+        self.assertEqual(self.election(certified=True)[1][3],GOAL['over35_ft'])
+        self.assertIsNotNone(self.election(alternate=False)[1][4])
+
+    def test_shot_cap_includes_six(self):
+        from v7_decision import RESULTS
+        self.assertEqual(self.election()[2][3:5],(RESULTS['2'],None))
+        excluded=self.election(shot=6.01)[2]
+        self.assertNotEqual(excluded[3],RESULTS['2'])
+        self.assertTrue(excluded[4])

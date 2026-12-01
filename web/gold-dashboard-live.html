@@ -883,8 +883,8 @@
 
   <link rel="stylesheet" href="/statistics-first.css?v=4.0">
   <script src="/statistics-first.js?v=4.0"></script>
-  <link rel="stylesheet" href="/lateral-matrix.css?v=0a727de9ab7a"><link rel="stylesheet" href="/gold-explorer-cockpit.css?v=eeea65ca03ae">
-  <script src="/gold-explorer-qualification.js?v=c09fb2393cf9"></script><script src="/competition-scope.js?v=cdb648e824eb"></script><script src="/lateral-matrix.js?v=d5a753669e82"></script>
+  <link rel="stylesheet" href="/lateral-matrix.css?v=0a727de9ab7a"><link rel="stylesheet" href="/gold-explorer-cockpit.css?v=beacb5695cb4">
+  <script src="/gold-explorer-qualification.js?v=fa75f6acd434"></script><script src="/competition-scope.js?v=cdb648e824eb"></script><script src="/lateral-matrix.js?v=e4072762998e"></script>
   <script src="/vendor/fflate-0.8.2.js"></script>
   <script src="/live-scores.js?v=3024b483bfb7"></script>
   <link rel="stylesheet" href="/gold-access.css?v=1">
@@ -1130,12 +1130,12 @@
       calendarBase = calendarDate();
       const container = document.getElementById('dayButtons');
       container.innerHTML = '';
-      for (let day = 0; day <= 5; day += 1) {
+      for (let day = 0; day <= 3; day += 1) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = `day-btn${day === currentDay ? ' active' : ''}`;
         button.dataset.day = String(day);
-        button.textContent = day === 0 ? 'Ieri · ' + dayDate(-1) : day === 1 ? 'Oggi · ' + dayDate(0) : dayDate(day - 1);
+        button.textContent = ['Ieri · Esiti','Oggi','Domani','Dopodomani'][day];
         button.title = day === 0 ? 'Ieri · analisi prematch e risultati' : day === 1 ? 'Oggi' : `Giorno +${day - 1}`;
         button.addEventListener('click', () => changeDay(day));
         container.appendChild(button);
@@ -1385,9 +1385,10 @@
       if (day === 0) {
         const latest = await readDay('arab_quote_day1.json',true);
         let archived = [latest?.previous_day, latest?.current_day_archive].find(item => item?.date === targetDate);
-        if(archived?._gold_storage==='arabsniper-gold-pages-v1')archived=await loadJson(null,archived,signal,false,progress);
+        if(archived?._gold_storage==='arabsniper-gold-pages-v1')archived=await loadJson(null,archived,signal,false);
         if (archived?.history_version === 'gold-history-v1' && archived.date === targetDate && Array.isArray(archived.matches)) {
-          return {payload:archived,file:'Archivio privato · '+targetDate,shifted:false};
+          const matches=archived.matches.filter(m=>m._gold_history?.auditor_settled===true);
+          if(matches.length||!archived.matches.length)return {payload:{...archived,matches},file:'Archivio Auditor · '+targetDate,shifted:false};
         }
         const error = new Error('Archivio di ieri non ancora disponibile. Le analisi non vengono ricostruite dopo i risultati.');
         error.code = 'GOLD_DAY_PENDING';
@@ -1395,7 +1396,7 @@
       }
       const visited = new Set();
       let slot = day;
-      while (slot >= 1 && slot <= 5 && !visited.has(slot)) {
+      while (slot >= 1 && slot <= 3 && !visited.has(slot)) {
         visited.add(slot);
         const file = `arab_quote_day${slot}.json`;
         const payload = await readDay(file);
@@ -1454,7 +1455,7 @@
         let payload = loaded.payload;
         if(window.ArabMatrix)payload=window.ArabMatrix.scopePayload(payload);
         currentPayload = payload;
-        window.ArabLive?.poll();
+        if(day!==0)window.ArabLive?.poll();
         renderMarketRankings(payload);
         renderMatchResearch(payload);
         if(!payload.multimarket_method?.model_id?.startsWith('lateral-matrix')) loadModelResearch();

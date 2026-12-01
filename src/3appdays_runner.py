@@ -76,7 +76,7 @@ def build_command(mode: str, github: bool = False, days: int = 5, audit_date: st
         if fast_slot:
             command.extend(["--fast-slot", fast_slot])
     elif mode == "night":
-        command.extend(["--night", "--days", "5"])
+        command.extend(["--night", "--days", "3"])
     elif mode == "catalog":
         command.append("--catalog")
     elif mode == "audit":
@@ -211,7 +211,7 @@ def run(mode: str, github: bool = False, days: int = 5, audit_date: str = "", fo
     report = {
         "mode": mode,
         "github": github,
-        "days": fast_day_count(fast_scope) if mode == "fast" else 5 if mode == "night" else days,
+        "days": fast_day_count(fast_scope) if mode == "fast" else 3 if mode == "night" else days,
         "audit_date": audit_date,
         "command": command,
         "returncode": None,

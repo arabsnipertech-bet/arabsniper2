@@ -775,3 +775,8 @@ assert.deepEqual(api.selectMatches({matches:[postponedFixture,activeFixture]},op
  [activeFixture,postponedFixture]);
 assert(boardHost.innerHTML.indexOf('In calendario')<boardHost.innerHTML.indexOf('Rinviate, annullate o sospese'));
 assert.match(boardHost.innerHTML,/<details class="mx-reading-help mx-inactive"><summary>[^<]+<\/summary>[\s\S]*Orfana rinviata/);
+
+for(const status of ['HT','2H','FT']){
+ const match={fixture:{live:{status,halftime:{home:0,away:0}}}};
+ assert.equal(api.triadSettlement(match,{kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5}),'lost');
+}
