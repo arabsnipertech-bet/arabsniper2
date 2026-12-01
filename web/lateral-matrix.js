@@ -1167,6 +1167,7 @@
       '<small>Analisi '+triadTime(view.v7.captured_at)+'</small>':'';
     const study=s?.study_only??commitment?.study_only;
     const observation=s?.observation_only??commitment?.observation_only;
+    const auditEv=Number.isFinite(p?.record.ev)?p.record.ev:s?.ev;
     const heading=title;
     return '<li data-v7-slot="'+role+'" data-level="'+esc(s?.tier||'')+'"><div class="mx-triad-heading"><span>'+heading+'</span>'+(badge||'')+
      triadOutcomeSlot(match,p?.source.spec||triadMarketSpec(commitment))+'</div>'+
@@ -1175,10 +1176,10 @@
       (estimate?'<small>'+(s.choice_explanation?'[Quota Equa V7] '+num(p.record.model_fair_odd,2):'Quota in attesa · equa '+num(p.record.model_fair_odd,2))+'</small>':'')+
       '<div class="mx-triad-meta"><span>'+esc(s.horizon_label)+'</span></div>'+
       (compact&&match?compactMetrics(p):'')+
-      (compact&&match?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:view.v7?.rates,statistics:view.v7?.statistics})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary>'+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:view.v7?.rates,statistics:view.v7?.statistics})||''):'')+
+      (compact&&match?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:view.v7?.rates,statistics:view.v7?.statistics})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary><small>EV '+(Number.isFinite(auditEv)?signed(100*auditEv)+'%':'—')+'</small>'+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:view.v7?.rates,statistics:view.v7?.statistics})||''):'')+
       (qualifications?.render(p.record,{presentation:compact&&match?'detail':'gold',tier:s.tier,expired:p.expired,statistics:view.v7?.statistics,spec:p.source.spec,
        evidence:view.v7?.measurement?.markets?.[s.market_id],evidence_protocol:view.v7?.measurement?.protocol})||
-       '<small>P V7 '+v7Estimate(p.record.calibrated)+(Number.isFinite(s.ev)?' · EV '+signed(100*s.ev)+'%':'')+'</small>')+
+       '<small>P V7 '+v7Estimate(p.record.calibrated)+(!compact&&Number.isFinite(s.ev)?' · EV '+signed(100*s.ev)+'%':'')+'</small>')+
       (compact&&match?fixed+(legacyHistory?'':previous)+'</details>':'')+
       (compact?'':originBadge(marketOrigin(p.source,{rates:view.v7?.rates,record:p.record,signal:s,expired:p.expired,
        conversion:view.v7?.signals?.observations?.conversion===true}))+(p.record.price_upgrade_source?'<small>Quota disponibile sul mercato equivalente '+esc(p.record.label)+'</small>':'')):
@@ -1417,9 +1418,15 @@
    '<meter min="0" max="1" value="'+p+'">'+pct(100*p)+'</meter><strong>P '+pct(100*p)+'</strong></div>';
  }
  function compactMetrics(p){
-  const r=p?.record;if(!r)return '';
-  return '<span class="ck-stats"><span>P '+(Number.isFinite(r.calibrated)?pct(100*r.calibrated):'—')+'</span>'+
-   '<span>EV '+(Number.isFinite(r.ev)?signed(100*r.ev)+'%':'—')+'</span></span>';
+  const probability=p.record.calibrated,fair=p.source.selected_market_fair_pct;
+  let comparison='—',tone='neutral';
+  if(Number.isFinite(probability)&&probability>=0&&probability<=1&&Number.isFinite(fair)&&fair>=0&&fair<=100){
+   const delta=Number((100*probability-fair).toFixed(1));
+   comparison=signed(delta||0)+'%';
+   tone=delta>0?'positive':delta<0?'negative':'neutral';
+  }
+  return '<span class="ck-stats"><span>P '+(Number.isFinite(probability)?pct(100*probability):'—')+'</span>'+
+   '<span class="mx-market-gap" data-tone="'+tone+'" title="P V7 meno probabilità fair del mercato, in punti percentuali">vs Mercato '+comparison+'</span></span>';
  }
  function card(m,helpers){
   const f=m.fixture||{},a=m.multimarket||{},all=rowsOf(m),fid=String(f.fixture_id);

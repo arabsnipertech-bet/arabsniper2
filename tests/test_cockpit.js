@@ -17,3 +17,13 @@ assert(!api.instrument('<script>',0,0,100,'','').includes('<script>'));
 const missing={...match,multimarket:{status:'no_prematch_snapshot',matrix:{rows:[]}}};
 assert.equal(api.cockpitTier(missing).row,null);
 console.log('PASS cockpit: unchanged decisions, immutable inputs, zero/missing/out-of-scale metrics, study separation and escaping');
+
+for(const [fair,value,tone] of [[55,'+5,0%','positive'],[65,'-5,0%','negative'],[60,'0,0%','neutral'],[60.01,'0,0%','neutral'],[null,'—','neutral'],[undefined,'—','neutral']]){
+ const pick={signal:{tier:'BLU',ev:.2},record:{label:'GG FT',calibrated:.6,ev:.1},source:{...row,selected_market_fair_pct:fair}};
+ const view={triad:{most_probable:pick},v7:{}};
+ const html=api.triadPanel(view,true,match);
+ assert.ok(html.includes('data-tone="'+tone+'"'));
+ assert.ok(html.includes('vs Mercato '+value+'</span>'));
+ assert.match(html,/<details class="ck-slot-detail"><summary>[^<]+<\/summary><small>EV \+10,0%/);
+ assert.doesNotMatch(html,/NaN/);
+}

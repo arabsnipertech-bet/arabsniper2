@@ -394,6 +394,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    const source=matrix.rows.find(match);
    Object.assign(source,{probability_model:model,odd,first_odd:odd,statistical_pct:prob*100,
     quote_executable:true,quote_status:'recent',provider_updated_at:v7.captured_at,quote_observed_at:v7.captured_at});
+   source.selected_market_fair_pct=({most_probable:53.4,recommended_alternative:45})[role];
    v7.triad[role]={market_id:source.id,source_market_id:source.id,odd,probability:prob,
     ev:prob*odd-1,tier,badge,horizon,horizon_label,niche_label:'Simmetria 1°+2°T',
     motivation:'Probabilità V7 · Fair bookmaker · Prima osservata · Quota osservata · Aggio · OCI'};
@@ -422,7 +423,12 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'V7 card fits '+width);
    assert.equal(await card.locator('.ck-dial').count(),3);
    assert.equal(await card.locator('.ck-prob meter').getAttribute('value'),'0.58');
-   assert.equal(await card.locator('.ck-stats').count(),3);
+   assert.deepEqual(await card.locator('.mx-market-gap').allTextContents(),['vs Mercato +4,6%','vs Mercato -4,0%','vs Mercato —']);
+   const slot=card.locator('[data-v7-slot="most_probable"]');
+   assert.doesNotMatch(await slot.innerText(),/\bEV\b/);
+   await slot.locator('.ck-slot-detail summary').first().click();
+   assert.match(await slot.innerText(),/EV \+10,2%/);
+   await slot.locator('.ck-slot-detail summary').first().click();
    if(width>=1000){
     assert.equal(await card.locator('..').evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length),1);
 
