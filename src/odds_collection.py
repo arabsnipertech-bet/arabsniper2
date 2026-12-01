@@ -126,7 +126,11 @@ def scheduled_odds(client, fixtures, target_date, clock):
         base = bases.get(fid)
         known = {market for market, _ in coverage(base, fid, now)}
         direct_failed = False
-        if not PRIMARY_MARKETS <= known:
+        recover = not PRIMARY_MARKETS <= known
+        if recover and getattr(client, 'fast_scope', None) and report['fixture_queries'] >= 8:
+            report['fixture_recovery_deferred'] += 1
+            recover = False
+        if recover:
             report['fixture_queries'] += 1
             direct = client.get('odds', {'fixture': int(fid)}, enrich_odds=False)
             if direct is not None:

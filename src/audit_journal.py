@@ -92,7 +92,9 @@ def capture_policies(root, observed_at=None, *, dates=None):
                 'study_observations': {}, 'analysis_updates': {}}
 
     journals, seen = defaultdict(policy_journal), set()
-    for day in sorted((root/'data').glob('arab_quote_day[1-5].json')):
+    import os
+    pattern = 'arab_quote_day[12].json' if os.getenv('ARAB_FAST_TWO_DAYS') == '1' else 'arab_quote_day[1-5].json'
+    for day in sorted((root/'data').glob(pattern)):
         saved = read_store(day, {})
         if dates is not None and saved.get('date') not in dates:
             continue

@@ -235,6 +235,18 @@ def project_match(match, observed):
                 row.update(odd=None,ev=None,ev_low=None,quote_usable=False,quote_valid_until=None)
         row['ranking_roles'] = roles if empirical else [role for role in TRIAD_MARKETS if eligible(market,row,role)]
         rows.append(row)
+    for role, pick in official.items():
+        if not pick or pick.get('quote_state') != 'no_offer':
+            continue
+        marker = json.dumps(dict(kind='no_offer', period='ft', side=role), sort_keys=True)
+        rows.append(dict(id=sha256((episode+'::'+marker).encode()).hexdigest(), episode=episode,
+            fixture_id=str(meta['fixture_id']), home=meta.get('home'), away=meta.get('away'),
+            league=meta.get('league'), kickoff=kickoff.isoformat(), date=kickoff.astimezone(ROME).date().isoformat(),
+            captured_at=snap['captured_at'], published_at=observed.isoformat(), forecast_sha256=snap['sha256'],
+            market=marker, kind='no_offer', period=None, roles=[role], ranking_roles=[], category='observation',
+            official_references={role:pick}, tier='NO_BET', playable=False, observation_only=True, validated=False,
+            quote_state='no_offer', quote_usable=False, odd=None, ev=None, ev_low=None, probability=None,
+            quote_valid_until=None, label=pick['no_bet_reason'], no_bet_reason=pick['no_bet_reason']))
     return rows
 
 
@@ -281,7 +293,7 @@ def legacy_universe(path):
     return sorted(latest.values(), key=lambda r: r['id'])
 
 
-def publish(storage, bucket, root, days, phase, now=None, scan_started=None, legacy_limit=1, source_manifest=None):
+def publish(storage, bucket, root, days, phase, now=None, scan_started=None, legacy_limit=1, source_manifest=None, retained_dates=()):
     now, root = now or datetime.now(timezone.utc), Path(root)
     catalog = read(storage, bucket, PREFIX+'catalog.json', {'version': 1, 'days': {}})
     if catalog.get('version') != 1:
@@ -357,6 +369,14 @@ def publish(storage, bucket, root, days, phase, now=None, scan_started=None, leg
         catalog['days'][day] = {**info, 'scans': len(history['scans']), 'results': len(history['results']),
             'pending_freeze': any(not r['frozen'] for r in history['references'].values())}
     if phase in ('night', 'fast', 'refresh'):
+        if retained_dates:
+            previous = read(storage, bucket, PREFIX+'current.json', {})
+            for page in previous.get('page_index', []):
+                if set(page['dates']).intersection(retained_dates):
+                    cached = read(storage,bucket,PREFIX+'objects/'+page['sha256']+'.json')
+                    for row in cached['rows']:
+                        if row['date'] in retained_dates:
+                            active.setdefault(row['id'],row)
         rows = sorted(active.values(), key=lambda r: r['id'])
         put(storage, bucket, PREFIX+'current.json', indexed_current(storage, bucket, rows,
             {'version': 1, 'generated_at': now.isoformat(), 'phase': phase,

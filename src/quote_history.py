@@ -45,6 +45,26 @@ class QuoteHistory:
         if not isinstance(day, str) or not re.fullmatch(r'\d{8}(?:_[0-9a-f])?', day):
             raise ValueError('Invalid quote history partition')
         if day not in self.days:
+            target = self.directory/(PREFIX+day+'.json')
+            manifest = self.directory.parent/'.gold-fast-sources.json'
+            if not target.exists() and manifest.is_file():
+                # A rescheduled or newly discovered fixture can share an old partition.
+                # Hydrate its complete immutable baseline before adding any observation.
+                import os
+                from tempfile import TemporaryDirectory
+                from gold_storage import client, restore_subset
+                if not hasattr(self, '_fast_sources'):
+                    self._fast_sources = json.loads(manifest.read_bytes())
+                key = 'data/'+target.name
+                if key in self._fast_sources:
+                    with TemporaryDirectory(dir=self.directory.parent) as temp:
+                        stage = Path(temp)
+                        restore_subset(client(fast_restore=True),os.environ['R2_BUCKET'],stage,self._fast_sources,[key],fast_restore=True)
+                        for part in (stage/'data'/'_audit_parts').glob('*'):
+                            dest = self.directory/'_audit_parts'/part.name
+                            dest.parent.mkdir(exist_ok=True)
+                            os.replace(part,dest)
+                        os.replace(stage/key,target)
             if existing and not (self.directory/(PREFIX+day+'.json')).is_file():
                 raise ValueError('Missing referenced quote history partition')
             self.days[day] = read_store(self.directory/(PREFIX+day+'.json'),

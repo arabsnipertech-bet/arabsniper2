@@ -97,6 +97,7 @@ function cards(rows,node,options={}){
  node.innerHTML=rows.map(row=>{
   const key=row.id+'-'+(row.object||'current')+'-'+(options.favorite?'favorite':'view');state.viewRows.set(key,{row,...options});
   const tier=qualifiedTier(row,Date.now(),!!options.historical||Date.parse(row.kickoff)<=Date.now());
+  if(row.quote_state==='no_offer')return `<article class="selection" data-level="NO_BET" data-v7-slot="${esc(row.roles?.[0]||'')}"><div><span class="badge">⊘ NO BET</span><h3>${esc(text(row.home))} — ${esc(text(row.away))}</h3></div><div><strong>${esc(roleNames[row.roles?.[0]]||'')}</strong><p>${esc(row.no_bet_reason)}</p></div></article>`;
   const ctx={spec:marketSpec(row),tier},stats=rates.get(row.fixture_id+'|'+row.forecast_sha256)||{}, f=row.selection_facts||{};
   const sum=k=>numeric(stats['home_'+k])&&numeric(stats['away_'+k])?stats['home_'+k]+stats['away_'+k]:null;
   const profile=globalThis.ArabV7Qualification.profile(sum('ft')??f.lambda_ft,sum('ht')??f.lambda_pt,row.match_odds?.['1']?.odd,row.match_odds?.['2']?.odd);

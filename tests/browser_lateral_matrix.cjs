@@ -491,6 +491,23 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    await modal.getByText('MERCATO IN OSSERVAZIONE',{exact:true}).tap();
    await tooltip.waitFor({state:'hidden'});
   }finally{await mobile.close();}
+  const unavailable=structuredClone(activePayload);
+  for(const role of Object.keys(unavailable.matches[0].multimarket.matrix.v7.triad)){
+   unavailable.matches[0].multimarket.matrix.v7.triad[role]={tier:'NO_BET',market_id:null,playable:false,
+    quote_state:'no_offer',no_bet_reason:'Nessuna quota in fascia'};
+  }
+  for(const width of [390,1280]){
+   const noOfferPage=await matrixPage(browser,unavailable,{viewport:{width,height:844}});
+   try{
+    const slots=noOfferPage.locator('.mx-card [data-v7-slot][data-level="NO_BET"]');
+    assert.equal(await slots.count(),3);
+    for(const slot of await slots.all()){
+     assert(await slot.getByText('⊘ NO BET',{exact:true}).isVisible());
+     assert.match(await slot.innerText(),/Nessuna quota in fascia/);
+     assert.doesNotMatch(await slot.innerText(),/Quota da aggiornare|In attesa di una singola/);
+    }
+   }finally{await noOfferPage.close();}
+  }
   const historyPayload=structuredClone(activePayload),historyMatch=historyPayload.matches[0];
   const kickoff=new Date(now-2*3600000).toISOString();
   const captured=new Date(now-2.5*3600000).toISOString();

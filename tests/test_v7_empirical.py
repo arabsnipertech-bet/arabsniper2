@@ -38,11 +38,11 @@ class EmpiricalTriad(unittest.TestCase):
             counts=selection_coverage(board,self.at)['counts']
             self.assertEqual(counts['most_probable_quoted'],1)
             self.assertEqual(counts['most_probable_forbidden_st'],0)
-            self.assertEqual(counts['recommended_alternative_estimate'],1)
+            self.assertEqual(snap['triad']['recommended_alternative']['quote_state'],'no_offer')
             for role,pick in snap['triad'].items():
-                why=pick['choice_explanation']
                 self.assertEqual(pick['tier'],'BLU' if role=='most_probable' else 'NO_BET')
-                self.assertIn(len(why['factors_triggered']),(2,3))
+                if pick['playable']:
+                    self.assertIn(len(pick['choice_explanation']['factors_triggered']),(2,3))
                 if role!='most_probable':
                     self.assertEqual(pick['fallback_level'],3)
                     self.assertIsNone(pick['odd'])
@@ -106,8 +106,11 @@ class EmpiricalTriad(unittest.TestCase):
             self.assertEqual(level(),'GOLD')
 
     def test_price_bands_shadow_and_aggregation(self):
-        self.assertTrue(in_band('most_probable',1.5) and in_band('most_probable',2.2))
-        self.assertFalse(in_band('recommended_alternative',2.) or in_band('high_odds_shot',3.5))
+        for role, low, high in [('most_probable',1.45,2.1),('recommended_alternative',1.85,3.5)]:
+            self.assertTrue(in_band(role,low) and in_band(role,high))
+            self.assertFalse(in_band(role,low-.01) or in_band(role,high+.01))
+        self.assertTrue(in_band('high_odds_shot',3.) and in_band('high_odds_shot',22.))
+        self.assertFalse(in_band('high_odds_shot',2.99))
         rates=dict(home_ft=.8,away_ft=1.2,home_st=.5,away_st=.6)
         gg=calibration_shadow(specification('btts','ft','yes'),rates,.50)
         self.assertEqual(gg['weaker_side_lambda'],.8)
@@ -192,7 +195,7 @@ class StrictSlotElection(unittest.TestCase):
         self.assertNotIn(UNDER35_FT,[v[2] for v in rec])
         self.assertNotIn(RESULTS['x'],[v[2] for v in rec])
         rows[GG]=self.market(5.,.20)
-        self.assertEqual(options('high_odds_shot',rows)[0][2],GG)
+        self.assertEqual(options('high_odds_shot',rows)[0][2],RESULTS['2'])
         rows[GG]['calibrated']=.19999
         self.assertNotIn(GG,[v[2] for v in options('high_odds_shot',rows)])
         rows={UNDER35_FT:self.market(1.8),UNDER15_PT:self.market(1.8)}
@@ -210,7 +213,7 @@ class StrictSlotElection(unittest.TestCase):
             key=market_id(specification('total','sh','under',line))
             records[key]=self.market(4.1)
         triad=strict_triad(records,rates,None)
-        self.assertEqual([v[2] for v in triad],[GOAL['over25_ft'],GOAL['over15_ht'],GG])
+        self.assertEqual([v[2] for v in triad],[GOAL['over25_ft'],GOAL['over15_ht'],GOAL['over25_sh']])
         self.assertTrue(compatible(*(v[2] for v in triad)))
 
     def test_under_primary_excludes_same_period_over_even_when_scores_overlap(self):
@@ -243,9 +246,17 @@ class LinearElectionTests(unittest.TestCase):
         self.assertEqual(self.election(certified=True)[1][3],GOAL['over35_ft'])
         self.assertIsNotNone(self.election(alternate=False)[1][4])
 
-    def test_shot_cap_includes_six(self):
+    def test_long_price_is_only_available_to_shot(self):
         from v7_decision import RESULTS
         self.assertEqual(self.election()[2][3:5],(RESULTS['2'],None))
-        excluded=self.election(shot=6.01)[2]
-        self.assertNotEqual(excluded[3],RESULTS['2'])
-        self.assertTrue(excluded[4])
+        picks=self.election(shot=22,alternate=False)
+        self.assertEqual(picks[2][3:5],(RESULTS['2'],None))
+        self.assertEqual(picks[1][3:5],(None,'Nessuna quota in fascia'))
+
+class ExecutablePriceTests(unittest.TestCase):
+    def test_isolated_price_uses_an_actual_book_and_one_book_remains_valid(self):
+        from matrix_quotes import executable_offers
+        for odds, expected in [([22],22),([15,22],15),([14,15,22],15),([15,16,18],18),([15,22,22],22)]:
+            prices = [dict(odd=odd,bookmaker_id=i) for i,odd in enumerate(odds)]
+            chosen = max(executable_offers(prices),key=lambda p:p['odd'])
+            self.assertEqual(chosen,prices[odds.index(expected)])

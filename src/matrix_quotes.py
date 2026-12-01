@@ -479,6 +479,19 @@ def value_profile(row, ev, low, strong, oci, synthetic):
     return behavior, robust_value, category, reason
 
 
+def executable_offers(offers):
+    prices = sorted(offer['odd'] for offer in offers)
+    if len(prices) < 2:
+        return offers
+    middle = median(prices)
+    # With exactly two books neither price has majority support. Use the
+    # lower executable quote as the reference for a divergent pair.
+    reference = prices[0] if len(prices) == 2 else middle
+    if prices[-1] > reference * 1.20:
+        return [offer for offer in offers if offer['odd'] <= middle * 1.15]
+    return offers
+
+
 def analyse_prices(row, offers, as_of, kickoff, allow_cached=False):
     if not core_market(row.get('spec')):
         raise ValueError('Price analysis outside the active market scope')
@@ -540,10 +553,11 @@ def analyse_prices(row, offers, as_of, kickoff, allow_cached=False):
                        quote_observed_at=old.get('observed_at'))
         restore(row, as_of, kickoff, allow_cached)
         return
-    complete_books = [o for o in recent if complete_book(o)]
     # A single bookmaker is enough for price and EV. A complete partition at
     # that bookmaker also gives its own fair probability and overround.
-    best = max(complete_books or recent, key=lambda o: (o['odd'], o.get('provider_updated_at') or o.get('observed_at') or '', o['bookmaker_id']))
+    acceptable = executable_offers(recent)
+    pool = [offer for offer in acceptable if complete_book(offer)] or acceptable
+    best = max(pool, key=lambda o: (o['odd'], o.get('provider_updated_at') or o.get('observed_at') or '', o['bookmaker_id']))
     synthetic = best.get('quote_source') == 'synthetic_combo'
     selected_fair, selected_margin = fair(best['odds']) if best['complete'] else ({}, None)
     if synthetic:

@@ -50,6 +50,8 @@ def selection_coverage(day, as_of):
             elif isinstance(pick.get('odd'), (int, float)) and pick['odd'] > 1 and pick.get('quote_state') != 'model_estimate':
                 counts[role+'_quoted'] += 1
                 quoted += 1
+            elif pick.get('quote_state') == 'no_offer':
+                counts[role+'_no_offer'] += 1
             else:
                 counts[role+'_estimate'] += 1
         counts['three_quoted'] += quoted == 3
@@ -189,7 +191,9 @@ def main(directory='data'):
     policy_version = empirical_policy if empirical_active(as_of) else POLICY_ID
     state = read_store(directory/'arab_quote_state.json')
     refreshed, counters = {}, {}
-    for path in sorted(directory.glob('arab_quote_day[1-3].json')):
+    import os
+    fast = os.getenv('ARAB_FAST_TWO_DAYS') == '1'
+    for path in sorted(directory.glob('arab_quote_day[1-2].json' if fast else 'arab_quote_day[1-3].json')):
         day = read_store(path)
         before_selection = selection_coverage(day, as_of)
         count = refresh_day(day, state, as_of)
@@ -268,6 +272,10 @@ def main(directory='data'):
     dashboard = read_store(dashboard_path)
     # Rebuild from the authoritative day files: no stale fallback day can leak
     # an excluded competition or an old recommendation into the dashboard.
+    if fast:
+        for saved in dashboard.get('days', [])[2:3]:
+            if saved.get('date'):
+                refreshed.setdefault(saved['date'], saved)
     dashboard['days'] = sorted(refreshed.values(), key=lambda d: d['date'])
     dashboard['updated_at'] = as_of
     from adaptive_calibration import calibration_status
