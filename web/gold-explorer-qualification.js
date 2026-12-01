@@ -208,11 +208,11 @@
  }
  // Display bands in percentage points: outer amber limits and inner green limits.
  const marketBands={
-  most_probable:[-1,.5,4,6.5],
-  recommended_alternative:[0,1,4.5,7],
+  most_probable:[-2.5,0,4.5,7],
+  recommended_alternative:[-1.5,.5,5,7.5],
   high_odds_shot:[0,1,4.5,6.5]
  };
- function marketGap(role,p,fairPct){
+ function marketGap(role,p,fairPct,odd){
   const bands=marketBands[role];
   if(!Array.isArray(bands))return '';
   let value='—',tone='neutral';
@@ -220,7 +220,11 @@
    // Remove binary conversion noise at exact bounds before formatting the label.
    const delta=Number((100*p-fairPct).toFixed(12));
    const [low,greenLow,greenHigh,high]=bands;
-   tone=delta<low||delta>high?'red':delta>=greenLow&&delta<=greenHigh?'green':'amber';
+   if(role==='high_odds_shot'&&(odd>=8||p<.18)){
+    tone=delta>=0&&delta<=4?'amber':'red';
+   }else if(role==='high_odds_shot'&&!(finite(odd)&&odd>1)){
+    tone='neutral';
+   }else tone=delta<low||delta>high?'red':delta>=greenLow&&delta<=greenHigh?'green':'amber';
    const displayed=Number(delta.toFixed(1))||0;
    value=(displayed>0?'+':'')+displayed.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
   }

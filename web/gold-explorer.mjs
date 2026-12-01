@@ -1,5 +1,5 @@
 import {officialGoldRecords} from './explorer-official-records.mjs';
-import './gold-explorer-qualification.js?v=7735c7c1d5e5';
+import './gold-explorer-qualification.js?v=0db1735b30b6';
 import {archiveLoader,currentPageHashes} from './explorer-loader.mjs?v=4c5be96bbe7b';
 import {categories,modes,text,numeric,romeDay,fresh,qualifiedTier,matches,rank,goalRows,goalMarketLabels,outcome,statistics,historyRows} from './explorer-core.mjs?v=846ee02175a9';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -70,7 +70,7 @@ function roleMarketGaps(row){
  const fairPct=row.selected_market_fair_pct??(numeric(fair)?100*fair:null);
  return (row.roles||[]).filter(role=>Object.hasOwn(roleNames,role)).map(role=>{
   const label=row.roles.length>1?roleNames[role]+' · ':'';
-  return '<small>'+label+globalThis.ArabV7Qualification.marketGap(role,math?.p_cal??row.probability,fairPct)+'</small>';
+  return '<small>'+label+globalThis.ArabV7Qualification.marketGap(role,math?.p_cal??row.probability,fairPct,row.official_references?.[role]?.odd??row.odd)+'</small>';
  }).join('');
 }
 function telemetry(row,stats){

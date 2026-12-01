@@ -408,7 +408,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
   }
   for(const width of [1280,390,360]){
    await page.setViewportSize({width,height:900});
-   for(const [delta,tone,color] of [[2,'green','rgb(16, 185, 129)'],[5,'amber','rgb(245, 158, 11)'],[8,'red','rgb(239, 68, 68)']]){
+   for(const [delta,tone,color] of [[2,'green','rgb(16, 185, 129)'],[6,'amber','rgb(245, 158, 11)'],[8,'red','rgb(239, 68, 68)']]){
     const sample=structuredClone(activePayload),m=sample.matches[0].multimarket.matrix;
     for(const choice of Object.values(m.v7.triad)){
      m.rows.find(r=>r.id===choice.source_market_id).selected_market_fair_pct=100*choice.probability-delta;
@@ -418,6 +418,12 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
     assert.equal(await badges.count(),3);
     assert.deepEqual(await badges.evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el,'::before').backgroundColor)),Array(3).fill(color));
    }
+   const extreme=structuredClone(activePayload),m=extreme.matches[0].multimarket.matrix;
+   const shot=m.v7.triad.high_odds_shot,source=m.rows.find(r=>r.id===shot.source_market_id);
+   shot.odd=source.odd=m.v7.markets[shot.market_id].odd=8;
+   source.selected_market_fair_pct=100*shot.probability-2;
+   await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},extreme);
+   assert.equal(await page.locator('.mx-card [data-v7-slot=high_odds_shot] .mx-market-gap').getAttribute('data-tone'),'amber');
    await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},activePayload);
    const card=page.locator('.mx-card');
    assert.equal(await card.locator('header .mx-level').innerText(),'★ PLATINUM');
@@ -434,7 +440,14 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    assert.equal(await card.locator('.ck-dial').count(),3);
    assert.equal(await card.locator('.ck-prob meter').getAttribute('value'),'0.58');
    assert.deepEqual(await card.locator('.mx-market-gap').allTextContents(),['vs Mercato +4,6%','vs Mercato -4,0%','vs Mercato —']);
+   assert.deepEqual(await page.locator('.mx-card .mx-market-gap').first().evaluate(el=>{const s=getComputedStyle(el);return [s.fontSize,s.fontWeight,s.padding,s.borderTopWidth]}),['13px','700','3px 8px','1px']);
    const slot=card.locator('[data-v7-slot="most_probable"]');
+   if(width<=640){
+    const probability=slot.locator('.ck-stats > span').first(),badge=slot.locator('.mx-market-gap');
+    assert.equal(await probability.evaluate(el=>getComputedStyle(el).fontSize),'14px');
+    const a=await probability.boundingBox(),b=await badge.boundingBox();
+    assert(b.x>=a.x+a.width+5||b.y>=a.y+a.height,'P and badge separated at '+width);
+   }
    assert.doesNotMatch(await slot.innerText(),/\bEV\b/);
    await slot.locator('.ck-slot-detail summary').first().click();
    assert.match(await slot.innerText(),/EV \+10,2%/);
@@ -444,7 +457,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
 
    }
    await card.screenshot({path:`test-artifacts/matrix-v7-card-${width}.png`});
-   assert.equal(await card.locator('[data-v7-slot=most_probable] b').innerText(),'GG FT');
+   assert.equal(await card.locator('[data-v7-slot=most_probable] .mx-triad-market > b').innerText(),'GG FT');
    assert((await card.innerText()).includes('58,0%'));
    assert.equal(await card.locator('[data-v7-slot]').count(),3);
    assert.equal(await card.locator('[data-v7-slot] .mx-origin-badge').count(),0);

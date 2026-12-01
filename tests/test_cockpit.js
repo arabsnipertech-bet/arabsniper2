@@ -19,14 +19,14 @@ assert.equal(api.cockpitTier(missing).row,null);
 console.log('PASS cockpit: unchanged decisions, immutable inputs, zero/missing/out-of-scale metrics, study separation and escaping');
 
 const bands={
- most_probable:[-1,.5,4,6.5],
- recommended_alternative:[0,1,4.5,7],
+ most_probable:[-2.5,0,4.5,7],
+ recommended_alternative:[-1.5,.5,5,7.5],
  high_odds_shot:[0,1,4.5,6.5]
 };
 for(const [role,[low,start,end,high]] of Object.entries(bands)){
  for(const [delta,tone] of [[low-.01,'red'],[low,'amber'],[start-.01,'amber'],[start,'green'],
   [end,'green'],[end+.01,'amber'],[high,'amber'],[high+.01,'red'],[null,'neutral']]){
-  const pick={signal:{tier:'BLU',ev:.2},record:{label:'GG FT',calibrated:.58,ev:.1},source:{...row,selected_market_fair_pct:delta===null?null:58-delta}};
+  const pick={signal:{tier:'BLU',ev:.2},record:{label:'GG FT',odd:5.5,calibrated:.58,ev:.1},source:{...row,selected_market_fair_pct:delta===null?null:58-delta}};
   const html=api.triadPanel({triad:{[role]:pick},v7:{}},true,match);
   const badge=html.match(/<span class="mx-market-gap"[^>]+>[^<]+<\/span>/)[0];
   assert.ok(badge.includes('data-tone="'+tone+'"'),role+' '+delta);
@@ -35,3 +35,12 @@ for(const [role,[low,start,end,high]] of Object.entries(bands)){
   assert.doesNotMatch(html,/NaN/);
  }
 }
+
+const {marketGap}=require('../web/gold-explorer-qualification.js');
+for(const [odd,p] of [[8,.18],[11.04,.2],[12,.2],[50,.12],[5.5,.1799]]){
+ for(const [delta,tone] of [[-.01,'red'],[0,'amber'],[2,'amber'],[4,'amber'],[4.01,'red']]){
+  assert.ok(marketGap('high_odds_shot',p,100*p-delta,odd).includes('data-tone="'+tone+'"'));
+ }
+ assert.ok(marketGap('high_odds_shot',p,null,odd).includes('data-tone="neutral"'));
+}
+assert.ok(marketGap('high_odds_shot',.18,16,7.99).includes('data-tone="green"'));

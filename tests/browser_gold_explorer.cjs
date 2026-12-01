@@ -174,7 +174,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  assert(!calls.slice(marker).includes('/api/auth/explorer/objects/'+todayHash),'A fixture link downloads only its exact current pages');
  const roleNames=['most_probable','recommended_alternative','high_odds_shot'];
  const samples=Array.from({length:10},(_,i)=>({...rows[i],roles:[roleNames[i%3]],fixture_id:String(200+i),
-  selected_market_fair_pct:i===9?null:[58,55,52][Math.floor(i/3)],fair:null}));
+  odd:i===5?8:rows[i].odd,selected_market_fair_pct:i===5?58:i===9?null:[58,54,52][Math.floor(i/3)],fair:null}));
  currentOverride={pages:[add({version:1,rows:samples})],count:samples.length,generated_at:new Date(now).toISOString()};
  await page.goto('https://explorer.test/gold-explorer.html');
  await page.locator('#message').filter({hasText:'Dati caricati.'}).waitFor();
@@ -187,6 +187,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    assert.deepEqual(colors,role===roleNames[0]?['rgb(16, 185, 129)','rgb(245, 158, 11)','rgb(239, 68, 68)','rgb(167, 179, 191)']:
     ['rgb(16, 185, 129)','rgb(245, 158, 11)','rgb(239, 68, 68)'],role+' at '+width);
   }
+  assert.deepEqual(await page.locator('#results .mx-market-gap').first().evaluate(el=>{const s=getComputedStyle(el);return [s.fontSize,s.fontWeight,s.padding,s.borderTopWidth]}),['13px','700','3px 8px','1px']);
   assert.equal(await page.locator('#results .mx-market-gap[data-tone="neutral"]').innerText(),'vs Mercato —');
  }
  assert.deepEqual(errors,[]);
