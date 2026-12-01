@@ -1360,6 +1360,10 @@ def strict_slot_choices(role, records, rates, favorite):
                 score += .10 * (low/high if high else 0.)
                 preferred = low >= .45 or finite(favorite) and 1.50 <= favorite <= 1.70
         group = (0 if event in first else 1) if priced else 2
+        if role == 'high_odds_shot':
+            rank = (0 if priced else 2, conflict, -score, not preferred, order.index(event), key)
+            choices.append((rank,key,event))
+            continue
         rank = (group, not in_band(role,price), event not in first, conflict, not preferred,
                 -score, order.index(event), key)
         choices.append((rank,key,event))
@@ -1398,6 +1402,8 @@ def linear_election(records, rates, favorite, certified):
         eligible = []
         for rank,key,event in choices:
             row = records[key]
+            if ft >= 2.40 and event in (UNDER15_PT,UNDER35_FT) and not (event == UNDER15_PT and ht < 1.05):
+                continue
             if event in used or not compatible(event,*active):
                 continue
             spec = json.loads(event)
@@ -1411,31 +1417,31 @@ def linear_election(records, rates, favorite, certified):
             if role == 'high_odds_shot':
                 if event == GG and min(rates['home_ht'],rates['away_ht']) < .45:
                     continue
-                if event != GG and (not finite(row['odd']) or row['odd'] > 6):
-                    continue
             eligible.append((rank,key,event))
-        if eligible:
-            rank,key,event = eligible[0]
-        else:
-            key = event = max((UNDER15_PT,UNDER25_FT),key=lambda k: records[k]['calibrated'])
-            rank = (2,)
+        priced = [choice for choice in eligible if choice[0][0] < 2]
+        rank, key, event = (priced or eligible or [((2,), None, None)])[0]
+        pt = bool(event and json.loads(event)['period'] == 'ht')
+        reason = None
+        if ft < 2.40 or pt and ht < 1.05:
+            # A local PT slowdown cannot justify an Under alongside a goal signal.
+            if ft >= 2.40:
+                yield role,rank,None,None,'Ritmo PT contenuto',False
+                continue
+            key = event = UNDER15_PT if pt else UNDER25_FT
+            reason = 'Gara chiusa'
+        elif not priced:
+            yield role,rank,None,None,'Nessuna quota in fascia',False
+            continue
         row = records[key]
-        pt = json.loads(event)['period']=='ht'
         opposite = records.get(row.get('opposite_market'),{})
         adverse = (event in (GOAL['over35_ft'],GOAL['over25_ft'],GOAL['over15_ht'],GG)
                    and finite(row.get('ev')) and row['ev'] <= -.08
                    and (opposite.get('calibrated',0) >= .52 or (row.get('opposite_ev') or 0) > 0))
-        reason = None
-        if ft < 2.40 or pt and ht < 1.05 or adverse:
-            reason = 'Gara chiusa' if ft < 2.40 or pt and ht < 1.05 else 'EV negativo'
-            key = event = UNDER15_PT if pt else UNDER25_FT
-            row = records[key]
-        elif rank[0] == 2:
-            reason = 'Quota fuori fascia' if finite(row.get('odd')) else 'Quota non disponibile'
         if finite(row.get('odd')) and row['odd'] < 1.45:
             reason = 'Quota bassa'
-        elif not reason and finite(row.get('ev')) and row['ev'] <= -.10 and (row['features'].get('margin_pct') or 0) > 8:
-            reason = 'EV negativo'
+        elif not reason and (adverse or finite(row.get('ev')) and row['ev'] <= -.10
+                             and (row['features'].get('margin_pct') or 0) > 8):
+            reason = 'Prezzo sfavorevole'
         used.add(event)
         if not reason:
             active.append(event)
@@ -1475,6 +1481,12 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
             certified.add(key)
     triad = {}
     for role,rank,key,event,reason,estimate in linear_election(records,rates,favorite,certified):
+        if key is None:
+            triad[role] = dict(tier='NO_BET', playable=False, badge=BADGES['NO_BET'],
+                market_id=None, source_market_id=None, odd=None, ev=None, quote_state='no_offer',
+                label=reason, motivation=reason, no_bet_reason=reason, fallback_level=3,
+                niche_id=None, horizon=None, study_only=True, observation_only=True)
+            continue
         row = records[key]
         f = row['features']
         convergent = (row.get('supported') and finite(f.get('without_peak_pct')) and f['without_peak_pct'] >= 80
@@ -1694,7 +1706,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
             row['platinum_exclusions'] = source['platinum']['reasons']
         for field, flag in (('opportunity_policy','opportunity'),('platinum_policy','platinum')):
             eligible = [sources[p['source_market_id']] for p in triad.values()
-                        if sources[p['source_market_id']][flag]['eligible']]
+                        if p.get('source_market_id') in sources and sources[p['source_market_id']][flag]['eligible']]
             for rank,source in enumerate(eligible,1):
                 source[flag]['rank'] = rank
             best_id = eligible[0]['id'] if eligible else None

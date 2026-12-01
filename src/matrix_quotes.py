@@ -543,7 +543,12 @@ def analyse_prices(row, offers, as_of, kickoff, allow_cached=False):
     complete_books = [o for o in recent if complete_book(o)]
     # A single bookmaker is enough for price and EV. A complete partition at
     # that bookmaker also gives its own fair probability and overround.
-    best = max(complete_books or recent, key=lambda o: (o['odd'], o.get('provider_updated_at') or o.get('observed_at') or '', o['bookmaker_id']))
+    pool = complete_books or recent
+    middle = median(offer['odd'] for offer in recent)
+    if len(recent) > 1 and max(offer['odd'] for offer in pool) > middle * 1.20:
+        acceptable = [offer for offer in recent if offer['odd'] <= middle * 1.15]
+        pool = [offer for offer in acceptable if complete_book(offer)] or acceptable
+    best = max(pool, key=lambda o: (o['odd'], o.get('provider_updated_at') or o.get('observed_at') or '', o['bookmaker_id']))
     synthetic = best.get('quote_source') == 'synthetic_combo'
     selected_fair, selected_margin = fair(best['odds']) if best['complete'] else ({}, None)
     if synthetic:

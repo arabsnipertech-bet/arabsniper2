@@ -3367,7 +3367,8 @@ def main() -> None:
     if os.getenv("ARAB_DEEP_ODDS_ENABLED", "1").lower() not in {"0", "false", "no"}:
         from odds_collection import OddsEnricher
         collection_state = read_json(DATA_DIR / "arab_quote_odds_collection.json", {})
-        client.odds_enricher = OddsEnricher(client, collection_state, market_catalog=catalog.get('bets', []))
+        limits = dict(max_calls=64, max_seconds=120) if args.fast else {}
+        client.odds_enricher = OddsEnricher(client, collection_state, market_catalog=catalog.get('bets', []), **limits)
         client.odds_enricher.refresh_catalog()
     from history_cache import HistoryCache
     client.history_cache = HistoryCache(DATA_DIR / 'arab_quote_history_cache.json',

@@ -410,6 +410,16 @@ def restore_fast(storage, bucket, root):
         or re.fullmatch(r'auditordata/prematch_\d{4}-\d{2}-\d{2}\.json', path)
         or re.fullmatch(r'auditarchive/prematch_\d{4}-\d{2}-\d{2}_(daily|v7)\.json', path)
     )}
+    if os.getenv('ARAB_FAST_TWO_DAYS') == '1':
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo('Europe/Rome')).date()
+        # The public results summary consumes 30 daily receipts. The Night/Auditor
+        # processes the full archive; the Fast needs yesterday's verified V7 result.
+        receipts = {f'auditarchive/prematch_{today-timedelta(days=i)}_daily.json' for i in range(1,31)}
+        receipts.add(f'auditarchive/prematch_{today-timedelta(days=1)}_v7.json')
+        paths = {path for path in paths if path in receipts or path.startswith('data/') and
+                 not re.search(r'(?:selections_)?day[45]\.json$',path)}
     if not all('data/'+name in paths for name in GOLD):
         raise ValueError('Private Fast checkpoint is missing Gold feeds')
     with TemporaryDirectory(prefix='.gold-fast-', dir=root) as directory:

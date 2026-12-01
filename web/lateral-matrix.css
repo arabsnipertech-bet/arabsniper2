@@ -320,7 +320,7 @@ body[data-gold-design] .mx-card.mx-compact h3{font-size:21px;margin-bottom:0}
 .mx-triad-heading,.mx-triad-market,.mx-triad-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
 .mx-triad-heading,.mx-triad-market{justify-content:space-between}
 .mx-triad-heading>span:first-child{font-size:.69rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
-.mx-triad-market strong{color:inherit}
+.mx-triad-market strong{color:inherit;white-space:nowrap;flex-shrink:0}
 .mx-triad-meta,.mx-v7-panel .mx-triad li .mx-triad-meta span,.mx-triad li small{font-size:.72rem;color:#bdcbd7}
 .mx-v7-panel .mx-triad li .mx-level{font-size:.68rem}
 .mx-triad-result:empty{display:none}

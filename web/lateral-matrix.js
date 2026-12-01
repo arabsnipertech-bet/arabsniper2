@@ -1133,14 +1133,19 @@
    'Selezioni dall’ultima analisi prematch disponibile.':timing?.id==='TRIAD_RECENT_SELECTION_V1'?
    'Fotografia prematch precedente · analisi '+triadTime(view.v7?.captured_at)+'.':'';
   const timingNote=timingMessage?'<p class="mx-v7-empty" data-v7-selection-timing="'+esc(timing.status)+'">'+timingMessage+'</p>':'';
-  if(!Object.values(view.triad).some(Boolean)&&!Object.values(commitments).some(Boolean)){
+  if(!Object.values(view.triad).some(Boolean)&&!Object.values(commitments).some(Boolean)&&!Object.values(saved||{}).some(p=>p?.tier==='NO_BET')){
    const message=Object.values(saved||{}).some(Boolean)?'Quota da aggiornare':'Nessuna proposta prematch disponibile.';
    return timingNote+'<p class="mx-v7-empty">'+message+'</p>';
   }
   return timingNote+'<ul class="mx-triad'+(compact?' mx-triad-compact':'')+'" aria-label="Triade prematch V7">'+
    Object.entries(TRIAD).map(([role,title])=>{
     const p=view.triad[role],s=p?.signal;
-    if(compact&&!tierMatches(state.category,s?.tier))return '';
+    const savedPick=saved?.[role];
+    const tier=savedPick?.tier==='NO_BET'?'NO_BET':s?.tier;
+    if(compact&&!tierMatches(state.category,tier))return '';
+    if(tier==='NO_BET'&&(!p||savedPick?.quote_state==='no_offer')){
+     return '<li data-v7-slot="'+role+'" data-level="NO_BET"><div class="mx-triad-heading"><span>'+title+'</span>'+levelBadge('no_bet',BADGES.no_bet)+'</div><small>'+esc(savedPick?.no_bet_reason||'Prezzo sfavorevole')+'</small></li>';
+    }
     const commitment=commitments[role];
     const recordedOdd=p?.expired?saved?.[role]?.odd:null;
     const hasRecordedOdd=Number.isFinite(recordedOdd)&&recordedOdd>1;
@@ -1151,7 +1156,7 @@
      return '<li data-v7-slot="'+role+'"><div class="mx-triad-heading"><span>'+title+
       '</span></div><small>In attesa di una singola con quota bookmaker.</small></li>';
     }
-    const badge=s&&levelBadge(String(s.tier).toLowerCase(),s.badge);
+    const badge=s&&levelBadge(String(tier).toLowerCase(),tier==='NO_BET'?BADGES.no_bet:s.badge);
     const previous=p||commitment?triadHistoryPanel(match,role,compact&&!!s?.choice_explanation):'';
     const legacyHistory=previous&&!s?.choice_explanation;
     const selected=commitment?.selection_timing;

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       force_fast:
-        description: 'Forza il recupero manuale su cinque giorni'
+        description: 'Forza il recupero manuale su oggi e domani'
         type: boolean
         required: false
         default: false
@@ -87,6 +87,7 @@ jobs:
 
     env:
       GOLD_EXPLORER_ENABLED: ${{ vars.GOLD_EXPLORER_ENABLED || 'true' }}
+      ARAB_FAST_TWO_DAYS: '1'
       GOLD_PRIVATE: ${{ vars.GOLD_PRIVATE }}
       R2_ACCOUNT_ID: dfdb02b4139b31c0ab4456a50eb371a2
       R2_BUCKET: arabsniper-gold
