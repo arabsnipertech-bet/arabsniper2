@@ -21,6 +21,24 @@ def view(matches):
 def board(date, matches):return {'date':date,'matches':matches,'updated_at':date+'T22:10:00+01:00'}
 
 class History(unittest.TestCase):
+    def test_yesterday_requires_matching_settled_auditor_forecast(self):
+        from audit_storage import write_store
+        from v7_archive import day_path
+        with tempfile.TemporaryDirectory() as root:
+            a,b = match(),match(2)
+            for item in (a,b):
+                item['multimarket']['matrix']['v7'] = {'sha256':'frozen'}
+            result = dict(status='FT',home_ft=2,away_ft=0,home_ht=1,away_ht=0)
+            entry = dict(status='settled',forecast_sha256='frozen',result=result)
+            day = '2026-11-05'
+            write_store(day_path(root,day),dict(date=day,fixtures={'1':entry,'2':dict(entry,forecast_sha256='other')}))
+            feed = project(root,board('2026-11-06',[]),seed=board(day,[a,b]),
+                           now=time('2026-11-06T03:00:00+01:00'),scores={},display=view)
+            accepted,rejected = feed['previous_day']['matches']
+            self.assertTrue(accepted['_gold_history']['auditor_settled'])
+            self.assertEqual(accepted['fixture']['result'],result)
+            self.assertNotIn('auditor_settled',rejected['_gold_history'])
+
     def test_rollover_keeps_forecast_and_all_matches_without_touching_today(self):
         with tempfile.TemporaryDirectory() as d:
             b=board('2026-11-05',[match()]); original=deepcopy(b)

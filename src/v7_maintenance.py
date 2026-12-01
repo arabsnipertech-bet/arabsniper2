@@ -57,6 +57,10 @@ def price_window(root, now):
     if not 12 <= local.hour <= 22 or not 30 <= local.minute < 53:
         return False
     marker = read_store(Path(root)/MARKER, {})
+    if marker.get('schema_version') == 2:
+        latest = max((marker.get('receipts') or {}).values(),
+                     key=lambda row: row.get('completed_at') or '', default={})
+        marker = {**latest,'status':'complete'}
     began, ended = stamp(marker.get('started_at')), stamp(marker.get('completed_at'))
     hour = local.replace(minute=0, second=0, microsecond=0)
     return bool(marker.get('status') == 'complete' and began and ended

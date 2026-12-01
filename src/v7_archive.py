@@ -271,7 +271,7 @@ def results_for_day(store, day, at, fetched=None, previous=None):
                 # for an earlier official commitment with another timestamp.
                 current = snapshot.get('triad')
                 if isinstance(current, dict):
-                    roles = [role for role,pick in current.items() if pick and pick.get('market_id') == key
+                    roles = [role for role,pick in current.items() if pick and pick.get('playable') is not False and pick.get('market_id') == key
                              and pick.get('probability') == row.get('calibrated')
                              and pick.get('odd') == row.get('odd')]
                     selected = any(pick and pick.get('market_id') == key for pick in current.values())
