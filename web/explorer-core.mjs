@@ -73,7 +73,7 @@ export function outcome(row,result){
   binary:value.win+value.loss===1&&[0,1].includes(value.win),label:value.win===1?'Vinta':value.loss===1?'Persa':value.win===0&&value.loss===0?'Rimborsata':'Esito parziale'};
 }
 export function statistics(rows){
- const verified=rows.filter(r=>r.outcome),binary=verified.filter(r=>r.outcome.binary),priced=verified.filter(r=>numeric(r.outcome.profit)),probabilistic=binary.filter(r=>numeric(r.probability));
+ const verified=rows.filter(r=>r.outcome),binary=verified.filter(r=>r.outcome.binary),priced=verified.filter(r=>r.tier!=='NO_BET'&&numeric(r.outcome.profit)),probabilistic=binary.filter(r=>numeric(r.probability));
  const mean=xs=>xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:null,won=binary.filter(r=>r.outcome.win===1).length;
  return {n:rows.length,verified:verified.length,won,lost:binary.length-won,hitRate:binary.length?won/binary.length:null,coverage:rows.length?verified.length/rows.length:null,
   roi:mean(priced.map(r=>r.outcome.profit)),roiN:priced.length,ev:mean(rows.map(r=>r.ev).filter(numeric)),brier:mean(probabilistic.map(r=>(r.probability-r.outcome.win)**2)),binaryN:probabilistic.length,

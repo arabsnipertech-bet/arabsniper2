@@ -123,7 +123,7 @@ def pattern_proposals(snapshot, outcomes):
     from v7_patterns import pattern
     proposals = {}
     for pick in (snapshot.get('triad') or {}).values():
-        if not pick or not finite(pick.get('odd')) or pick['odd'] <= 1:
+        if not pick or pick.get('playable') is False or not finite(pick.get('odd')) or pick['odd'] <= 1:
             continue
         key = pick['market_id']
         row = snapshot['markets'].get(key) or {}
@@ -206,8 +206,12 @@ def results_for_day(store, day, at, fetched=None, previous=None):
             for slot, role in SIGNAL_ROLES.items():
                 pick = commitments.get(slot)
                 signals[role] = pick if pick and not pick.get('study_only') else None
+        signals = dict(signals)
+        for slot,pick in (snapshot.get('triad') or {}).items():
+            if pick and pick.get('playable') is True and finite(pick.get('odd')):
+                signals[SIGNAL_ROLES[slot]] = pick
         for role, signal in signals.items():
-            if role == 'observations' or not signal:
+            if role == 'observations' or not signal or signal.get('playable') is False:
                 continue
             market = signal.get('market_id')
             if market:
@@ -225,6 +229,8 @@ def results_for_day(store, day, at, fetched=None, previous=None):
             win, loss = settled_weights
             odd = row.get('odd')
             profit = win * (odd - 1) - loss if finite(odd) and odd > 1 else None
+            if row.get('tier') == 'NO_BET':
+                profit = None
             outcomes[key] = dict(win=win, loss=loss, roi=profit)
             binary = win + loss == 1 and win in (0, 1)
             if not binary or key not in MONITORED and not role_for_market.get(key) and not row.get('choice_explanation'):
@@ -272,6 +278,8 @@ def results_for_day(store, day, at, fetched=None, previous=None):
                     samples[-1].update(latest_snapshot_roles=roles,
                         selection_population='selected' if roles else 'unavailable' if selected else 'unselected')
         for pick in (commitments or {}).values():
+            if pick.get('playable') is False:
+                continue
             market = pick['market_id']
             weights = settle_spec(json.loads(market), result) if state == 'settled' else None
             if weights is None:
@@ -287,6 +295,8 @@ def results_for_day(store, day, at, fetched=None, previous=None):
         if measured:
             fixtures[fid].update(measurement=snapshot['measurement'], score_periods=score_periods(result))
         if 'triad' in snapshot:
+            fixtures[fid]['no_bet_slots'] = {role: dict(market_id=p['market_id'],reason=p.get('no_bet_reason'),
+                outcome=outcomes.get(p['market_id'])) for role,p in snapshot['triad'].items() if p and p.get('tier')=='NO_BET'}
             fixtures[fid].update({key: snapshot.get(key) for key in ('triad', 'tier', 'badge', 'horizon', 'niche_id')})
             if commitments is not None:
                 from official_selections import archived_choice

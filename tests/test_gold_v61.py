@@ -170,7 +170,7 @@ class GoldV61(unittest.TestCase):
         self.assertIn('★ Combo Consigliata',output['panel']);self.assertIn('Combo Attiva',output['row'])
         self.assertEqual(output['targets'],2)
 
-    def test_release_migrates_all_five_saved_days_without_rewriting_started_forecasts(self):
+    def test_release_migrates_all_three_saved_days_without_rewriting_started_forecasts(self):
         from audit_storage import write_store, read_store
         from matrix_quotes import collect, ledger_offers
         from refresh_opportunities import main
@@ -188,7 +188,7 @@ class GoldV61(unittest.TestCase):
             root=Path(directory)
             state = {}
             write_store(root/'arab_quote_dashboard.json',{'days':[]})
-            for i in range(1,6):
+            for i in range(1,4):
                 m=match(str(i));m['multimarket']=deepcopy(a)
                 kickoff=start+timedelta(days=i-1,hours=12)
                 m['fixture']['kickoff']=kickoff.isoformat()
@@ -204,7 +204,7 @@ class GoldV61(unittest.TestCase):
             with patch('refresh_opportunities.datetime') as clock, patch('socket.socket',side_effect=AssertionError('No provider calls')):
                 clock.now.return_value=start
                 main(root)
-            for i in range(1,6):
+            for i in range(1,4):
                 day=read_store(root/f'arab_quote_day{i}.json')
                 by_id={m['fixture']['fixture_id']:m for m in day['matches']}
                 updated=by_id[str(i)]['multimarket']
@@ -230,7 +230,7 @@ class GoldV61(unittest.TestCase):
                 export=read_store(root/f'arab_quote_selections_day{i}.json')
                 self.assertEqual(export['opportunity_policy'],POLICY_ID)
             dashboard=read_store(root/'arab_quote_dashboard.json')
-            self.assertEqual(len(dashboard['days']),5)
+            self.assertEqual(len(dashboard['days']),3)
             self.assertEqual(dashboard['opportunity_refresh']['api_calls'],0)
             saved = read_store(root/'arab_quote_state.json')['matrix_quotes']
             for fid, fixture in state['matrix_quotes'].items():

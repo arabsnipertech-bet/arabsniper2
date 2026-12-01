@@ -58,7 +58,7 @@ TRIAD_LIMITS = {'most_probable': (.45, 1.55, 2.15),
 STUDY_LIMITS = {**TRIAD_LIMITS, 'most_probable': (.45, 1.50, 2.15)}
 STUDY_SELECTION_POLICY = 'TRIAD_ROLE_COHERENCE_V1'
 SIGNAL_ROLES = dict(zip(TRIAD_MARKETS, ('primary', 'consigliata', 'colpaccio')))
-BADGES = {'BLU': '◆ BLU', 'GOLD': '● GOLD', 'PLATINUM': '★ PLATINUM'}
+BADGES = {'NO_BET': '⊘ NO BET', 'BLU': '◆ BLU', 'GOLD': '● GOLD', 'PLATINUM': '★ PLATINUM'}
 TIER_RANK = {tier: rank for rank, tier in enumerate(BADGES)}
 HORIZONS = {'ht': 'PT', 'sh': 'ST', 'ft': 'FT'}
 TAGS = {'PT': '[1° TEMPO]', 'ST': '[2° TEMPO]', 'FT': "[FINALE 90']",
@@ -1304,6 +1304,7 @@ STRICT_FIRST = {
     'recommended_alternative': (GOAL['over15_ht'], GOAL['over35_ft'], GOAL['over25_ft'], GOAL['over15_sh']),
     'high_odds_shot': (GG, RESULTS['2'], RESULTS['1']),
 }
+UNDER25_FT = market_id(specification('total','ft','under',2.5))
 UNDER35_FT = market_id(specification('total','ft','under',3.5))
 UNDER15_PT = market_id(specification('total','ht','under',1.5))
 STRICT_RESERVE = {
@@ -1385,6 +1386,64 @@ def strict_triad(records, rates, favorite):
     raise ValueError('No complete coherent V7 triad from the permitted market lists')
 
 
+def linear_election(records, rates, favorite, certified):
+    ft = rates['home_ft'] + rates['away_ft']
+    ht = rates['home_ht'] + rates['away_ht']
+    used = set()
+    active = []
+    primary = None
+    for role in SIGNAL_ROLES:
+        choices = strict_slot_choices(role,records,rates,favorite)
+        nested = role == 'recommended_alternative' and primary == GOAL['over25_ft']
+        eligible = []
+        for rank,key,event in choices:
+            row = records[key]
+            if event in used or not compatible(event,*active):
+                continue
+            spec = json.loads(event)
+            if primary in (UNDER15_PT,UNDER35_FT) and spec['period']==json.loads(primary)['period'] and spec['side']=='over':
+                continue
+            if nested and event == GOAL['over35_ft']:
+                if not (finite(row.get('ev')) and row['ev'] >= 0 or key in certified):
+                    continue
+            elif nested and event not in (GOAL['over15_ht'],GOAL['over15_sh'],GG_FT):
+                continue
+            if role == 'high_odds_shot':
+                if event == GG and min(rates['home_ht'],rates['away_ht']) < .45:
+                    continue
+                if event != GG and (not finite(row['odd']) or row['odd'] > 6):
+                    continue
+            eligible.append((rank,key,event))
+        if eligible:
+            rank,key,event = eligible[0]
+        else:
+            key = event = max((UNDER15_PT,UNDER25_FT),key=lambda k: records[k]['calibrated'])
+            rank = (2,)
+        row = records[key]
+        pt = json.loads(event)['period']=='ht'
+        opposite = records.get(row.get('opposite_market'),{})
+        adverse = (event in (GOAL['over35_ft'],GOAL['over25_ft'],GOAL['over15_ht'],GG)
+                   and finite(row.get('ev')) and row['ev'] <= -.08
+                   and (opposite.get('calibrated',0) >= .52 or (row.get('opposite_ev') or 0) > 0))
+        reason = None
+        if ft < 2.40 or pt and ht < 1.05 or adverse:
+            reason = 'Gara chiusa' if ft < 2.40 or pt and ht < 1.05 else 'EV negativo'
+            key = event = UNDER15_PT if pt else UNDER25_FT
+            row = records[key]
+        elif rank[0] == 2:
+            reason = 'Quota fuori fascia' if finite(row.get('odd')) else 'Quota non disponibile'
+        if finite(row.get('odd')) and row['odd'] < 1.45:
+            reason = 'Quota bassa'
+        elif not reason and finite(row.get('ev')) and row['ev'] <= -.10 and (row['features'].get('margin_pct') or 0) > 8:
+            reason = 'EV negativo'
+        used.add(event)
+        if not reason:
+            active.append(event)
+            if role=='most_probable':
+                primary = event
+        yield role,rank,key,event,reason,not finite(row.get('odd'))
+
+
 def elect_strict(records, sources, assessment, rates, favorite, table, as_of, kickoff):
     from selected_qualification import premium_until
     from v7_patterns import POLICY, cell, certify, pattern, relation
@@ -1407,11 +1466,16 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         row['pattern_id'], row['factors_triggered'] = pattern(spec,rates,{**f,
             'opposite_ev':row.get('opposite_ev'),'opposite_conflict_flag':row.get('opposite_conflict_flag')},favorite)
         row['tier'] = 'BLU'
-    selected = strict_triad(records,rates,favorite)
-    triad = {}
-    for role, (rank, key, event) in zip(SIGNAL_ROLES,selected):
+    key = GOAL['over35_ft']
+    certified = set()
+    if key in records:
         row = records[key]
-        estimate = rank[0] == 2
+        history = table.get(key,{}).get(row['pattern_id'],cell())
+        if certify(row,sources[row['source_market_id']],history,not finite(row['odd']))['tier'] in ('GOLD','PLATINUM'):
+            certified.add(key)
+    triad = {}
+    for role,rank,key,event,reason,estimate in linear_election(records,rates,favorite,certified):
+        row = records[key]
         f = row['features']
         convergent = (row.get('supported') and finite(f.get('without_peak_pct')) and f['without_peak_pct'] >= 80
                       and finite(f.get('margin_pct')) and 0 <= f['margin_pct'] <= 7.5
@@ -1424,20 +1488,22 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         until = utc(source.get('cache_expires_at') if source.get('quote_status') == 'cached_stable'
                     and source.get('cache_expires_at') else premium_until(source.get('provider_updated_at'),kickoff))
         proof.update(evaluated_at=as_of,gold_valid_until=until,platinum_valid_until=until)
+        if reason:
+            proof.update(tier='NO_BET',gold_reasons=[reason],platinum_reasons=[reason])
         tier = proof['tier']
         explanation = dict(policy_id=POLICY, role=role, fallback_level=level, market_tier=1 if event in STRICT_FIRST[role] else 2, pattern_id=row['pattern_id'],
             factors_triggered=row['factors_triggered'], mathematics_market=relation(row,estimate),
             certification={**history,**proof}, price_basis='model_fair' if estimate else 'bookmaker')
-        row.update(tier=tier, choice_explanation=explanation, selected_qualification=proof)
+        row.update(tier=tier, playable=not reason, no_bet_reason=reason, choice_explanation=explanation, selected_qualification=proof)
         view = dict(row, odd=None, ev=None, ev_low=None, quote_state='model_estimate') if estimate else row
         pick = signal(key, view, 'stima_modello' if estimate else role)
-        pick.update(study_only=tier=='BLU', observation_only=tier=='BLU', fallback_level=level,
+        pick.update(playable=not reason,no_bet_reason=reason,study_only=tier in ('BLU','NO_BET'), observation_only=tier in ('BLU','NO_BET'), fallback_level=level,
                     choice_explanation=explanation, selected_qualification=proof,
                     pattern_id=row['pattern_id'], factors_triggered=row['factors_triggered'],
                     price_label='[Quota Equa V7]' if estimate else 'Quota bookmaker',
                     selection_policy=dict(id=POLICY), badge=BADGES[tier])
         triad[role] = pick
-    return triad, {name:triad[role] if role in triad and triad[role]['tier'] != 'BLU' else None
+    return triad, {name:triad[role] if role in triad and triad[role]['tier'] in ('GOLD','PLATINUM') else None
                    for role,name in SIGNAL_ROLES.items()}
 
 
@@ -1471,7 +1537,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
         if raw is not None:
             present = {market_id(canonical(r['spec'])) for r in original_rows if r.get('spec')}
             required = {k for role in STRICT_FIRST for k in STRICT_FIRST[role] + STRICT_RESERVE[role]}
-            missing = {k:json.loads(k) for k in sorted(required - present)}
+            missing = {k:json.loads(k) for k in sorted((required | {UNDER25_FT}) - present)}
             if missing:
                 original_rows.extend(matrix_rows(assessment,missing,score_model(raw),[]))
     if raw is None or not original_rows:
@@ -1620,7 +1686,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                 row['confirmation'].update(observation_only=pick['study_only'],
                     qualification_type='study' if pick['study_only'] else 'empirical_pattern')
                 pick['confirmation'] = row['confirmation']
-                for name, gate, eligible in (('opportunity','gold_reasons',row['tier']!='BLU'),
+                for name, gate, eligible in (('opportunity','gold_reasons',row['tier'] in ('GOLD','PLATINUM')),
                                             ('platinum','platinum_reasons',row['tier']=='PLATINUM')):
                     source[name].update(eligible=eligible,strict_eligible=eligible,reasons=proof[gate],
                                         rank=None,signal='empirical' if eligible else 'excluded')

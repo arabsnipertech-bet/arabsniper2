@@ -28,7 +28,7 @@ def feeds(root, updated=END):
     for i, date in enumerate(guard.window(NOW), 1):
         (folder / f'arab_quote_day{i}.json').write_text(json.dumps({
             'date': date, 'matches': [], 'updated_at': updated, 'refresh_status': 'ok'}))
-    for name in GOLD[5:]:
+    for name in GOLD[3:]:
         (folder / name).write_text('{}')
 
 
@@ -71,9 +71,9 @@ class NightGuardTests(unittest.TestCase):
         for invalid in ('date', 'missing', 'error', 'old', 'future', 'matches'):
             with self.subTest(invalid=invalid), tempfile.TemporaryDirectory() as root:
                 feeds(root)
-                path = Path(root) / 'data/arab_quote_day4.json'
+                path = Path(root) / 'data/arab_quote_day3.json'
                 data = json.loads(path.read_text())
-                if invalid == 'date': data['date'] = '2026-10-31'
+                if invalid == 'date': data['date'] = '2026-11-01'
                 if invalid == 'error': data['refresh_status'] = 'preserved_api_error'
                 if invalid == 'old': data['updated_at'] = '2026-10-28T23:59:00+01:00'
                 if invalid == 'future': data['updated_at'] = '2026-10-30T02:00:00+01:00'
@@ -88,7 +88,7 @@ class NightGuardTests(unittest.TestCase):
             feeds(root)
             guard.record_completion(root, START, END)
             self.assertFalse(guard.completed_today(root, guard.timestamp(START)))
-            (Path(root) / 'data/arab_quote_day5.json').unlink()
+            (Path(root) / 'data/arab_quote_day3.json').unlink()
             self.assertFalse(guard.completed_today(root, NOW))
 
     def test_midnight_crossing_and_naive_timestamps_are_rejected(self):

@@ -197,6 +197,21 @@ def project(root, day1, *, now=None, scores=None, display=None, seed=None):
         except Exception:
             scores = {}
     refresh_scores(days, scores or {})
+    yesterday = str(today-timedelta(days=1))
+    if yesterday in days:
+        from v7_archive import day_path
+        archive = read_store(day_path(root,yesterday),{})
+        for match in days[yesterday]['matches']:
+            fixture = match['fixture']
+            entry = (archive.get('fixtures') or {}).get(str(fixture['fixture_id'])) or {}
+            v7 = ((match.get('multimarket') or {}).get('matrix') or {}).get('v7') or {}
+            result = entry.get('result') or {}
+            if (archive.get('date') == yesterday and entry.get('status')=='settled' and not entry.get('kickoff_conflict')
+                    and v7.get('sha256') and entry.get('forecast_sha256')==v7['sha256']
+                    and valid_pair(result.get('home_ft'),result.get('away_ft'))):
+                fixture.pop('live',None)
+                fixture.update(result=deepcopy(result),status_short=result['status'])
+                match['_gold_history']['auditor_settled'] = True
     write_store(root/FILE, {'version': VERSION, 'days': days})
     result = deepcopy(day1)
     result['previous_day'] = days.get((today-timedelta(days=1)).isoformat())

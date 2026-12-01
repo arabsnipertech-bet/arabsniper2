@@ -8,7 +8,7 @@ import json
 
 def build(root=Path('.')):
     records = {}
-    for path in sorted((root/'data').glob('arab_quote_day[1-5].json')):
+    for path in sorted((root/'data').glob('arab_quote_day[1-3].json')):
         for match in read_store(path, {}).get('matches', []):
             f = match.get('fixture') or {}
             fid, kickoff = str(f.get('fixture_id', '')), f.get('kickoff')
@@ -34,9 +34,9 @@ def from_checkpoint(root):
         pass
     storage, bucket = client(), os.environ['R2_BUCKET']
     index = previous_manifest(storage, bucket)
-    paths = [f'data/arab_quote_day{i}.json' for i in range(1, 6)]
+    paths = [f'data/arab_quote_day{i}.json' for i in range(1, 4)]
     if not all(path in index for path in paths):
-        raise ValueError('All five verified Gold days are required')
+        raise ValueError('All three verified Gold days are required')
     with TemporaryDirectory(prefix='live-watchlist-') as folder:
         source = Path(folder)
         restore_subset(storage, bucket, source, index, paths)

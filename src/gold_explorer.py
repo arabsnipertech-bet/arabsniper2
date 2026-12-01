@@ -228,6 +228,7 @@ def project_match(match, observed):
                    motivation=next((pick.get('motivation') for pick in (snap.get('triad') or {}).values()
                                     if pick and pick.get('market_id') == market), None))
         if explanation:
+            row.update(no_bet_reason=original.get('no_bet_reason'),playable=original.get('playable'))
             row.update(choice_explanation=explanation, model_fair_odd=original.get('model_fair_odd'),
                        quote_state='model_estimate' if explanation['price_basis']=='model_fair' else original.get('quote_state'))
             if row['quote_state']=='model_estimate':
@@ -367,13 +368,13 @@ def publish(storage, bucket, root, days, phase, now=None, scan_started=None, leg
 if __name__ == '__main__':
     import argparse
     import os
-    from gold_storage import client, GOLD
+    from gold_storage import client, GOLD_DAYS
     parser = argparse.ArgumentParser(description='Archive-only Explorer projection; no football collection')
     parser.add_argument('--seed-current', action='store_true')
     parser.add_argument('--complete-backfill', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    days = [read_store(root/'data'/name, {}) for name in GOLD[:5]] if args.seed_current else []
+    days = [read_store(root/'data'/name, {}) for name in GOLD_DAYS] if args.seed_current else []
     from explorer_lease import writer
     with writer(client(), os.environ['R2_BUCKET']) as storage:
         if storage is None:

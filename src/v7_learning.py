@@ -313,7 +313,7 @@ def historical_picks(fixture):
     rates = ((measurement.get('probability_origins') or {}).get('final_v7') or {}).get('rates') or {}
     result = {}
     for pick in (fixture.get('triad') or {}).values():
-        if not pick or pick.get('forecast_sha256') != fixture.get('forecast_sha256'):
+        if not pick or pick.get('playable') is False or pick.get('forecast_sha256') != fixture.get('forecast_sha256'):
             continue
         key = pick['market_id']
         audit = (measurement.get('markets') or {}).get(key) or {}

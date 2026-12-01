@@ -41,6 +41,8 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         board = read_store(download(s3, bucket, index, 'data/arab_quote_day1.json', root))
+        archive = f'auditarchive/prematch_{yesterday}_v7.json'
+        if archive in index: download(s3,bucket,index,archive,root)
         if FILE in index: download(s3, bucket, index, FILE, root)
         history = read_store(root/FILE, {})
         seed = None

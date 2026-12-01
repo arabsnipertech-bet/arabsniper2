@@ -8,13 +8,13 @@ from tempfile import TemporaryDirectory
 from audit_storage import read_store
 from explorer_lease import writer
 from gold_explorer import project_match, publish, read
-from gold_storage import GOLD, client, previous_manifest, restore_subset
+from gold_storage import GOLD_DAYS, client, previous_manifest, restore_subset
 
 
 def main():
     storage, bucket = client(fast_restore=True), os.environ['R2_BUCKET']
     manifest = previous_manifest(storage, bucket)
-    paths = ['data/'+name for name in GOLD[:5]]
+    paths = ['data/'+name for name in GOLD_DAYS]
     if not all(path in manifest for path in paths):
         raise RuntimeError('Missing verified Gold days; Explorer unchanged')
     with TemporaryDirectory(prefix='explorer-presentation-') as folder:

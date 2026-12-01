@@ -1,7 +1,7 @@
 import {officialGoldRecords} from './explorer-official-records.mjs';
-import './gold-explorer-qualification.js?v=c09fb2393cf9';
+import './gold-explorer-qualification.js?v=fa75f6acd434';
 import {archiveLoader,currentPageHashes} from './explorer-loader.mjs?v=4c5be96bbe7b';
-import {categories,modes,text,numeric,romeDay,fresh,qualifiedTier,matches,rank,goalRows,goalMarketLabels,outcome,statistics,historyRows} from './explorer-core.mjs?v=bb564abb829c';
+import {categories,modes,text,numeric,romeDay,fresh,qualifiedTier,matches,rank,goalRows,goalMarketLabels,outcome,statistics,historyRows} from './explorer-core.mjs?v=846ee02175a9';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 $('numbersHelp').innerHTML=globalThis.ArabV7Qualification.help();
 const number=(v,d=2)=>numeric(v)?v.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
@@ -103,7 +103,7 @@ function cards(rows,node,options={}){
   const legacy=!row.choice_explanation&&row.confirmation;
   const facts=globalThis.ArabV7Qualification.chips(row,ctx)+(legacy?globalThis.ArabV7Qualification.render(row,{...ctx,compactFacts:true}):'')+
    (legacy&&row.observation_only?'':telemetry(row,stats));
-  return `<article class="selection" data-v7-slot="${esc(row.roles?.[0]||'')}"><div>${row.roles?.length && ['GOLD','PLATINUM'].includes(tier) && !row.observation_only ? `<span class="badge" data-tier="${tier}">${tier}</span> ` : ''}<span class="badge ${esc(row.category)}">${esc(row.observation_only?'BLU':categories[row.category]||'Archivio')}</span><p class="small">${esc(text(row.league))} · ${date(row.kickoff)}</p><h3>${esc(text(row.home))} — ${esc(text(row.away))}</h3>${quoteContext(row,{historical:Date.parse(row.kickoff)<=Date.now()})}${profile}</div><div><strong class="market">${esc(displayMarket(row)??row.label)}</strong>${facts}${proposalCoherence(row)}${row.roles?.length?`<p class="small selection-role" data-role-source="gold">${esc(row.roles.map(r=>roleNames[r]||r).join(', '))}</p>`:''}${row.outcome?`<b class="${row.outcome.win===1?'won':row.outcome.loss===1?'lost':''}">${esc(row.outcome.label)}</b>`:options.historical?'<span class="small">Esito non verificato</span>':''}</div><div class="numbers"><div><strong>${number(row.quote_state==='model_estimate'?row.model_fair_odd:row.odd)}</strong><small>${row.quote_state==='model_estimate'?'[Quota Equa V7]':row.official_original?'Quota ufficiale originale':options.historical?'Quota snapshot':fresh(row)?'Quota':'Quota storica / scaduta'}</small></div></div><div class="actions"><button data-detail="${key}">ⓘ Dettagli / Precedenti</button><button ${options.favorite?'data-remove':'data-favorite'}="${key}" aria-label="${options.favorite?'Rimuovi preferito':'Salva preferito'}">${options.favorite?'Rimuovi':'☆'}</button></div></article>`;
+  return `<article class="selection" data-level="${esc(tier||'')}" data-v7-slot="${esc(row.roles?.[0]||'')}"><div>${row.roles?.length && ['GOLD','PLATINUM'].includes(tier) && !row.observation_only ? `<span class="badge" data-tier="${tier}">${tier}</span> ` : ''}<span class="badge ${esc(row.category)}">${esc(tier==='NO_BET'?'⊘ NO BET':row.observation_only?'BLU':categories[row.category]||'Archivio')}</span><p class="small">${esc(text(row.league))} · ${date(row.kickoff)}</p><h3>${esc(text(row.home))} — ${esc(text(row.away))}</h3>${quoteContext(row,{historical:Date.parse(row.kickoff)<=Date.now()})}${profile}</div><div><strong class="market">${esc(displayMarket(row)??row.label)}</strong>${facts}${proposalCoherence(row)}${row.roles?.length?`<p class="small selection-role" data-role-source="gold">${esc(row.roles.map(r=>roleNames[r]||r).join(', '))}</p>`:''}${row.outcome?`<b class="${row.outcome.win===1?'won':row.outcome.loss===1?'lost':''}">${esc(row.outcome.label)}</b>`:options.historical?'<span class="small">Esito non verificato</span>':''}</div><div class="numbers"><div><strong>${number(row.quote_state==='model_estimate'?row.model_fair_odd:row.odd)}</strong><small>${row.quote_state==='model_estimate'?'[Quota Equa V7]':row.official_original?'Quota ufficiale originale':options.historical?'Quota snapshot':fresh(row)?'Quota':'Quota storica / scaduta'}</small></div></div><div class="actions"><button data-detail="${key}">ⓘ Dettagli / Precedenti</button><button ${options.favorite?'data-remove':'data-favorite'}="${key}" aria-label="${options.favorite?'Rimuovi preferito':'Salva preferito'}">${options.favorite?'Rimuovi':'☆'}</button></div></article>`;
  }).join('');
 }
 function render(){
@@ -120,8 +120,10 @@ function render(){
  }
  $('viewExplanation').textContent=goals?'Over e GG, alternati per mercato.':$('mode').value==='recommended'?'Le Consigliate Gold, in ordine di inizio.':$('mode').value==='markets'?'Scegli un mercato dall’indice.':$('mode').value==='best'?'Tutti i mercati, inclusi quelli avanzati.':'';
  const f=filters(),mode=$('mode').value,now=Date.now();let rows=state.rows.filter(r=>matches(r,f,now)&&(!state.focusFixture||r.fixture_id===state.focusFixture));
- if(mobileControls.matches&&$('ckTier').value)rows=rows.filter(r=>{
-  const tier=qualifiedTier(r,now,Date.parse(r.kickoff)<=now);return $('ckTier').value==='gold'?['GOLD','PLATINUM'].includes(tier):tier==='BLU';
+ if($('ckTier').value)rows=rows.filter(r=>{
+  const tier=qualifiedTier(r,now,Date.parse(r.kickoff)<=now);if(!r.roles?.length)return false;
+  if($('ckTier').value==='playable')return ['GOLD','PLATINUM','BLU'].includes(tier);
+  return $('ckTier').value==='gold'?['GOLD','PLATINUM'].includes(tier):tier==='BLU';
  });
  if(mode!=='search'&&mode!=='triad')rows=rows.filter(r=>!['opposed','inconsistent_gold_triad'].includes(r.coherence_status));
  if(!['search','triad','recommended'].includes(mode))rows=rows.filter(r=>fresh(r,now));
@@ -251,7 +253,7 @@ const mobileControls=matchMedia('(max-width:768px)');
 const advanced=document.getElementById('filters'), helpBox=$('numbersHelp');
 const quickDay=$('filterForm').elements.period, dayLabel=quickDay.closest('label'), dayNext=dayLabel.nextElementSibling;
 quickDay.setAttribute('form','filterForm');
-$('ckTier').onchange=()=>{state.limit=10;render();};
+$('ckTier').onchange=()=>{state.limit=10;$('mode').value='triad';action(loadCurrentView);};
 const helpHome=helpBox.parentElement, marketViews=document.querySelector('.market-views');
 const desktopHelp=helpBox.innerHTML;
 function layoutControls(){

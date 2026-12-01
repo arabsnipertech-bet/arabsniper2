@@ -196,7 +196,7 @@ class IntegrationTests(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('runner',Path(__file__).resolve().parents[1]/'src/3appdays_runner.py')
         r=importlib.util.module_from_spec(spec);spec.loader.exec_module(r)
         self.assertIn('--fast',r.build_command('fast'))
-        self.assertEqual(r.build_command('night',days=1)[-2:],['--days','5'])
+        self.assertEqual(r.build_command('night',days=1)[-2:],['--days','3'])
         from selection_policy import competition
         self.assertFalse(competition({'name':'Coppa Italia','country':'Italy','type':'Cup'})['allowed'])
         self.assertTrue(competition({'name':'UEFA Champions League','country':'World','type':'Cup'})['allowed'])

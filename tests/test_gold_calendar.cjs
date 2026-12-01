@@ -41,12 +41,12 @@ const files = dates => Object.fromEntries(dates.map((date,i)=>[`arab_quote_day${
   assert.equal(calls.filter(file=>file!=='arab_quote_model_research.json').length,2,'Only the expected slot and its date offset are downloaded');
   assert.equal(JSON.stringify(feeds),before,'Saved predictions and timestamps remain immutable');
   assert.equal((await context.loadCalendarDay(1,'2026-10-30')).file,'arab_quote_day3.json');
-  assert.equal((await context.loadCalendarDay(4,'2026-11-01')).file,'arab_quote_day5.json');
+  await assert.rejects(context.loadCalendarDay(4,'2026-11-01'),e=>e.code==='GOLD_DAY_PENDING');
   await assert.rejects(context.loadCalendarDay(5,'2026-11-02'),e=>e.code==='GOLD_DAY_PENDING');
   // Fast refresh has advanced only the first two slots; the later ones are older.
   feeds=files(['2026-10-29','2026-10-30','2026-10-30','2026-10-31','2026-11-01']);
   assert.equal((await context.loadCalendarDay(1,'2026-10-29')).shifted,false);
-  assert.equal((await context.loadCalendarDay(3,'2026-10-31')).file,'arab_quote_day4.json');
+  await assert.rejects(context.loadCalendarDay(3,'2026-10-31'),e=>e.code==='GOLD_DAY_PENDING');
   // Publication can move between GETs: fail visibly instead of using a wrong date.
   feeds=files(['2026-10-28','2026-10-30']);
   await assert.rejects(context.loadCalendarDay(1,'2026-10-29'),e=>e.code==='GOLD_DAY_PENDING');

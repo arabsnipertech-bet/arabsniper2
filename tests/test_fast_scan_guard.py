@@ -27,7 +27,7 @@ def feeds(root, scope=ORDINARY, start=START, finish=FINISH):
             'day': i, 'date': day, 'matches': [], 'updated_at': finish, 'refresh_status': 'ok',
             'universal_coverage': {'available_fixture_ids': 0, 'displayed_fixtures': 0,
                                    'coverage_basis': 'provider_schedule'}}))
-    for name in GOLD[5:]: (folder / name).write_text('{}')
+    for name in GOLD[3:]: (folder / name).write_text('{}')
     (folder / 'arab_quote_run_state.json').write_text(json.dumps({
         'mode': 'fast', 'status': 'ok', 'returncode': 0, 'started_at': start, 'generated_at': finish,
         'fast_scope': scope, 'days': len(dates),
@@ -48,15 +48,15 @@ class FakeStorage:
 
 
 class FastGuardTests(unittest.TestCase):
-    def test_force_requests_five_days_and_requires_verified_refresh(self):
+    def test_force_requests_two_days_and_requires_verified_refresh(self):
         with patch.dict('os.environ', {'ARAB_FORCE_FAST': 'true'}):
-            self.assertEqual(guard.fast_day_count(), 5)
+            self.assertEqual(guard.fast_day_count(), 2)
         with patch.dict('os.environ', {'ARAB_FORCE_FAST': 'false'}):
-            self.assertEqual(guard.fast_day_count(), 1)
-            self.assertEqual(guard.fast_day_count(EXTENDED), 3)
+            self.assertEqual(guard.fast_day_count(), 2)
+            self.assertEqual(guard.fast_day_count(EXTENDED), 2)
         with tempfile.TemporaryDirectory() as root:
             feeds(root, FORCED)
-            (Path(root) / 'data/arab_quote_day5.json').unlink()
+            (Path(root) / 'data/arab_quote_day2.json').unlink()
             with self.assertRaisesRegex(ValueError, 'all expected dates'):
                 guard.record_completion(root, START, NOW)
 
@@ -127,7 +127,7 @@ class FastGuardTests(unittest.TestCase):
 
     def test_workflow_guards_all_provider_and_publication_steps(self):
         workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/fast_scan.yml').read_text()
-        for name in ('Run Fast Scan', 'Refresh all five saved days to the active Gold policy (zero API calls)',
+        for name in ('Run Fast Scan', 'Refresh saved scan days to the active Gold policy (zero API calls)',
                      'Save verified state in private storage', 'Publish only public projections',
                      'Publish Fast Scan safely'):
             section = workflow.split('- name: ' + name + '\n', 1)[1].split('- name: ', 1)[0]
@@ -250,8 +250,8 @@ class FastGuardTests(unittest.TestCase):
             stack.enter_context(patch.object(runner, 'stream_process', side_effect=child))
             stack.enter_context(patch.object(engine.APIClient, '_get_page', provider))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            for hour, minute, scope, offsets in [(9, 0, ORDINARY, [0]), (15, 0, ORDINARY, [0]),
-                                                  (15, 30, EXTENDED, [1, 2]), (16, 30, ORDINARY, [0])]:
+            for hour, minute, scope, offsets in [(9, 0, ORDINARY, [0, 1]), (15, 0, ORDINARY, [0, 1]),
+                                                  (15, 30, EXTENDED, [1]), (16, 30, ORDINARY, [0, 1])]:
                 current = current.replace(hour=hour, minute=minute)
                 days = guard.window(current)
                 dates = []
@@ -264,15 +264,15 @@ class FastGuardTests(unittest.TestCase):
                 self.assertEqual([day['date'] for day in dashboard['days']], days)
                 self.assertEqual(dashboard['api_health']['requests_this_run'], len(dates))
                 if hour == 9:
-                    self.assertEqual(dashboard['days'][1]['sentinel'], 'unchanged future data')
-                    self.assertTrue(guard.read_store(data/'arab_quote_selections_day2.json')['sentinel'])
+                    self.assertEqual(dashboard['days'][2]['refresh_status'], 'awaiting_night')
+                    self.assertEqual(dashboard['days'][1]['refresh_status'],'ok')
                 if hour == 15 and minute == 0:
                     day1 = (data/'arab_quote_day1.json').read_bytes()
                 if scope == EXTENDED:
                     self.assertEqual((data/'arab_quote_day1.json').read_bytes(), day1)
-                    future = [(data/f'arab_quote_day{i}.json').read_bytes() for i in (2, 3)]
+                    future = [(data/f'arab_quote_day{i}.json').read_bytes() for i in (3,)]
                 if hour == 16:
-                    self.assertEqual([(data/f'arab_quote_day{i}.json').read_bytes() for i in (2, 3)], future)
+                    self.assertEqual([(data/f'arab_quote_day{i}.json').read_bytes() for i in (3,)], future)
 
 
 if __name__ == '__main__': unittest.main()

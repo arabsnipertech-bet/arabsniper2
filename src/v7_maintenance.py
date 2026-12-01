@@ -98,15 +98,21 @@ def complete_price_pages(api, fid, can_request):
             'collection': {'complete': True, 'pages_fetched': pages, 'pages_total': pages}}
 
 
+def price_boards(root, now):
+    today = now.astimezone(ROME).date()
+    for offset in range(2):
+        path = Path(root) / f'data/arab_quote_day{offset+1}.json'
+        day = read_store(path,{})
+        if day.get('date') == str(today + timedelta(days=offset)):
+            yield path,day
+
+
 def incremental(root, api=None, clock=local_now, budget=65):
     root, now = Path(root), clock()
     if not price_window(root, now) or budget <= 0:
         return 0
-    path = root/'data/arab_quote_day1.json'
-    day = read_store(path, {})
-    if day.get('date') != now.astimezone(ROME).date().isoformat():
-        return 0
-    targets = upcoming_targets(day, now)
+    boards = list(price_boards(root,now))
+    targets = [match for _,day in boards for match in upcoming_targets(day,now)]
     if not targets:
         return 0
     if api is None:
@@ -159,7 +165,8 @@ def incremental(root, api=None, clock=local_now, budget=65):
     if refreshed:
         prices.save_openings(targets, utc(clock()))
         write_store(state_path, state)
-        write_store(path, day)
+        for path,day in boards:
+            write_store(path,day)
     return refreshed
 
 
@@ -180,9 +187,9 @@ def price_pass(storage, bucket, root, budget, clock=local_now):
     if not required.issubset(index):
         raise ValueError('Incomplete incremental Gold checkpoint')
     restore_subset(storage, bucket, root, index, required | (optional & index.keys()))
-    current = read_store(root/'data/arab_quote_day1.json', {})
+    now = clock()
     restore_for_fixtures(storage, bucket, root, index,
-                         [m['fixture']['fixture_id'] for m in upcoming_targets(current, clock())])
+                         [m['fixture']['fixture_id'] for _,day in price_boards(root,now) for m in upcoming_targets(day,now)])
     count = incremental(root, clock=clock, budget=budget)
     if not count:
         return 0
@@ -194,7 +201,7 @@ def price_pass(storage, bucket, root, budget, clock=local_now):
         raise RuntimeError('Private checkpoint advanced during the price refresh')
     paths = required | {'data/arab_quote_history.json'}
     paths.update(path.relative_to(root).as_posix() for path in journals)
-    paths.update(p.relative_to(root).as_posix() for p in (root/'data').glob('arab_quote_selections_day[1-5].json'))
+    paths.update(p.relative_to(root).as_posix() for p in (root/'data').glob('arab_quote_selections_day[1-3].json'))
     paths.update(p.relative_to(root).as_posix() for p in (root/'data').glob(PRICE_HISTORY_PREFIX+'*.json'))
     paths.add('data/'+OPENING_SNAPSHOT)
     publish(storage, bucket, root, selected_paths=sorted(paths))

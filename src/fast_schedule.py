@@ -8,7 +8,7 @@ ON_HOUR = '0 6-21/3 * * *'
 HALF_HOUR = '30 7-22/3 * * *'
 AFTERNOON = '30 15 * * *'
 ORDINARY, EXTENDED, FORCED = 'ordinary', 'extended', 'forced'
-DAY_COUNT = {ORDINARY: 1, EXTENDED: 3, FORCED: 5}
+DAY_COUNT = {ORDINARY: 2, EXTENDED: 2, FORCED: 2}
 INTERVAL = timedelta(minutes=90)
 
 

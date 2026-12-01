@@ -2274,7 +2274,7 @@ def main() -> None:
             log("❌ Formato --date non valido. Usa YYYY-MM-DD")
             raise SystemExit(2)
 
-    days = 2 if args.fast else 1 if args.today else 5 if args.night else max(1, min(args.days, 7))
+    days = 2 if args.fast else 1 if args.today else 3 if args.night else max(1, min(args.days, 7))
     excluded = sorted(DEFAULT_EXCLUDED_COUNTRIES - set(args.include_country))
     output = scan_dates(client, get_target_dates(start, days), excluded)
 
@@ -3348,11 +3348,11 @@ def main() -> None:
             explicit_slot(args.fast_slot, client.fast_scope, planned_at)
         start = planned_at.date()
         days = fast_day_count(client.fast_scope)
-        align_fast_window(DATA_DIR, get_target_dates(start, 5))
+        align_fast_window(DATA_DIR, get_target_dates(start, 3))
         if client.fast_scope == EXTENDED and reuse_today(PROJECT_ROOT, planned_at):
             reused_dates = [start.isoformat()]
     else:
-        days = 1 if args.today else 5 if args.night else max(1, min(args.days, 7))
+        days = 1 if args.today else 3 if args.night else max(1, min(args.days, 7))
     dates = get_target_dates(start, days)
     collected_dates = dates[len(reused_dates):]
     client.fast_day_offset = len(reused_dates)
@@ -3382,7 +3382,7 @@ def main() -> None:
     if args.fast:
         fresh = {day['date']: day for day in output['days']}
         output['days'] = [fresh[day] if day in fresh else read_json(DATA_DIR / f'arab_quote_day{i}.json', {})
-                          for i, day in enumerate(get_target_dates(start, 5), 1)]
+                          for i, day in enumerate(get_target_dates(start, 3), 1)]
         output['fast_scan'] = {'scope': client.fast_scope, 'dates': dates, 'collected_dates': collected_dates,
                                'reused_dates': reused_dates, 'planned_at': planned_at.isoformat()}
         output['api_health']['requests_this_run'] = client.request_count
