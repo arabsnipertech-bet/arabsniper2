@@ -179,8 +179,8 @@ def recovery_files(root, paths):
 def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=False, recheck_results=False,
             existing_forecasts=False):
     ensure_recoverable_day(day)
-    if not 1 <= (now.astimezone(TZ).date() - day).days <= 14:
-        raise ValueError('Recovery requires a closed Rome date within 14 days')
+    if not 1 <= (now.astimezone(TZ).date() - day).days <= LOOKBACK_DAYS:
+        raise ValueError(f'Recovery requires a closed Rome date within {LOOKBACK_DAYS} days')
     index = previous_manifest(storage, bucket)
     if complete_day(index, day) and not refresh:
         status = recovery_status(day)

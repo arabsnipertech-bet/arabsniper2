@@ -1,5 +1,5 @@
 import copy
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from io import BytesIO
 import json
 import os
@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'src'), str(ROOT/'auditor')]
+from audit_official_scores import LOOKBACK_DAYS
 from audit_storage import read_store, write_store
 from gold_storage import collect, previous_manifest, sha, write_manifest
 from recover_daily import FORECASTS, checkpoint_sources, install, prepare, report_path, source_set
@@ -149,6 +150,21 @@ class DailyRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'sources changed'):
                 install(storage,'test',Path(dest),DAY,digest,NOW)
             self.assertEqual(storage.objects['state/current.json'],pointer)
+
+    def test_prepare_uses_the_same_closed_day_window_as_the_planner(self):
+        now = datetime.fromisoformat('2026-12-02T04:05:00+01:00')
+        for age in (18, LOOKBACK_DAYS):
+            day = now.date() - timedelta(days=age)
+            with self.subTest(day=day), TemporaryDirectory() as work:
+                with patch('recover_daily.previous_manifest', side_effect=LookupError('manifest read')) as read:
+                    with self.assertRaisesRegex(LookupError, 'manifest read'):
+                        prepare(None, 'test', Path(work), day, now)
+                    read.assert_called_once()
+        for age in (-1, 0, LOOKBACK_DAYS + 1):
+            with self.subTest(age=age), patch('recover_daily.previous_manifest') as read:
+                with self.assertRaisesRegex(ValueError, 'closed Rome date'):
+                    prepare(None, 'test', None, now.date() - timedelta(days=age), now)
+                read.assert_not_called()
 
     def test_discontinued_dates_are_rejected_before_storage_or_provider_access(self):
         now = datetime.fromisoformat('2026-11-13T08:00:00+01:00')
