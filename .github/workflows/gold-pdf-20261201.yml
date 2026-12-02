@@ -13,9 +13,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: pip -q install boto3 cryptography
+      - run: pip -q install boto3 cryptography ijson
       - name: Read the saved Gold cards for 1 December
         env:
+          R2_BUCKET: arabsniper-gold
           R2_ACCOUNT_ID: dfdb02b4139b31c0ab4456a50eb371a2
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
