@@ -632,6 +632,18 @@ assert.equal((triadHtml.match(/data-v7-slot=/g)||[]).length,3);
 assert.equal((triadHtml.match(/data-mx-origin-tooltip=/g)||[]).length,0,'Cards keep numerical evidence; the audit origin stays in the saved payload');
 for(const label of ['● GOLD','Over 1,5 ST','[2° TEMPO]','54,0%','EV +13,4%'])
  assert(triadHtml.includes(label),label);
+assert.match(triadHtml,/data-mx-sim-toggle[^>]*aria-expanded="false"/);
+assert.doesNotMatch(triadHtml,/class="mx-sim-svg"/,'The Cartesian SVG is lazy until the card is opened');
+const simSnapshot=JSON.stringify(triadMatch),simView=api.publishedView(triadMatch);
+const simMarkets=api.simulatorMarkets(triadMatch,simView);
+assert.equal(simMarkets.find(item=>item.id==='st-goals').probability,.54);
+assert.equal(api.simulatorItems(triadMatch,'curve',simMarkets,'ft').length,5);
+assert.equal(api.simulatorItems(triadMatch,'curve',simMarkets,'pt').length,3);
+assert.equal(api.simulatorItems(triadMatch,'curve',simMarkets,'st').length,3);
+assert.equal(api.simulatorItems(triadMatch,'result',simMarkets).length,6);
+assert.equal(api.simulatorItems(triadMatch,'combo',simMarkets).length,4);
+api.alternativesForRole(triadMatch,simView,'most_probable');
+assert.equal(JSON.stringify(triadMatch),simSnapshot,'Simulator market extraction is read-only');
 assert.equal((triadHtml.match(/Nessun mercato idoneo/g)||[]).length,1);
 assert.match(triadHtml,/In attesa di una singola con quota bookmaker/);
 const evidenceMatch=structuredClone(triadMatch),evidenceMatrix=evidenceMatch.multimarket.matrix;
@@ -786,3 +798,4 @@ for(const status of ['HT','2H','FT']){
  const match={fixture:{live:{status,halftime:{home:0,away:0}}}};
  assert.equal(api.triadSettlement(match,{kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5}),'lost');
 }
+
