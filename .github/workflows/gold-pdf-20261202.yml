@@ -1,0 +1,54 @@
+name: Private Gold PDF capture
+on:
+  push:
+    branches: [ops/gold-pdf-20261202]
+    paths: [.github/workflows/gold-pdf-20261202.yml]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pip -q install boto3 cryptography ijson
+      - name: Read the saved Gold cards for 2 December
+        env:
+          R2_BUCKET: arabsniper-gold
+          R2_ACCOUNT_ID: dfdb02b4139b31c0ab4456a50eb371a2
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          PYTHONPATH: src:auditor
+        run: |
+          python - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          from gold_storage import client
+          from published_gold_export import encrypt_report
+          from gold_history_publish import download
+          from audit_storage import read_store
+          from tempfile import TemporaryDirectory
+          day='2026-12-02'
+          s=client(); bucket='arabsniper-gold'
+          obj=json.loads(s.get_object(Bucket=bucket,Key='arab_quote_day1.json')['Body'].read())
+          archive=next((v for v in [obj.get('previous_day'),obj.get('current_day_archive')] if v and v.get('date')==day),None)
+          if not archive:
+              index=json.loads(s.get_object(Bucket=bucket,Key='state/current.json')['Body'].read())['files']
+              with TemporaryDirectory() as d:
+                  file=download(s,bucket,index,'data/arab_quote_history.json',Path(d))
+                  archive=read_store(file)['days'][day]
+          assert archive['date']==day and archive['matches']
+          code="""const fs=require('fs'),mx=require('./web/lateral-matrix.js'),p=JSON.parse(fs.readFileSync(0,'utf8'));
+          const cards=mx.selectMatches(p).filter(m=>m.multimarket?.matrix?.v7?.triad).map(m=>{
+          const score=mx.regulationScore(m.fixture);return mx.card(m,{liveBadge:()=>score?score.join(' – '):''});});
+          if(!cards.length)throw Error('No archived triad cards');
+          process.stdout.write(JSON.stringify(cards));"""
+          cards=json.loads(subprocess.run(['node','-e',code],input=json.dumps(archive),text=True,capture_output=True,check=True).stdout)
+          Path('recipient.pem').write_text("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp1VpGBqhHonOyrSZ1A1k\nVOKGGBp52OcTAL+n8QvZM8cfgcEgk02GzpVyu4wjOCrzPHtSkEMsOWa503FCjVX4\n2lyuMN3x222LSAw9SwnLgCW+Dmxa7kFBif7YWRISgFfckVS21c0pXx1V7uqeb6Eg\ncHTCwIpbGoAl6K4QXidW/pWnM2RN/x7hYf3in33J48cJ6vPpeajoDevhcVHAhGlw\nKTpZtpnHCQNXXW/mzthDGFc1d+HdDRDCfPswfh+9uvfVH9Gd/AbPEUaS4CDa7OId\n0m7l/QrEZEfyB6sTeWgowYPItMkeDLcFr9yRPCrMeCWUUfgljSnl1pwxEwVf1fhk\neh4HJ6M4ngfbblonnsrm5F6Atz4VjMU4MOY4wOXYtn7CHuQCvX8uK0E3bIMSPI2A\nsm47AUOmAiv2dyA/TS4H3pPa14hpeR0OkxXR/wfrdYt8T9N7ujyFltiPdTXbCMeG\nU+20TUkQTRiMkCFY24msYs9wzQ7i0TAUUq/9MVdIcVgXAgMBAAE=\n-----END PUBLIC KEY-----\n")
+          encrypt_report({'date':day,'cards':cards},'recipient.pem','sealed/cards.json')
+          blob=Path('sealed/cards.json').read_text()
+          print('Captured cards:',len(cards))
+          for i in range(0,len(blob),3000): print('SEALED_CARD_PART',i,blob[i:i+3000])
+          PY
