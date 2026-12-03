@@ -30,7 +30,7 @@ def trace_snapshot(snapshot, sources, profiles):
     snapshot['measurement'] = trace
     if 'triad_commitments' in snapshot:
         snapshot['triad_commitments'] = deepcopy(snapshot['triad_commitments'])
-    for slot in (snapshot.get('triad_commitments') or {}).values():
+    for role, slot in (snapshot.get('triad_commitments') or {}).items():
         # Previously fixed slots keep their own evidence; never fill an absent
         # original P using today's P, even if the market name is unchanged.
         if slot.get('captured_at') != snapshot['captured_at']:
@@ -42,6 +42,16 @@ def trace_snapshot(snapshot, sources, profiles):
                     kickoff=snapshot['kickoff'], prematch_evidence_sha256=evidence_sha,
                     probability_origin='final_v7', quote=deepcopy(row.get('quote')),
                     raw_probability=row.get('raw'), statistical_probability=row.get('statistics'))
+        signal = (snapshot.get('triad') or {}).get(role) or {}
+        if signal.get('market_id') == slot['market_id'] and signal.get('odd') == slot['odd']:
+            source = sources.get(row.get('source_market_id')) or {}
+            for field in ('tier', 'badge', 'horizon_label', 'choice_explanation', 'ev'):
+                if field in signal:
+                    slot[field] = deepcopy(signal[field])
+            slot.update(probability_pct=100 * slot['probability'] if slot['probability'] is not None else None,
+                        selected_market_fair_pct=source.get('selected_market_fair_pct'),
+                        selected_margin_pct=source.get('selected_margin_pct'),
+                        rates=deepcopy(snapshot.get('rates')), statistics=deepcopy(snapshot.get('statistics')))
     instrument(snapshot, sources, profiles)
 
 

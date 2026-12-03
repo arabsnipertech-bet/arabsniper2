@@ -368,3 +368,5 @@ body[data-gold-design] .mx-card.mx-compact h3{font-size:21px;margin-bottom:0}
 @keyframes mx-card-result-glow{0%,100%{filter:brightness(1)}50%{filter:brightness(1.18)}}
 @media(prefers-reduced-motion:reduce){.mx-triad li[data-v7-slot]:has(.mx-triad-outcome){animation:none}}
 
+
+.mx-triad .mx-frozen-state{display:block;color:#bcc9d8;font-weight:600;line-height:1.4}

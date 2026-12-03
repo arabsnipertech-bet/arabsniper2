@@ -520,6 +520,24 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    await modal.getByText('MERCATO IN OSSERVAZIONE',{exact:true}).tap();
    await tooltip.waitFor({state:'hidden'});
   }finally{await mobile.close();}
+  const withdrawnPayload=structuredClone(activePayload), fm=withdrawnPayload.matches[0].multimarket.matrix;
+  const slot=fm.v7.triad.high_odds_shot;
+  const removed=fm.rows.find(r=>r.id===slot.source_market_id);
+  fm.v7.triad_commitments={high_odds_shot:{...slot,market_id:JSON.stringify(removed.spec),label:'GG PT',
+   captured_at:fm.v7.captured_at,probability_pct:21,selected_market_fair_pct:20,selected_margin_pct:4,
+   rates:fm.v7.rates,choice_explanation:{policy_id:'fixture',certification:{pattern_sample_n:9}}}};
+  fm.rows=fm.rows.filter(r=>r!==removed);
+  for(const width of [390,1280]){
+   const check=await matrixPage(browser,withdrawnPayload,{viewport:{width,height:844},isMobile:width===390});
+   try{
+    const row=check.locator('.mx-card [data-v7-slot="high_odds_shot"]');
+    for(const text of ['Quota da aggiornare','Quota congelata','GOLD','GG PT','5,50','21,0%','+1,0%','Aggio 4%','Pattern in raccolta']){
+     assert((await row.innerText()).includes(text),text);
+    }
+    await row.locator('.ck-slot-detail summary').click();
+    assert(await row.locator('.ck-slot-detail[open]').isVisible());
+   }finally{await check.close();}
+  }
   const unavailable=structuredClone(activePayload);
   for(const role of Object.keys(unavailable.matches[0].multimarket.matrix.v7.triad)){
    unavailable.matches[0].multimarket.matrix.v7.triad[role]={tier:'NO_BET',market_id:null,playable:false,

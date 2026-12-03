@@ -657,11 +657,17 @@ const committed=structuredClone(triadMatch);
 committed.multimarket.matrix.v7.triad_commitments={most_probable:{
  market_id:JSON.stringify(triadRow.spec),label:'Over 1,5 ST',odd:2.10,captured_at:triadAt
 }};
+Object.assign(committed.multimarket.matrix.v7.triad_commitments.most_probable,{
+ tier:'GOLD',probability_pct:56,selected_market_fair_pct:54,selected_margin_pct:4,rates:{home_st:.8,away_st:.7}
+});
 const committedHtml=api.card(committed,{});
+for(const value of ['Quota congelata','56,0%','+2,0%','Aggio 4%','1,50','Dettagli / Precedenti'])
+ assert(committedHtml.includes(value),value);
+
 assert.match(committedHtml,/Over 1,5 ST/);
 assert.match(committedHtml,/Mercato fissato il/);
 assert.match(committedHtml,/Quota da aggiornare/);
-assert.doesNotMatch(committedHtml,/<strong>2,10<\/strong>/);
+assert.match(committedHtml,/<strong>2,10<\/strong>/);
 
 // The withdrawn clock is history, never proof that no earlier analysis existed.
 for(const status of ['provisional','frozen','stale','late']){

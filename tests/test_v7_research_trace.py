@@ -67,6 +67,12 @@ class ResearchTrace(unittest.TestCase):
         # Pricing is the pre-existing mutation; measurement adds no change to sources.
         self.assertEqual(before['rates'],a['rates'])
         for slot in measured['triad_commitments'].values():
+            source = next(r for r in a['matrix']['rows'] if r['id']==measured['markets'][slot['market_id']]['source_market_id'])
+            self.assertEqual(slot['selected_market_fair_pct'],source.get('selected_market_fair_pct'))
+            self.assertEqual(slot['selected_margin_pct'],source.get('selected_margin_pct'))
+            self.assertEqual(slot['rates'],measured['rates'])
+            self.assertEqual(slot['probability_pct'],100*slot['probability'])
+            self.assertIn('horizon_label',slot)
             self.assertEqual(slot['probability'],measured['markets'][slot['market_id']]['calibrated'])
             self.assertEqual((slot['fixture_id'],slot['kickoff'],slot['captured_at']),('321',START,AT))
             self.assertEqual(archived_choice(slot,measured)['forecast_sha256'],measured['sha256'])
