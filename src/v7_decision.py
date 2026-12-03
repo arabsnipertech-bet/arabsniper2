@@ -1390,10 +1390,22 @@ def strict_triad(records, rates, favorite):
     raise ValueError('No complete coherent V7 triad from the permitted market lists')
 
 
+def _unfavorable_price(event, row, records):
+    opposite = records.get(row.get('opposite_market'),{})
+    adverse = (event in (GOAL['over35_ft'],GOAL['over25_ft'],GOAL['over15_ht'],GG)
+               and finite(row.get('ev')) and row['ev'] <= -.08
+               and (opposite.get('calibrated',0) >= .52 or (row.get('opposite_ev') or 0) > 0))
+    return adverse or (finite(row.get('ev')) and row['ev'] <= -.10
+                       and (row['features'].get('margin_pct') or 0) > 8)
+
+
 def _ranked_election(records, rates, favorite, certified):
+    from v7_patterns import PERIOD
     from v7_triad import in_band
     ft = rates['home_ft'] + rates['away_ft']
     ht = rates['home_ht'] + rates['away_ht']
+    over25_odd = records.get(GOAL['over25_ft'], {}).get('odd')
+    cheap_over = finite(over25_odd) and over25_odd < 1.50
     used = set()
     active = []
     primary = None
@@ -1410,6 +1422,12 @@ def _ranked_election(records, rates, favorite, certified):
             spec = json.loads(event)
             if primary in (UNDER15_PT,UNDER35_FT) and spec['period']==json.loads(primary)['period'] and spec['side']=='over':
                 continue
+            if role == 'recommended_alternative':
+                if event == GOAL['over15_ht'] and ht < 1.25:
+                    continue
+                if event == GOAL['over35_ft'] and (ft < PERIOD['ft'][2] or not finite(row.get('fair'))
+                                                   or row['calibrated'] < row['fair']):
+                    continue
             if nested and event == GOAL['over35_ft']:
                 if not (finite(row.get('ev')) and row['ev'] >= 0 or key in certified):
                     continue
@@ -1422,6 +1440,19 @@ def _ranked_election(records, rates, favorite, certified):
         # Recheck the executable bookmaker quote, including equivalent-price upgrades.
         priced = [choice for choice in eligible if choice[0][0] < 2
                   and finite(records[choice[1]].get('odd')) and in_band(role, records[choice[1]]['odd'])]
+        if role in ('most_probable', 'recommended_alternative'):
+            def priority(choice):
+                _, key, event = choice
+                if role == 'most_probable':
+                    group = (0 if cheap_over and event == BOTH_GOALS else
+                             1 if event in (GOAL['over25_ft'], GG_FT, RESULTS['1'], RESULTS['2']) else
+                             3 if event == GOAL['over15_sh'] else 2)
+                else:
+                    group = (0 if event == GOAL['over15_ht'] else
+                             1 if event in (GOAL['over25_ft'], GG_FT, GOAL['over35_ft']) else
+                             3 if event == GOAL['over15_sh'] else 2)
+                return _unfavorable_price(event, records[key], records), group
+            priced.sort(key=priority)
         rank, key, event = (priced or eligible or [((2,), None, None)])[0]
         if (role == 'high_odds_shot' and priced and event in (RESULTS['1'], RESULTS['2'])
                 and records[key]['odd'] > 7.50):
@@ -1434,7 +1465,8 @@ def _ranked_election(records, rates, favorite, certified):
                 if market == GG and (not 3.50 <= candidate['odd'] <= 6.50 or ht < 1.05):
                     continue
                 if (candidate.get('supported') and candidate.get('quote') and finite(candidate.get('fair'))
-                        and candidate['calibrated'] >= candidate['fair']):
+                        and candidate['calibrated'] >= candidate['fair']
+                        and not _unfavorable_price(market, candidate, records)):
                     replacements.append(choice)
             if not replacements:
                 yield role,rank,None,None,'Quota fuori fascia',False
@@ -1454,14 +1486,9 @@ def _ranked_election(records, rates, favorite, certified):
             yield role,rank,None,None,'Nessuna quota in fascia',False
             continue
         row = records[key]
-        opposite = records.get(row.get('opposite_market'),{})
-        adverse = (event in (GOAL['over35_ft'],GOAL['over25_ft'],GOAL['over15_ht'],GG)
-                   and finite(row.get('ev')) and row['ev'] <= -.08
-                   and (opposite.get('calibrated',0) >= .52 or (row.get('opposite_ev') or 0) > 0))
         if finite(row.get('odd')) and row['odd'] < 1.45:
             reason = 'Quota bassa'
-        elif not reason and (adverse or finite(row.get('ev')) and row['ev'] <= -.10
-                             and (row['features'].get('margin_pct') or 0) > 8):
+        elif not reason and _unfavorable_price(event, row, records):
             reason = 'Prezzo sfavorevole'
         used.add(event)
         if not reason:

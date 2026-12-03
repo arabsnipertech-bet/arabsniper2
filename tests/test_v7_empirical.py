@@ -228,7 +228,7 @@ class LinearElectionTests(unittest.TestCase):
     def election(self, ft=3, shot=6, ev=-.02, certified=False, alternate=True):
         from v7_decision import linear_election, UNDER25_FT, UNDER15_PT, RESULTS
         def row(odd, probability, ev):
-            return dict(odd=odd, calibrated=probability, ev=ev, model_fair_odd=1/probability,
+            return dict(odd=odd, calibrated=probability, fair=probability, ev=ev, model_fair_odd=1/probability,
                         features=dict(margin_pct=5.,without_peak_pct=88))
         over35 = GOAL['over35_ft']
         rows = {GOAL['over25_ft']:row(1.7,.64,.088),over35:row(2.4,.42,ev),
@@ -245,6 +245,52 @@ class LinearElectionTests(unittest.TestCase):
         self.assertEqual(self.election(ev=0)[1][3],GOAL['over35_ft'])
         self.assertEqual(self.election(certified=True)[1][3],GOAL['over35_ft'])
         self.assertIsNotNone(self.election(alternate=False)[1][4])
+
+    def test_ft_combo_and_second_half_priorities(self):
+        from v7_decision import BOTH_GOALS, GG_FT, linear_election
+        rates = dict(home_ft=1.5, away_ft=1.5, home_ht=.7, away_ht=.6)
+        over, pt, st = (GOAL[k] for k in ('over25_ft', 'over15_ht', 'over15_sh'))
+        def pick(rows):
+            return [r[3] for r in linear_election(rows,rates,None,set())]
+        market = StrictSlotElection.market
+        rows = {over:market(1.49,.62), BOTH_GOALS:market(1.8,.55), st:market(2.,.8)}
+        self.assertEqual(pick(rows)[:2], [BOTH_GOALS, st])
+        rows[over]['odd'] = 1.50
+        self.assertEqual(pick(rows)[0], over)
+        rows = {over:market(1.7,.6), pt:market(2.4,.4), GG_FT:market(2.1,.42), st:market(2.2,.8)}
+        self.assertEqual(pick(rows)[:2], [over, pt])
+        rows[pt].update(ev=-.12, opposite_ev=.1)
+        self.assertEqual(pick(rows)[1], GG_FT)
+        rates.update(home_ht=.55,away_ht=.55)
+        rows[pt].update(ev=.05)
+        self.assertEqual(pick(rows)[1], GG_FT)
+        del rows[GG_FT]
+        self.assertEqual(pick(rows)[1], st)
+
+    def test_unused_ft_at_recommended_lower_boundary_beats_second_half(self):
+        from v7_decision import RESULTS, linear_election
+        market = StrictSlotElection.market
+        rates = dict(home_ft=1.5, away_ft=1.5, home_ht=.55, away_ht=.55)
+        over, st = GOAL['over25_ft'], GOAL['over15_sh']
+        rows = {RESULTS['1']:market(1.7,.75), over:market(1.85,.55), st:market(2.0,.90)}
+        for odd, expected in ((1.85,over),(1.84,st)):
+            rows[over]['odd'] = odd
+            slots = list(linear_election(rows,rates,None,set()))
+            self.assertEqual([slot[3] for slot in slots[:2]], [RESULTS['1'],expected])
+
+    def test_recommended_over35_requires_high_lambda_and_nonnegative_edge(self):
+        from v7_decision import linear_election
+        over, st = GOAL['over35_ft'], GOAL['over15_sh']
+        rows = {over:dict(StrictSlotElection.market(2.6,.4), fair=.4),
+                st:StrictSlotElection.market(2.2,.55)}
+        def recommended(ft):
+            rates = dict(home_ft=ft/2,away_ft=ft/2,home_ht=.6,away_ht=.6)
+            return list(linear_election(rows,rates,None,set()))[1][3]
+        self.assertEqual(recommended(2.65), over)
+        self.assertEqual(recommended(2.64), st)
+        for fair in (.401,None):
+            rows[over]['fair'] = fair
+            self.assertEqual(recommended(3), st)
 
     def test_shot_result_cap_is_inclusive(self):
         from v7_decision import RESULTS
