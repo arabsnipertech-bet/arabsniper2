@@ -1423,6 +1423,24 @@ def _ranked_election(records, rates, favorite, certified):
         priced = [choice for choice in eligible if choice[0][0] < 2
                   and finite(records[choice[1]].get('odd')) and in_band(role, records[choice[1]]['odd'])]
         rank, key, event = (priced or eligible or [((2,), None, None)])[0]
+        if (role == 'high_odds_shot' and priced and event in (RESULTS['1'], RESULTS['2'])
+                and records[key]['odd'] > 7.50):
+            replacements = []
+            for choice in priced:
+                _, candidate_key, market = choice
+                candidate = records[candidate_key]
+                if market not in (GG, GOAL['over25_sh'], GOAL['over35_ft']):
+                    continue
+                if market == GG and (not 3.50 <= candidate['odd'] <= 6.50 or ht < 1.05):
+                    continue
+                if (candidate.get('supported') and candidate.get('quote') and finite(candidate.get('fair'))
+                        and candidate['calibrated'] >= candidate['fair']):
+                    replacements.append(choice)
+            if not replacements:
+                yield role,rank,None,None,'Quota fuori fascia',False
+                continue
+            # GG PT has priority. The two Overs retain their existing ranking.
+            rank, key, event = min(replacements, key=lambda choice: choice[2] != GG)
         pt = bool(event and json.loads(event)['period'] == 'ht')
         reason = None
         if ft < 2.40 or pt and ht < 1.05:

@@ -246,12 +246,34 @@ class LinearElectionTests(unittest.TestCase):
         self.assertEqual(self.election(certified=True)[1][3],GOAL['over35_ft'])
         self.assertIsNotNone(self.election(alternate=False)[1][4])
 
-    def test_long_price_is_only_available_to_shot(self):
+    def test_shot_result_cap_is_inclusive(self):
         from v7_decision import RESULTS
-        self.assertEqual(self.election()[2][3:5],(RESULTS['2'],None))
-        picks=self.election(shot=22,alternate=False)
-        self.assertEqual(picks[2][3:5],(RESULTS['2'],None))
+        self.assertEqual(self.election(shot=7.50)[2][3:5],(RESULTS['2'],None))
+        picks=self.election(shot=7.51,alternate=False)
+        self.assertEqual(picks[2][3:5],(None,'Quota fuori fascia'))
         self.assertEqual(picks[1][3:5],(None,'Nessuna quota in fascia'))
+
+    def test_extreme_result_replacements_require_book_statistics_and_market_fair(self):
+        from v7_decision import RESULTS, linear_election
+        rates = dict(home_ft=1.6, away_ft=1.5, home_ht=.7, away_ht=.6)
+        over = GOAL['over25_sh']
+        for result in (RESULTS['1'], RESULTS['2']):
+            rows = {key:dict(StrictSlotElection.market(odd, p), supported=True,
+                             fair=p, quote={'bookmaker_id': 1})
+                    for key,odd,p in ((result,50.,.25),(GG,3.50,.25),(over,5.,.40))}
+            def shot():
+                return list(linear_election(rows,rates,None,set()))[-1][3:5]
+            self.assertEqual(shot(),(GG,None))
+            for changes in ({'odd':6.50}, {'odd':6.51}, {'odd':3.49}, {'fair':.251},
+                            {'fair':None}, {'supported':False}, {'quote':None}):
+                with self.subTest(result=result, changes=changes), patch.dict(rows[GG],changes):
+                    expected = GG if changes == {'odd':6.50} else over
+                    self.assertEqual(shot(),(expected,None))
+            del rows[GG]
+            with patch.dict(rows[over],fair=None):
+                self.assertEqual(shot(),(None,'Quota fuori fascia'))
+            rows[GOAL['over35_ft']] = rows.pop(over)
+            self.assertEqual(shot(),(GOAL['over35_ft'],None))
 
 class ExecutablePriceTests(unittest.TestCase):
     def test_isolated_price_uses_an_actual_book_and_one_book_remains_valid(self):
@@ -262,7 +284,7 @@ class ExecutablePriceTests(unittest.TestCase):
             self.assertEqual(chosen,prices[odds.index(expected)])
 
 class VisselKobeRegression(unittest.TestCase):
-    def test_vissel_kobe_newcastle_jets_away_22_only_in_shot(self):
+    def test_vissel_kobe_newcastle_jets_extreme_away_is_excluded(self):
         from matrix_quotes import executable_offers
         from v7_decision import RESULTS, linear_election
         # Public prematch card: FT lambda 3.82, PT 1.64, away P 6.2%.
@@ -276,4 +298,4 @@ class VisselKobeRegression(unittest.TestCase):
                        RESULTS['2']:StrictSlotElection.market(away,.062)}
             slots = {role:(key,reason) for role,_,key,_,reason,_ in linear_election(records,rates,1.15,set())}
             self.assertEqual(slots['recommended_alternative'],(None,'Nessuna quota in fascia'))
-            self.assertEqual(slots['high_odds_shot'],(RESULTS['2'],None))
+            self.assertEqual(slots['high_odds_shot'],(None,'Quota fuori fascia'))
