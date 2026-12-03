@@ -370,3 +370,109 @@ body[data-gold-design] .mx-card.mx-compact h3{font-size:21px;margin-bottom:0}
 
 
 .mx-triad .mx-frozen-state{display:block;color:#bcc9d8;font-weight:600;line-height:1.4}
+
+
+/* Lazy Cartesian simulator and manual market previews for the V7 Gold card. */
+.mx-compact-triad{min-width:0}
+.mx-sim-shell{min-width:0;max-width:100%;margin:0 14px 12px}
+.mx-sim-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:9px 12px;border:1px solid #285267;border-radius:8px;background:linear-gradient(120deg,rgba(8,28,43,.98),rgba(17,26,40,.98));color:#dff7ff;font-size:.82rem;font-weight:800;text-align:left}
+.mx-sim-toggle:hover,.mx-sim-toggle[aria-expanded=true]{border-color:#38BDF8;background:linear-gradient(120deg,#102c3e,#172438)}
+.mx-sim-toggle b{flex:none;padding:3px 8px;border:1px solid #42718a;border-radius:999px;color:#7dd3fc;font-size:.68rem}
+.mx-sim-body[hidden]{display:none}
+.mx-sim-body{min-width:0;margin-top:8px;border:1px solid #253b50;border-radius:10px;background:linear-gradient(145deg,rgba(13,20,31,.98),rgba(8,13,22,.98));box-shadow:inset 0 1px rgba(255,255,255,.025);overflow:hidden}
+.mx-sim-panel{min-width:0;padding:10px}
+.mx-sim-tabs,.mx-sim-horizons{display:flex;align-items:center;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:thin}
+.mx-sim-tabs{padding:0 0 8px;border-bottom:1px solid #26384a}
+.mx-sim-tabs button,.mx-sim-horizons button{flex:none;min-height:34px;padding:6px 10px;border:1px solid #33475b;border-radius:7px;background:#111b29;color:#c5d4e2;font-size:.75rem;font-weight:750;white-space:nowrap}
+.mx-sim-tabs button[aria-selected=true],.mx-sim-horizons button[aria-pressed=true]{border-color:#38BDF8;background:rgba(14,116,144,.2);color:#e0f7ff;box-shadow:inset 0 -2px #38BDF8}
+.mx-sim-horizons{padding:8px 0 0}
+.mx-sim-horizons button{min-height:32px;font-size:.69rem}
+.mx-sim-legend{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:9px 2px 3px;color:#c5d4e2;font-size:.72rem}
+.mx-sim-legend span{display:inline-flex;align-items:center;gap:6px}
+.mx-sim-legend i{display:inline-block;width:18px;height:3px;border-radius:4px}
+.mx-legend-v7{background:#38BDF8}
+.mx-legend-fair{height:0!important;border-top:2px dashed #F59E0B}
+.mx-sim-chart{width:100%;max-width:760px;min-width:0;margin:0 auto;overflow:hidden}
+.mx-sim-svg{display:block;width:100%;height:auto;overflow:visible}
+.mx-sim-grid line{stroke:#26384a;stroke-width:1;stroke-dasharray:2 4}
+.mx-sim-grid text,.mx-sim-xlabel,.mx-sim-axis-title{fill:#b8c8d8;font-family:inherit;font-size:12px}
+.mx-sim-axis-title{fill:#d7e4f0;font-weight:700}
+.mx-sim-cursor{stroke:#e2e8f0;stroke-width:1.5;stroke-dasharray:3 4;opacity:.72}
+.mx-sim-area{fill:url(#mx-sim-area)}
+.mx-sim-v7-line{fill:none;stroke:#38BDF8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.mx-sim-fair-line{fill:none;stroke:#F59E0B;stroke-width:2.5;stroke-dasharray:7 5;stroke-linecap:round;stroke-linejoin:round}
+.mx-sim-v7-point,.mx-sim-v7-bar{fill:#38BDF8;stroke:#07131f;stroke-width:1}
+.mx-sim-fair-point,.mx-sim-fair-bar{fill:#F59E0B;stroke:#201407;stroke-width:1}
+.mx-sim-node{cursor:pointer;outline:none}
+.mx-sim-node.is-active .mx-sim-v7-point,.mx-sim-node.is-active .mx-sim-v7-bar{stroke:#e0f7ff;stroke-width:2.5}
+.mx-sim-node.is-active .mx-sim-fair-point,.mx-sim-node.is-active .mx-sim-fair-bar{stroke:#fff1cc;stroke-width:2.5}
+.mx-sim-node:focus-visible .mx-sim-v7-point,.mx-sim-node:focus-visible .mx-sim-v7-bar{stroke:#fff;stroke-width:3}
+.mx-sim-missing{fill:#8292a5;font-family:inherit;font-size:12px;font-weight:700}
+.mx-sim-slider-wrap{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;max-width:760px;margin:2px auto 10px;color:#c3d4e4;font-size:.75rem;font-weight:700}
+.mx-sim-slider-wrap input{width:100%;min-width:0;height:26px;margin:0;accent-color:#38BDF8;cursor:pointer}
+.mx-sim-slider-wrap input::-webkit-slider-thumb{width:24px;height:24px}
+.mx-sim-slider-wrap input::-moz-range-thumb{width:24px;height:24px}
+.mx-sim-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;min-width:0}
+.mx-sim-kpis>div{display:grid;align-content:start;gap:3px;min-width:0;padding:7px 8px;border:1px solid #26384a;border-radius:7px;background:rgba(22,33,48,.75)}
+.mx-sim-kpis small{color:#9eafc1;font-size:.67rem}
+.mx-sim-kpis strong{min-width:0;color:#e6f0fa;font-size:.78rem;line-height:1.35;overflow-wrap:anywhere}
+.mx-sim-kpis [data-kpi=gap]{font-size:.72rem}
+.mx-alternative-row{display:grid;gap:5px;min-width:0;margin-top:3px;padding-top:5px;border-top:1px solid rgba(148,163,184,.2)}
+.mx-alternative-row>small{color:#aabbd0;font-size:.66rem;font-weight:700}
+.mx-alternative-chips{display:flex;gap:6px;min-width:0;max-width:100%;overflow-x:auto;padding:1px 0 4px;scrollbar-width:thin;overscroll-behavior-inline:contain}
+.mx-alt-chip,.mx-alt-reset{flex:none;min-height:34px;padding:5px 8px;border:1px solid #40556b;border-radius:999px;background:#101a28;color:#d9e7f4;font-size:.68rem;font-weight:700;white-space:nowrap}
+.mx-alt-chip:hover,.mx-alt-chip.is-selected{border-color:#38BDF8;background:#102d40;color:#effbff}
+.mx-alt-chip.mx-alt-official{border-color:#8b7b3b;color:#ffe9a8}
+.mx-alt-chip.mx-alt-official.is-selected{background:#3a3119}
+.mx-alt-reset{border-color:#52709a;background:#19263c;color:#cfe3ff}
+.mx-alt-reset:hover{border-color:#9fc4ff}
+.mx-alternative-preview{display:block!important;color:#fbbf24!important;font-weight:800!important}
+.mx-triad li[data-preview=true]{background:rgba(245,158,11,.10)}
+@media(max-width:640px){
+ .mx-sim-shell{margin:0 10px 10px}
+ .mx-sim-toggle{min-height:48px;padding:10px;font-size:.78rem}
+ .mx-sim-panel{padding:8px}
+ .mx-sim-tabs button{min-height:38px;padding:7px 9px;font-size:.74rem}
+ .mx-sim-horizons button{min-height:38px;padding:7px 8px;font-size:.68rem}
+ .mx-sim-legend{font-size:.72rem}
+ .mx-sim-grid text,.mx-sim-xlabel,.mx-sim-axis-title{font-size:12px}
+ .mx-sim-slider-wrap{grid-template-columns:1fr;gap:3px;margin:0 auto 8px;font-size:.72rem}
+ .mx-sim-slider-wrap input{height:32px}
+ .mx-sim-slider-wrap input::-webkit-slider-thumb{width:28px;height:28px}
+ .mx-sim-slider-wrap input::-moz-range-thumb{width:28px;height:28px}
+ .mx-sim-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .mx-sim-kpis>div{padding:7px}
+ .mx-sim-kpis small{font-size:12px}
+ .mx-sim-kpis strong{font-size:13px}
+ .mx-alternative-row>small{font-size:12px}
+ .mx-alternative-chips{gap:7px}
+ .mx-alt-chip,.mx-alt-reset{min-height:44px;padding:7px 10px;font-size:12px}
+}
+/* Keep the compact triad grid after adding its refreshable wrapper. */
+body.cockpit[data-gold-ui] .mx-compact>.mx-compact-triad{
+ order:2;display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;
+ border:1px solid #688196;border-radius:12px;overflow:hidden;padding:0;background:var(--ck-glass)
+}
+body.cockpit[data-gold-ui] .mx-compact-triad>.mx-triad-compact{
+ display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;padding:0;list-style:none;
+ border:0;border-radius:0;overflow:visible;background:transparent
+}
+body.cockpit[data-gold-ui] .mx-compact-triad>.mx-triad-compact>li[data-v7-slot]{
+ display:grid;grid-template-columns:minmax(112px,1.18fr) minmax(55px,.65fr) minmax(90px,1fr) minmax(45px,.5fr) minmax(72px,.8fr) minmax(232px,2.45fr);
+ align-items:center;gap:4px 10px;padding:10px 14px;margin:0;border:0;border-bottom:1px solid #526779;
+ border-radius:0;background:transparent;animation:none;outline:0;color:#eef6fd;overflow-wrap:normal
+}
+body.cockpit[data-gold-ui] .mx-compact-triad>.mx-triad-compact>li[data-v7-slot]:last-child{border-bottom:0}
+body.cockpit[data-gold-ui] .mx-compact-triad .mx-alternative-row{grid-column:1/-1;grid-row:auto}
+@media(max-width:950px){
+ body.cockpit[data-gold-ui] .mx-compact-triad>.mx-triad-compact>li[data-v7-slot]{
+  grid-template-columns:minmax(95px,1fr) 56px minmax(95px,1fr) 54px minmax(65px,.7fr);gap:4px 7px
+ }
+}
+@media(max-width:600px){
+ body.cockpit[data-gold-ui] .mx-compact-triad>.mx-triad-compact>li[data-v7-slot]{
+  grid-template-columns:minmax(96px,1.25fr) minmax(56px,1fr) auto;gap:5px 6px;padding:8px
+ }
+ body.cockpit[data-gold-ui] .mx-compact-triad .mx-alternative-row{grid-column:1/-1;grid-row:auto}
+}
+

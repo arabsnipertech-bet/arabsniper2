@@ -1143,6 +1143,413 @@
    record:{...slot,calibrated:Number.isFinite(slot.probability_pct)?slot.probability_pct/100:slot.probability,
     features:{margin_pct:slot.selected_margin_pct}}};
  }
+
+ const simulatorStates=new Map(),triadExplorations=new Map();
+ const SIM_ROLE_BANDS={most_probable:[1.45,2.10],recommended_alternative:[1.85,3.50],high_odds_shot:[3.00,Infinity]};
+ const SIM_COMBO_LABELS={
+  halves_total:'Over 0,5 PT + Over 0,5 ST',
+  pt_ft_total:'Over 1,5 PT + Over 2,5 FT',
+  pt_btts_ft_total:'GG PT + Over 2,5 FT',
+  both_halves:'GG PT + GG ST'
+ };
+ const SIM_ALLOWED_KINDS=new Set(['result','total','btts','halves_total','pt_ft_total','pt_btts_ft_total','both_halves']);
+ const simId=match=>String(match?.fixture?.fixture_id??'');
+ function simulatorState(match){
+  const id=simId(match);
+  if(!simulatorStates.has(id))simulatorStates.set(id,{open:false,view:'curve',horizon:'ft',index:0,marketId:null,focusRole:null});
+  return simulatorStates.get(id);
+ }
+ function explorationFor(match){
+  const id=simId(match);
+  if(!triadExplorations.has(id))triadExplorations.set(id,{});
+  return triadExplorations.get(id);
+ }
+ function equalMarketSpec(a,b){
+  return !!a&&!!b&&['kind','period','side','line','extra'].every(key=>(a[key]??null)===(b[key]??null));
+ }
+ function parsedMarketSpec(key,record,source){
+  if(source?.spec)return source.spec;
+  if(record?.spec)return record.spec;
+  if(typeof key==='string'&&key.startsWith('{'))try{return JSON.parse(key)}catch(_){}
+  return null;
+ }
+ function marketLabel(spec,record,source){
+  if(SIM_COMBO_LABELS[spec?.kind])return SIM_COMBO_LABELS[spec.kind];
+  if(typeof record?.label==='string'&&record.label)return record.label;
+  if(typeof source?.label==='string'&&source.label)return source.label;
+  const period={ft:'FT',ht:'PT',sh:'ST'}[spec?.period]||'';
+  if(spec?.kind==='total'||spec?.kind==='asian_total')return 'Over '+num(spec.line,1)+' '+period;
+  if(spec?.kind==='btts'&&spec.side==='yes')return 'GG '+period;
+  if(spec?.kind==='result')return (spec.side==='x'?'X':String(spec.side||'').toUpperCase())+' FT';
+  return spec?.kind||'Mercato V7';
+ }
+ function simulatorMarkets(match,view=publishedView(match)){
+  const v7=view?.v7;
+  if(!v7||!v7.markets||typeof v7.markets!=='object')return [];
+  const sources=rowsOf(match),byId=new Map(sources.map(row=>[String(row.id),row]));
+  const entries=Object.entries(v7.markets).map(([id,record])=>{
+   const sourceId=String(record?.source_market_id??id);
+   let source=byId.get(sourceId)||byId.get(String(id));
+   let spec=parsedMarketSpec(id,record,source);
+   if(!source&&spec)source=sources.find(row=>equalMarketSpec(row.spec,spec))||null;
+   if(!spec)spec=source?.spec||null;
+   if(!spec||!record||typeof record!=='object')return null;
+   const calibrated=Number.isFinite(record.calibrated)?record.calibrated:
+    Number.isFinite(record.probability)?record.probability:null;
+   const fairPct=Number.isFinite(source?.selected_market_fair_pct)?source.selected_market_fair_pct:
+    Number.isFinite(record.selected_market_fair_pct)?record.selected_market_fair_pct:
+    Number.isFinite(record.fair)&&record.fair>=0&&record.fair<=1?record.fair*100:null;
+   const recordOdd=Number.isFinite(record.odd)&&record.odd>1?record.odd:null;
+   const sourceOdd=Number.isFinite(source?.odd)&&source.odd>1&&(priced(source)||source.quote_executable===true)?source.odd:null;
+   const odd=recordOdd??sourceOdd;
+   const modelFairOdd=Number.isFinite(record.model_fair_odd)&&record.model_fair_odd>1?record.model_fair_odd:
+    Number.isFinite(source?.model_fair_odd)&&source.model_fair_odd>1?source.model_fair_odd:
+    Number.isFinite(source?.fair_odd)&&source.fair_odd>1?source.fair_odd:null;
+   const marginPct=Number.isFinite(source?.selected_margin_pct)?source.selected_margin_pct:
+    Number.isFinite(record.selected_margin_pct)?record.selected_margin_pct:
+    Number.isFinite(record.features?.margin_pct)?record.features.margin_pct:null;
+   return {id:String(id),sourceId,spec,record,source,label:marketLabel(spec,record,source),probability:calibrated,
+    fairPct,odd,modelFairOdd,marginPct,quoteStatus:source?.quote_status||record.quote_state||null};
+  }).filter(Boolean);
+  for(const pick of Object.values(view.triad||{})){
+   if(!pick)continue;
+   const signal=pick.signal,record=pick.record,source=pick.source;
+   if(findSimulatorMarket(entries,signal?.market_id,signal?.source_market_id))continue;
+   const spec=source?.spec||record?.spec||null;
+   if(!spec||!record)continue;
+   entries.push({id:String(signal?.market_id||signal?.source_market_id||''),sourceId:String(signal?.source_market_id||source?.id||''),
+    spec,record,source,label:marketLabel(spec,record,source),probability:record.calibrated,
+    fairPct:source?.selected_market_fair_pct??record.selected_market_fair_pct??(Number.isFinite(record.fair)?record.fair*100:null),
+    odd:record.odd??source?.odd??null,modelFairOdd:record.model_fair_odd??source?.model_fair_odd??source?.fair_odd??null,
+    marginPct:source?.selected_margin_pct??record.selected_margin_pct??record.features?.margin_pct??null,quoteStatus:source?.quote_status||record.quote_state||null});
+  }
+  return entries;
+ }
+ function findSimulatorMarket(markets,marketId,sourceId){
+  if(!marketId&&!sourceId)return null;
+  return markets.find(item=>item.id===String(marketId)||item.sourceId===String(sourceId)||
+   (item.id===String(sourceId)))||null;
+ }
+ function simHorizon(period){
+  return period==='ht'?'pt':period==='sh'?'st':'ft';
+ }
+ function simulatorViewFor(entry){
+  if(!entry)return 'curve';
+  if(SIM_COMBO_LABELS[entry.spec.kind])return 'combo';
+  return entry.spec.kind==='result'||entry.spec.kind==='btts'?'result':'curve';
+ }
+ function simulatorItems(match,view,markets,horizon='ft'){
+  const title=(name,period,line)=>markets.find(item=>{
+   const spec=item.spec;
+   return (spec.kind==='total'||spec.kind==='asian_total')&&spec.period===period&&spec.side==='over'&&spec.line===line;
+  })||null;
+  if(view==='curve'){
+   const period=horizon==='pt'?'ht':horizon==='st'?'sh':'ft';
+   const lines=period==='ft'?[.5,1.5,2.5,3.5,4.5]:[.5,1.5,2.5];
+   return lines.map(line=>{
+    const spec={kind:'total',period,side:'over',line},found=title('',period,line),label='Over '+num(line,1)+' '+({ft:'FT',ht:'PT',sh:'ST'}[period]);
+    return found?{...found,label}:{id:null,sourceId:null,spec,label,probability:null,fairPct:null,odd:null,modelFairOdd:null,marginPct:null,record:{},source:null};
+   });
+  }
+  if(view==='result'){
+   const specs=[
+    {kind:'result',period:'ft',side:'1',label:'1 FT'},
+    {kind:'result',period:'ft',side:'x',label:'X FT'},
+    {kind:'result',period:'ft',side:'2',label:'2 FT'},
+    {kind:'btts',period:'ft',side:'yes',label:'GG FT'},
+    {kind:'btts',period:'ht',side:'yes',label:'GG PT'},
+    {kind:'btts',period:'sh',side:'yes',label:'GG ST'}
+   ];
+   return specs.map(spec=>{
+    const found=markets.find(item=>equalMarketSpec(item.spec,spec));
+    return found?{...found,label:spec.label}:{id:null,sourceId:null,spec,label:spec.label,probability:null,fairPct:null,odd:null,modelFairOdd:null,marginPct:null,record:{},source:null};
+   });
+  }
+  return Object.entries(SIM_COMBO_LABELS).map(([kind,label])=>{
+   const found=markets.find(item=>item.spec.kind===kind);
+   return found?{...found,label}:{id:null,sourceId:null,spec:{kind,period:'ft'},label,probability:null,fairPct:null,odd:null,modelFairOdd:null,marginPct:null,record:{},source:null};
+  });
+ }
+ function entryRole(match,view,entry){
+  if(!entry)return null;
+  for(const [role,pick] of Object.entries(view?.triad||{})){
+   if(pick&&(pick.signal?.market_id===entry.id||pick.signal?.source_market_id===entry.sourceId))return role;
+  }
+  const explored=explorationFor(match);
+  for(const [role,id] of Object.entries(explored))if(id&&(id===entry.id||id===entry.sourceId))return role;
+  return simulatorState(match).focusRole||null;
+ }
+ function selectedCardMarket(match,view,markets){
+  const state=simulatorState(match);
+  const selected=findSimulatorMarket(markets,state.marketId,null);
+  if(selected)return selected;
+  for(const [role,id] of Object.entries(explorationFor(match))){
+   const manual=findSimulatorMarket(markets,id,null);
+   if(manual)return manual;
+  }
+  const official=view?.triad?.most_probable;
+  return official?findSimulatorMarket(markets,official.signal?.market_id,official.signal?.source_market_id):null;
+ }
+ function leadingProbability(view,match,selected=null){
+  const entry=selected||(match?selectedCardMarket(match,view,simulatorMarkets(match,view)):null);
+  const probability=Number.isFinite(entry?.probability)?entry.probability:view?.triad?.most_probable?.record?.calibrated;
+  if(!Number.isFinite(probability)||probability<0||probability>1)return '';
+  return '<div class="ck-prob" data-mx-probability aria-label="Probabilità V7 del mercato selezionato"><span>PROBABILITÀ</span>'+
+   '<meter min="0" max="1" value="'+probability+'">'+pct(100*probability)+'</meter><strong>P '+pct(100*probability)+'</strong></div>';
+ }
+ function updateLeadingProbability(card,match,view,entry){
+  const markup=leadingProbability(view,match,entry),current=card?.querySelector('.ck-prob');
+  if(current&&markup)current.outerHTML=markup;
+  else if(current&&!markup)current.remove();
+  else if(!current&&markup)card?.querySelector('header')?.insertAdjacentHTML('beforeend',markup);
+ }
+ function rolePrice(entry){
+  return Number.isFinite(entry?.odd)&&entry.odd>1?entry.odd:
+   Number.isFinite(entry?.modelFairOdd)&&entry.modelFairOdd>1?entry.modelFairOdd:null;
+ }
+ function alternativesForRole(match,view,role,limit=4){
+  if(!match)return [];
+  const band=SIM_ROLE_BANDS[role];
+  if(!band)return [];
+  const markets=simulatorMarkets(match,view),seen=new Set();
+  for(const pick of Object.values(view?.triad||{})){
+   if(pick?.signal?.market_id)seen.add(String(pick.signal.market_id));
+   if(pick?.signal?.source_market_id)seen.add(String(pick.signal.source_market_id));
+  }
+  for(const pick of Object.values(view?.v7?.triad||{})){
+   if(pick?.market_id)seen.add(String(pick.market_id));
+   if(pick?.source_market_id)seen.add(String(pick.source_market_id));
+  }
+  for(const pick of Object.values(view?.v7?.triad_commitments||{})){
+   if(pick?.market_id)seen.add(String(pick.market_id));
+   if(pick?.source_market_id)seen.add(String(pick.source_market_id));
+  }
+  return markets.filter(entry=>{
+   if(!entry.source||!SIM_ALLOWED_KINDS.has(entry.spec.kind)||!Number.isFinite(entry.probability)||entry.probability<=0||entry.probability>1)return false;
+   if(seen.has(entry.id)||seen.has(entry.sourceId))return false;
+   const price=rolePrice(entry);
+   return Number.isFinite(price)&&price>=band[0]&&price<=band[1];
+  }).sort((a,b)=>(rolePrice(a)-rolePrice(b))||a.label.localeCompare(b.label)).slice(0,limit);
+ }
+ function ownMarketTier(entry){
+  const tier=entry?.record?.selected_qualification?.tier||entry?.record?.tier;
+  return ['PLATINUM','GOLD','BLU'].includes(tier)?tier:'BLU';
+ }
+ function manualPick(entry){
+  if(!entry||!entry.source||!Number.isFinite(entry.probability))return null;
+  const period=entry.spec.period, horizon=period==='ht'?'PT':period==='sh'?'ST':entry.spec.kind.startsWith('pt_')||entry.spec.kind==='halves_total'||entry.spec.kind==='both_halves'?'PT+ST':'FT';
+  const horizonLabel=({FT:"[FINALE 90']",PT:'[1° TEMPO]',ST:'[2° TEMPO]','PT+ST':'[COMBO 1°T+2°T]'})[horizon]||'[FINALE 90\']';
+  const tier=ownMarketTier(entry);
+  const record={...entry.record,label:entry.label,calibrated:entry.probability,odd:entry.odd,model_fair_odd:entry.modelFairOdd,
+   features:{...(entry.record.features||{}),margin_pct:entry.marginPct}};
+  const source={...entry.source,spec:entry.spec,selected_market_fair_pct:entry.fairPct};
+  const signal={market_id:entry.id,source_market_id:entry.sourceId,odd:entry.odd,probability:entry.probability,
+   tier,badge:BADGES[tier.toLowerCase()],horizon,horizon_label:horizonLabel,quote_state:entry.odd?'stable':'model_estimate',
+   study_only:true};
+  return {record,source,signal,reasons:[],manual:true};
+ }
+ function alternativeChips(match,view,role,official){
+  const fid=simId(match),selectedId=explorationFor(match)[role]||null;
+  const officialMarketId=official?.signal?.market_id||official?.record?.market_id||null;
+  const officialSourceId=official?.signal?.source_market_id||official?.source?.id||null;
+  const officialLabel=official?marketLabel(official.source?.spec||official.record?.spec||{},official.record,official.source):
+   view?.v7?.triad?.[role]?.tier==='NO_BET'?'NO BET ufficiale':'Proposta V7 assente';
+  const prices=official?'<button type="button" class="mx-alt-chip mx-alt-official'+(!selectedId?' is-selected':'')+'" data-mx-triad-official="'+role+
+   '" data-market-id="'+esc(officialMarketId||'')+'" data-source-id="'+esc(officialSourceId||'')+'" aria-pressed="'+(!selectedId)+'">★ V7 · '+esc(officialLabel)+
+   ' · '+num(official.record?.odd??official.signal?.odd,2)+'</button>':'';
+  const alternatives=alternativesForRole(match,view,role).map(entry=>{
+   const ownTier=entry.record?.selected_qualification?.tier||entry.record?.tier;
+   const badge=['GOLD','PLATINUM'].includes(ownTier)?' · '+ownTier:'';
+   return '<button type="button" class="mx-alt-chip'+(selectedId===entry.id?' is-selected':'')+'" data-mx-triad-alternative="'+role+
+    '" data-market-id="'+esc(entry.id)+'" aria-pressed="'+(selectedId===entry.id)+'">'+esc(entry.label)+
+    ' · '+num(entry.odd??entry.modelFairOdd,2)+esc(badge)+'</button>';
+  }).join('');
+  if(!prices&&!alternatives)return '';
+  return '<div class="mx-alternative-row" data-mx-alternatives="'+role+'" data-fixture="'+esc(fid)+'"><small>Esplora alternative in fascia</small><div class="mx-alternative-chips">'+
+   prices+alternatives+(selectedId?'<button type="button" class="mx-alt-reset" data-mx-triad-official="'+role+'" data-market-id="'+esc(officialMarketId||'')+
+    '" data-source-id="'+esc(officialSourceId||'')+'" aria-label="Ripristina la selezione ufficiale V7">↺ Ripristina V7</button>':'')+
+   '</div></div>';
+ }
+ function simulatorHorizonLambda(v7,horizon){
+  const period={ft:'ft',pt:'pt',st:'st'}[horizon]||'ft';
+  return v7?.goal_structure?.periods?.[period]?.lambda_total??v7?.goal_structure?.['lambda_'+period]??null;
+ }
+ function simulatorLambdaText(v7,entry,view){
+  const pt=simulatorHorizonLambda(v7,'pt'),st=simulatorHorizonLambda(v7,'st'),ft=simulatorHorizonLambda(v7,'ft');
+  if(view==='combo')return 'λ PT '+num(pt,2)+' · λ ST '+num(st,2);
+  if(view==='curve'){
+   const horizon=simHorizon(entry?.spec?.period||'ft'),value=simulatorHorizonLambda(v7,horizon);
+   return 'λ '+({ft:'FT',pt:'PT',st:'ST'}[horizon]||'FT')+' '+num(value,2);
+  }
+  const horizon=entry?.spec?.kind==='btts'?simHorizon(entry.spec.period):'ft';
+  return 'λ '+({ft:'FT',pt:'PT',st:'ST'}[horizon]||'FT')+' '+num(simulatorHorizonLambda(v7,horizon),2)+' · PT '+num(pt,2)+' · ST '+num(st,2);
+ }
+ function simulatorKpis(v7,entry,view,role){
+  const probability=entry?.probability,fair=entry?.fairPct,odd=entry?.odd,equitable=entry?.modelFairOdd;
+  const gap=qualifications?.marketGap(role||'most_probable',probability,fair,odd)||'<span class="mx-market-gap" data-tone="neutral">vs Mercato —</span>';
+  const quote=(Number.isFinite(odd)?num(odd,2):'—')+' / '+(Number.isFinite(equitable)?num(equitable,2):'—');
+  const aggio=Number.isFinite(entry?.marginPct)?num(entry.marginPct,1)+'%':'—';
+  return '<div class="mx-sim-kpis" data-mx-sim-kpis>'+
+   '<div><small>Linea attiva</small><strong data-kpi="line">'+esc(entry?.label||'—')+'</strong></div>'+
+   '<div><small>P V7</small><strong data-kpi="probability">'+pct(Number.isFinite(probability)?100*probability:null)+'</strong></div>'+
+   '<div><small>Fair Mercato</small><strong data-kpi="fair">'+pct(fair)+'</strong></div>'+
+   '<div><small>Quota / Quota equa</small><strong data-kpi="odds">'+esc(quote)+'</strong></div>'+
+   '<div><small>λ frazione</small><strong data-kpi="lambda">'+esc(simulatorLambdaText(v7,entry,view))+'</strong></div>'+
+   '<div><small>Aggio</small><strong data-kpi="margin">'+aggio+'</strong></div>'+
+   '<div><small>Confronto</small><strong data-kpi="gap">'+gap+'</strong></div></div>';
+ }
+ function pointY(value,top,height){return Number.isFinite(value)?top+height*(1-Math.max(0,Math.min(100,value))/100):top+height;}
+ function simSvg(items,view,index){
+  const W=Math.max(320,Math.min(760,(typeof root.innerWidth==='number'?root.innerWidth:760)-64));
+  const H=278,left=48,right=12,top=18,bottom=222,plotW=W-left-right,plotH=bottom-top;
+  const xAt=i=>items.length===1?left+plotW/2:left+i*plotW/(items.length-1);
+  const yAt=p=>pointY(Number.isFinite(p)?p*100:null,top,plotH);
+  const selectedX=view==='curve'?xAt(Math.min(index,items.length-1)):left+(Math.min(index,items.length-1)+.5)*plotW/items.length;
+  const grid=[0,20,40,60,80,100].map(v=>'<g class="mx-sim-grid"><line x1="'+left+'" x2="'+(W-right)+'" y1="'+yAt(v/100)+'" y2="'+yAt(v/100)+'"></line><text x="'+(left-8)+'" y="'+(yAt(v/100)+4)+'" text-anchor="end">'+v+'%</text></g>').join('');
+  const xlabels=items.map((item,i)=>{
+   let parts=item.spec?.line!=null?[num(item.spec.line,1)]:[item.label];
+   if(view==='combo')parts=item.label.split(' + ').map(part=>part.replace(/^Over /,'O'));
+   return '<text class="mx-sim-xlabel" x="'+xAt(i)+'" y="'+(bottom+24)+'" text-anchor="middle">'+
+    parts.map((part,j)=>'<tspan x="'+xAt(i)+'" dy="'+(j?'13':'0')+'">'+esc((view==='combo'&&j?'+ ':'')+part)+'</tspan>').join('')+'</text>';
+  }).join('');
+  const cursor='<line class="mx-sim-cursor" x1="'+selectedX+'" x2="'+selectedX+'" y1="'+top+'" y2="'+bottom+'"></line>';
+  if(view==='curve'){
+   const seriesPath=valueOf=>{
+    let path='',started=false;
+    items.forEach((item,i)=>{
+     const value=valueOf(item);
+     if(!Number.isFinite(value)){started=false;return;}
+     path+=(started?' L ':' M ')+xAt(i)+' '+yAt(value);started=true;
+    });
+    return path.trim();
+   };
+   const areaPath=valueOf=>{
+    let paths=[],segment=[];
+    const close=()=>{if(segment.length>1)paths.push('M '+xAt(segment[0].i)+' '+yAt(segment[0].v)+' '+segment.slice(1).map(point=>'L '+xAt(point.i)+' '+yAt(point.v)).join(' ')+' L '+xAt(segment[segment.length-1].i)+' '+bottom+' L '+xAt(segment[0].i)+' '+bottom+' Z');segment=[];};
+    items.forEach((item,i)=>{const v=valueOf(item);if(Number.isFinite(v))segment.push({i,v});else close();});close();return paths.join(' ');
+   };
+   const ppath=seriesPath(item=>Number.isFinite(item.probability)?item.probability:null);
+   const fpath=seriesPath(item=>Number.isFinite(item.fairPct)?item.fairPct/100:null);
+   const area=areaPath(item=>Number.isFinite(item.probability)?item.probability:null);
+   const points=items.map((item,i)=>{
+    const x=xAt(i),active=i===index,hasV=Number.isFinite(item.probability),hasF=Number.isFinite(item.fairPct);
+    return '<g class="mx-sim-node'+(active?' is-active':'')+'" data-index="'+i+'"'+(item.id?' data-market-id="'+esc(item.id)+'" data-mx-sim-market role="button" tabindex="0"':'')+
+     ' aria-label="'+esc(item.label)+' · P V7 '+pct(hasV?100*item.probability:null)+' · Fair '+pct(item.fairPct)+'">'+
+     (hasV?'<circle class="mx-sim-v7-point" cx="'+(x-4)+'" cy="'+yAt(item.probability)+'" r="'+(active?6:4)+'"><title>'+esc(item.label)+' · P V7 '+pct(100*item.probability)+'</title></circle>':'')+
+     (hasF?'<circle class="mx-sim-fair-point" cx="'+(x+4)+'" cy="'+yAt(item.fairPct/100)+'" r="'+(active?5:3.5)+'"><title>'+esc(item.label)+' · Fair mercato '+pct(item.fairPct)+'</title></circle>':'')+
+     (!hasF?'<text class="mx-sim-missing" x="'+x+'" y="'+(bottom-3)+'" text-anchor="middle">—</text>':'')+'</g>';
+   }).join('');
+   return '<svg class="mx-sim-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Curve probabilità V7 e Fair del mercato">'+
+    '<defs><linearGradient id="mx-sim-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#38BDF8" stop-opacity=".28"></stop><stop offset="100%" stop-color="#38BDF8" stop-opacity=".015"></stop></linearGradient></defs>'+
+    grid+cursor+(area?'<path class="mx-sim-area" d="'+area+'"></path>':'')+
+    (ppath?'<path class="mx-sim-v7-line" d="'+ppath+'"></path>':'')+(fpath?'<path class="mx-sim-fair-line" d="'+fpath+'"></path>':'')+
+    points+xlabels+'<text class="mx-sim-axis-title" x="14" y="'+(top+plotH/2)+'" transform="rotate(-90 14 '+(top+plotH/2)+')">Probabilità</text></svg>';
+  }
+  const groupW=plotW/items.length,barW=Math.min(24,groupW*.22);
+  const bars=items.map((item,i)=>{
+   const center=left+groupW*(i+.5),active=i===index,prob=item.probability,fair=Number.isFinite(item.fairPct)?item.fairPct/100:null;
+   const yv=yAt(prob),yf=yAt(fair),base=bottom;
+   return '<g class="mx-sim-node'+(active?' is-active':'')+'" data-index="'+i+'"'+(item.id?' data-market-id="'+esc(item.id)+'" data-mx-sim-market role="button" tabindex="0"':'')+
+    ' aria-label="'+esc(item.label)+' · P V7 '+pct(Number.isFinite(prob)?prob*100:null)+' · Fair '+pct(item.fairPct)+'">'+
+    (Number.isFinite(prob)?'<rect class="mx-sim-v7-bar" x="'+(center-barW-2)+'" y="'+yv+'" width="'+barW+'" height="'+(base-yv)+'" rx="3"><title>'+esc(item.label)+' · P V7 '+pct(prob*100)+'</title></rect>':'')+
+    (Number.isFinite(fair)?'<rect class="mx-sim-fair-bar" x="'+(center+2)+'" y="'+yf+'" width="'+barW+'" height="'+(base-yf)+'" rx="3"><title>'+esc(item.label)+' · Fair mercato '+pct(item.fairPct)+'</title></rect>':'<text class="mx-sim-missing" x="'+center+'" y="'+(bottom-3)+'" text-anchor="middle">—</text>')+
+    '<text class="mx-sim-xlabel" x="'+center+'" y="'+(bottom+24)+'" text-anchor="middle">'+esc(item.label)+'</text></g>';
+  }).join('');
+  return '<svg class="mx-sim-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Confronto probabilità V7 e Fair del mercato">'+grid+cursor+bars+
+   '<text class="mx-sim-axis-title" x="14" y="'+(top+plotH/2)+'" transform="rotate(-90 14 '+(top+plotH/2)+')">Probabilità</text></svg>';
+ }
+ function simulatorPanel(match,view){
+  const v7=view?.v7,state=simulatorState(match),markets=simulatorMarkets(match,view);
+  if(!state.marketId&&!state.focusRole){
+   const official=view?.triad?.most_probable,entry=official?findSimulatorMarket(markets,official.signal?.market_id,official.signal?.source_market_id):null;
+   if(entry){state.view=simulatorViewFor(entry);if(state.view==='curve')state.horizon=simHorizon(entry.spec.period);state.marketId=entry.id;state.focusRole='most_probable';}
+  }
+  const items=simulatorItems(match,state.view,markets,state.horizon);
+  let index=items.findIndex(item=>item.id&&item.id===state.marketId);
+  if(index<0)index=Math.max(0,Math.min(items.length-1,Number.isInteger(state.index)?state.index:0));
+  state.index=index;
+  const selected=items[index]||null;
+  if(selected?.id)state.marketId=selected.id;
+  const role=entryRole(match,view,selected);
+  const tabs=[['curve','Curve Gol'],['result','1X2 & GG'],['combo','Combo PT+ST']];
+  const horizons=[['ft',"FINALE 90'"],['pt','1° TEMPO'],['st','2° TEMPO']];
+  return '<div class="mx-sim-panel">'+
+   '<div class="mx-sim-tabs" role="tablist" aria-label="Viste del simulatore">'+tabs.map(([key,label])=>
+    '<button type="button" role="tab" data-mx-sim-view="'+key+'" aria-selected="'+(state.view===key)+'">'+label+'</button>').join('')+'</div>'+
+   (state.view==='curve'?'<div class="mx-sim-horizons" aria-label="Orizzonte curva">'+horizons.map(([key,label])=>
+    '<button type="button" data-mx-sim-horizon="'+key+'" aria-pressed="'+(state.horizon===key)+'">'+label+'</button>').join('')+'</div>':'')+
+   '<div class="mx-sim-legend"><span><i class="mx-legend-v7"></i>Probabilità V7</span><span><i class="mx-legend-fair"></i>Mercato Fair</span></div>'+
+   '<div class="mx-sim-chart" data-mx-sim-chart>'+simSvg(items,state.view,index)+'</div>'+
+   '<label class="mx-sim-slider-wrap"><span>Scorri mercati</span><input type="range" min="0" max="'+Math.max(0,items.length-1)+'" step="1" value="'+index+'" data-mx-sim-slider aria-label="Seleziona linea o mercato nel simulatore"></label>'+
+   simulatorKpis(v7,selected,state.view,role)+'</div>';
+ }
+ function simulatorShell(match,view){
+  if(!view?.v7)return '';
+  const state=simulatorState(match);
+  return '<section class="mx-sim-shell" data-mx-simulator data-fixture="'+esc(simId(match))+'">'+
+   '<button type="button" class="mx-sim-toggle" data-mx-sim-toggle aria-expanded="'+state.open+'"><span>📊 Simulatore Curve &amp; Mercati</span><b>'+ (state.open?'Chiudi':'Apri')+'</b></button>'+
+   '<div class="mx-sim-body" data-mx-sim-body '+(state.open?'':'hidden')+'>'+(state.open?simulatorPanel(match,view):'')+'</div></section>';
+ }
+ function updateSimulatorFocus(card,match,view,index,entry){
+  const state=simulatorState(match),items=simulatorItems(match,state.view,simulatorMarkets(match,view),state.horizon);
+  const chosen=entry||items[index]||null;
+  if(Number.isInteger(index))state.index=Math.max(0,Math.min(items.length-1,index));
+  state.marketId=chosen?.id||null;
+  const activeIndex=items.findIndex(item=>item.id&&item.id===state.marketId);
+  const useIndex=activeIndex>=0?activeIndex:state.index;
+  const line=card.querySelector('.mx-sim-cursor');
+  if(line){const W=Math.max(320,Math.min(760,(typeof root.innerWidth==='number'?root.innerWidth:760)-64)),left=48,right=12,plotW=W-left-right;
+   const x=state.view==='curve'?(items.length===1?left+plotW/2:left+useIndex*plotW/(items.length-1)):left+(useIndex+.5)*plotW/items.length;
+   line.setAttribute('x1',x);line.setAttribute('x2',x);}
+  card.querySelectorAll('.mx-sim-node').forEach(node=>node.classList.toggle('is-active',Number(node.dataset.index)===useIndex));
+  const current=items[useIndex]||chosen,role=entryRole(match,view,current);
+  const kpis=card.querySelector('[data-mx-sim-kpis]');
+  if(kpis)kpis.outerHTML=simulatorKpis(view?.v7,current,state.view,role);
+  const slider=card.querySelector('[data-mx-sim-slider]');
+  if(slider)slider.value=String(useIndex);
+  updateLeadingProbability(card,match,view,current);
+ }
+ function focusSimulatorEntry(card,match,view,entry){
+  if(!entry)return;
+  const state=simulatorState(match),category=simulatorViewFor(entry);
+  state.view=category;
+  if(category==='curve')state.horizon=simHorizon(entry.spec.period);
+  const items=simulatorItems(match,state.view,simulatorMarkets(match,view),state.horizon);
+  const index=items.findIndex(item=>item.id===entry.id||item.sourceId===entry.sourceId);
+  state.index=Math.max(0,index);
+  state.marketId=entry.id;
+  if(state.open){
+   const body=card.querySelector('[data-mx-sim-body]');
+   if(body){body.hidden=false;body.innerHTML=simulatorPanel(match,view);}
+   const toggle=card.querySelector('[data-mx-sim-toggle]');
+   if(toggle){toggle.setAttribute('aria-expanded','true');toggle.querySelector('b').textContent='Chiudi';}
+  }
+  updateLeadingProbability(card,match,view,entry);
+ }
+ function refreshCompactTriad(card,match,view){
+  const target=card?.querySelector('.mx-compact-triad');
+  if(target)target.innerHTML=triadPanel(view,true,match);
+ }
+ function syncTriadFromMarket(card,match,view,entry){
+  if(!entry)return;
+  for(const role of Object.keys(TRIAD)){
+   const official=view?.triad?.[role];
+   if(official&&(official.signal?.market_id===entry.id||official.signal?.source_market_id===entry.sourceId)){
+    delete explorationFor(match)[role];
+    simulatorState(match).focusRole=role;
+    refreshCompactTriad(card,match,view);
+    return role;
+   }
+   if(alternativesForRole(match,view,role).some(item=>item.id===entry.id)){
+    explorationFor(match)[role]=entry.id;
+    simulatorState(match).focusRole=role;
+    refreshCompactTriad(card,match,view);
+    return role;
+   }
+  }
+  return null;
+ }
+
  function triadPanel(view,compact=false,match=null){
   const saved=view.v7?.triad;
   const commitments=view.v7?.triad_commitments||view.commitments||{};
@@ -1162,38 +1569,45 @@
     const savedPick=saved?.[role];
     const commitment=frozenSlots[role];
     const current=view.triad[role];
-    const p=current||(savedPick?.tier==='NO_BET'?null:frozenRow(commitment)),s=p?.signal;
+    const official=current||(savedPick?.tier==='NO_BET'?null:frozenRow(commitment));
+    const exploredId=compact&&match?explorationFor(match)[role]:null;
+    const explored=exploredId?manualPick(findSimulatorMarket(simulatorMarkets(match,view),exploredId,null)):null;
+    const p=explored||official,s=p?.signal,manual=!!explored;
     const context=p?.frozen?commitment:view.v7;
     const detailed=!!match&&(compact||p?.frozen);
-    const tier=savedPick?.tier==='NO_BET'?'NO_BET':s?.tier;
-    if(compact&&!tierMatches(state.category,tier))return '';
+    const tier=manual?s?.tier:savedPick?.tier==='NO_BET'?'NO_BET':s?.tier;
+    const filterTier=manual?(savedPick?.tier||official?.signal?.tier||tier):tier;
+    if(compact&&!tierMatches(state.category,filterTier))return '';
     if(tier==='NO_BET'&&(!p||savedPick?.quote_state==='no_offer')){
-     return '<li data-v7-slot="'+role+'" data-level="NO_BET"><div class="mx-triad-heading"><span>'+title+'</span>'+levelBadge('no_bet',BADGES.no_bet)+'</div><small>'+esc(savedPick?.no_bet_reason||'Prezzo sfavorevole')+'</small></li>';
+     return '<li data-v7-slot="'+role+'" data-level="NO_BET"><div class="mx-triad-heading"><span>'+title+'</span>'+levelBadge('no_bet',BADGES.no_bet)+'</div><small>'+esc(savedPick?.no_bet_reason||'Prezzo sfavorevole')+'</small>'+
+      (compact&&match?alternativeChips(match,view,role,official):'')+'</li>';
     }
     const recordedOdd=p?.expired?saved?.[role]?.odd:null;
     const hasRecordedOdd=Number.isFinite(recordedOdd)&&recordedOdd>1;
     const estimate=s?.quote_state==='model_estimate'&&!hasRecordedOdd;
-    if(!p?.frozen&&!s?.choice_explanation&&role==='high_odds_shot'&&Date.parse(view.v7?.kickoff)>Date.now()&&
+    if(!manual&&!p?.frozen&&!s?.choice_explanation&&role==='high_odds_shot'&&Date.parse(view.v7?.kickoff)>Date.now()&&
        (!p||estimate||!(p.source.spec?.kind==='handicap'&&p.record.price_upgrade_source||
          ['result','total','btts'].includes(p.source.spec?.kind)))){
      return '<li data-v7-slot="'+role+'"><div class="mx-triad-heading"><span>'+title+
-      '</span></div><small>In attesa di una singola con quota bookmaker.</small></li>';
+      '</span></div><small>In attesa di una singola con quota bookmaker.</small>'+
+      (compact&&match?alternativeChips(match,view,role,official):'')+'</li>';
     }
     const badge=s&&levelBadge(String(tier).toLowerCase(),tier==='NO_BET'?BADGES.no_bet:s.badge);
-    const previous=p||commitment?triadHistoryPanel(match,role,detailed&&(p?.frozen||!!s?.choice_explanation)):'';
+    const previous=!manual&&(p||commitment)?triadHistoryPanel(match,role,detailed&&(p?.frozen||!!s?.choice_explanation)):'';
     const legacyHistory=previous&&!p?.frozen&&!s?.choice_explanation;
     const selected=commitment?.selection_timing;
     const selectionLabel=selected?.id==='TRIAD_LATEST_PREMATCH_V1'?'Ultima scelta prematch del ':
      selected?.id==='TRIAD_RECENT_SELECTION_V1'?'Scelta registrata il ':'Mercato fissato il ';
-    const fixed=commitment?'<small>'+selectionLabel+triadTime(commitment.captured_at)+
+    const fixed=manual?'':commitment?'<small>'+selectionLabel+triadTime(commitment.captured_at)+
      ' · quota alla scelta '+num(commitment.odd,2)+'</small>':p&&view.v7?.captured_at?
       '<small>Analisi '+triadTime(view.v7.captured_at)+'</small>':'';
     const study=s?.study_only??commitment?.study_only;
     const observation=s?.observation_only??commitment?.observation_only;
     const auditEv=Number.isFinite(p?.record.ev)?p.record.ev:s?.ev;
     const heading=title;
-    return '<li data-v7-slot="'+role+'" data-level="'+esc(s?.tier||'')+'"><div class="mx-triad-heading"><span>'+heading+'</span>'+(badge||'')+
-     triadOutcomeSlot(match,p?.source.spec||triadMarketSpec(commitment))+'</div>'+
+    return '<li data-v7-slot="'+role+'" data-level="'+esc(manual?(s?.tier||'PREVIEW'):s?.tier||'')+'" data-preview="'+manual+'"><div class="mx-triad-heading"><span>'+heading+'</span>'+(badge||'')+
+     (!manual?triadOutcomeSlot(match,p?.source.spec||triadMarketSpec(commitment)):'')+'</div>'+
+     (manual?'<small class="mx-alternative-preview">Anteprima alternativa'+(savedPick?.tier==='NO_BET'?' · segnale ufficiale NO BET':'')+'</small>':'')+
      (p?'<div class="mx-triad-market"><b>'+esc(proposalLabel(p.record.label,p.source.spec))+'</b>'+(estimate?'':'<strong>'+num(hasRecordedOdd?recordedOdd:p.record.odd,2)+'</strong>')+'</div>'+
       (p.frozen?'<small class="mx-frozen-state">Quota da aggiornare · Quota congelata '+triadTime(commitment.captured_at)+'</small>':'')+
       (hasRecordedOdd?'<small>Quota alla selezione · '+triadTime(view.v7.captured_at)+'</small>':'')+
@@ -1209,7 +1623,8 @@
        conversion:view.v7?.signals?.observations?.conversion===true}))+(p.record.price_upgrade_source?'<small>Quota disponibile sul mercato equivalente '+esc(p.record.label)+'</small>':'')):
       (commitment?'<div class="mx-triad-market"><b>'+esc(proposalLabel(commitment.label,triadMarketSpec(commitment)))+'</b></div>':'')+
       '<small>'+(saved?.[role]||commitment?'Quota da aggiornare':view.v7?.qualification_policy==='v7-empirical-patterns-1'?'Proposta prematch non registrata':'Nessun mercato idoneo')+'</small>')+
-      (detailed&&p?(legacyHistory?previous:''):fixed+previous)+'</li>';
+      (detailed&&p?(legacyHistory?previous:''):fixed+previous)+
+      (compact&&match?alternativeChips(match,view,role,official):'')+'</li>';
    }).join('')+'</ul>'+(compact&&match?explorerPreview(match,view):explorerMatchLink(match,view.v7));
  }
  function explorerPreview(match,view){
@@ -1390,7 +1805,7 @@
   return {title,label:row.label,odd,note,probability:row.statistical_pct};
  }
  function compactProposal(m,helpers={},view=publishedView(m)){
-  if(view?.triad)return triadPanel(view,true,m);
+  if(view?.triad)return '<section class="mx-compact-triad" data-fixture="'+esc(simId(m))+'">'+triadPanel(view,true,m)+'</section>';
   const proposal=proposalData(m,helpers);
   if(!proposal)return '<div class="mx-compact-proposal"><small>Nessuna proposta principale disponibile</small></div>';
   const {title,label,odd,first,note,probability,v7}=proposal;
@@ -1435,12 +1850,6 @@
    [[validPair(live)?live.join('–'):'—','Score'],[ht?ht.join('–'):'—','PT'],[status||'—','Stato']];
   return entries.map(([value,label])=>'<div class="ck-dial"><div><strong>'+esc(value)+'</strong><small>'+esc(label)+'</small></div></div>').join('');
  }
- function leadingProbability(view){
-  const p=view?.triad?.most_probable?.record?.calibrated;
-  if(!Number.isFinite(p)||p<0||p>1)return '';
-  return '<div class="ck-prob" aria-label="Probabilità V7 della Più probabile"><span>Probabilità</span>'+
-   '<meter min="0" max="1" value="'+p+'">'+pct(100*p)+'</meter><strong>P '+pct(100*p)+'</strong></div>';
- }
  function compactMetrics(p,role,odd){
   const probability=p.record.calibrated;
   return '<span class="ck-stats"><span>P '+(Number.isFinite(probability)?pct(100*probability):'—')+'</span>'+
@@ -1455,7 +1864,7 @@
   const price=side=>{const r=all.find(x=>x.spec?.kind==='result'&&x.spec.period==='ft'&&x.spec.side===side);return r?(studyObservation(r,{kickoff:f.kickoff})?.odd??(priced(r)?r.odd:r.last_odd)):null;};
   const profile=qualifications?.profile(sum('ft'),sum('ht'),price('1'),price('2'))||'';
   const quotes=compactQuotes(all,{kickoff:f.kickoff,closed:m._gold_history||(helpers.phase||phase)(m)!=='upcoming'});
-  return '<article class="mx-card mx-compact mx-tone-'+tier.tone+(elite?' mx-card-platinum':'')+'" data-live-fixture="'+esc(fid)+'"><header><div>'+matchBadge(tier)+'<time>'+esc(f.time||'')+'</time><small>'+esc(f.country)+' · '+esc(f.league)+'</small>'+'<h3>'+esc(f.match)+'</h3>'+quotes+profile+'</div><div class="mx-live"><button type="button" class="mx-save" data-mx-save="'+esc(fid)+'" aria-label="Osserva '+esc(f.match)+'" aria-pressed="'+observedFixtures.has(fid)+'">'+(observedFixtures.has(fid)?'★':'☆')+'</button><span data-live-slot="badge">'+(helpers.liveBadge?.(m)||'')+'</span><span data-live-slot="state">'+esc(helpers.stateLabel?.(m)||'')+'</span><span data-live-slot="halftime">'+halfTimeText(helpers.firstHalf?.(m))+'</span></div><div class="ck-dials">'+instrumentDials(m)+'</div>'+leadingProbability(view)+'</header>'+
+  return '<article class="mx-card mx-compact mx-tone-'+tier.tone+(elite?' mx-card-platinum':'')+'" data-live-fixture="'+esc(fid)+'"><header><div>'+matchBadge(tier)+'<time>'+esc(f.time||'')+'</time><small>'+esc(f.country)+' · '+esc(f.league)+'</small>'+'<h3>'+esc(f.match)+'</h3>'+quotes+profile+'</div><div class="mx-live"><button type="button" class="mx-save" data-mx-save="'+esc(fid)+'" aria-label="Osserva '+esc(f.match)+'" aria-pressed="'+observedFixtures.has(fid)+'">'+(observedFixtures.has(fid)?'★':'☆')+'</button><span data-live-slot="badge">'+(helpers.liveBadge?.(m)||'')+'</span><span data-live-slot="state">'+esc(helpers.stateLabel?.(m)||'')+'</span><span data-live-slot="halftime">'+halfTimeText(helpers.firstHalf?.(m))+'</span></div><div class="ck-dials">'+instrumentDials(m)+'</div>'+leadingProbability(view,m)+'</header>'+simulatorShell(m,view)+
    (m._gold_history?'<div data-live-slot="panel">'+(helpers.livePanel?.(m)||'')+'</div>':'')+
    (noSnapshot&&!view?.commitments?'<p class="mx-explanation">Nessuna analisi prematch salvata per questa partita.</p>':compactProposal(m,helpers,view))+
    (all.length?'<button class="mx-open" type="button" data-mx-open="'+esc(fid)+'" aria-haspopup="dialog">Apri analisi <span>↗</span></button>':'')+'</article>';
@@ -1508,16 +1917,86 @@
    (inactiveMatches.length?'<details class="mx-reading-help mx-inactive"><summary>Rinviate, annullate o sospese · '+inactiveMatches.length+'</summary>'+inactiveMatches.map(m=>card(m,services)).join('')+'</details>':'')+'</div>'+
    '<p class="mx-caption">'+(p.history_view?'Archivio di ieri: analisi, quote e categorie prematch conservate. Si aggiornano solo i risultati disponibili; le partite senza risultato restano in attesa.':'Ogni Fast ricalcola le analisi prepartita. Gli aggiornamenti del fornitore possono essere meno frequenti; la data delle quote è sempre indicata. Le partite iniziate conservano la previsione prepartita, con punteggio live separato.')+'</p></section>';
   h.onclick=e=>{
+   const cardEl=e.target.closest?.('.mx-card[data-live-fixture]');
+   const match=cardEl?(payload.matches||[]).find(x=>String(x.fixture?.fixture_id)===cardEl.dataset.liveFixture):null;
+   const view=match?publishedView(match):null;
+   const toggle=e.target.closest?.('[data-mx-sim-toggle]');
+   if(toggle&&cardEl&&match&&view){
+    const sim=simulatorState(match),body=cardEl.querySelector('[data-mx-sim-body]');
+    sim.open=!sim.open;toggle.setAttribute('aria-expanded',String(sim.open));toggle.querySelector('b').textContent=sim.open?'Chiudi':'Apri';
+    if(body){body.hidden=!sim.open;body.innerHTML=sim.open?simulatorPanel(match,view):'';}
+    return;
+   }
+   const tab=e.target.closest?.('[data-mx-sim-view]');
+   if(tab&&cardEl&&match&&view){
+    const sim=simulatorState(match);sim.view=tab.dataset.mxSimView;sim.index=0;
+    const body=cardEl.querySelector('[data-mx-sim-body]');if(body)body.innerHTML=simulatorPanel(match,view);
+    const items=simulatorItems(match,sim.view,simulatorMarkets(match,view),sim.horizon);
+    updateLeadingProbability(cardEl,match,view,items[0]||null);
+    return;
+   }
+   const horizon=e.target.closest?.('[data-mx-sim-horizon]');
+   if(horizon&&cardEl&&match&&view){
+    const sim=simulatorState(match);sim.horizon=horizon.dataset.mxSimHorizon;sim.index=0;sim.marketId=null;
+    const body=cardEl.querySelector('[data-mx-sim-body]');if(body)body.innerHTML=simulatorPanel(match,view);
+    const items=simulatorItems(match,'curve',simulatorMarkets(match,view),sim.horizon);
+    updateLeadingProbability(cardEl,match,view,items[0]||null);
+    return;
+   }
+   const node=e.target.closest?.('.mx-sim-node[data-market-id]');
+   if(node&&cardEl&&match&&view){
+    const sim=simulatorState(match),items=simulatorItems(match,sim.view,simulatorMarkets(match,view),sim.horizon);
+    const index=Number(node.dataset.index),entry=items[index];
+    if(entry){sim.index=index;sim.marketId=entry.id;sim.focusRole=entryRole(match,view,entry)||sim.focusRole;
+     syncTriadFromMarket(cardEl,match,view,entry);updateSimulatorFocus(cardEl,match,view,index,entry);}
+    return;
+   }
+   const alternative=e.target.closest?.('[data-mx-triad-alternative]');
+   if(alternative&&cardEl&&match&&view){
+    const role=alternative.dataset.mxTriadAlternative,marketId=alternative.dataset.marketId;
+    explorationFor(match)[role]=marketId;simulatorState(match).focusRole=role;
+    const entry=findSimulatorMarket(simulatorMarkets(match,view),marketId,null);
+    if(entry)focusSimulatorEntry(cardEl,match,view,entry);
+    refreshCompactTriad(cardEl,match,view);
+    return;
+   }
+   const official=e.target.closest?.('[data-mx-triad-official]');
+   if(official&&cardEl&&match&&view){
+    const role=official.dataset.mxTriadOfficial;delete explorationFor(match)[role];
+    const sim=simulatorState(match);sim.focusRole=role;sim.marketId=null;
+    const pick=view.triad?.[role];
+    const entry=pick?findSimulatorMarket(simulatorMarkets(match,view),pick.signal?.market_id,pick.signal?.source_market_id):null;
+    if(entry)focusSimulatorEntry(cardEl,match,view,entry);
+    else updateLeadingProbability(cardEl,match,view,null);
+    refreshCompactTriad(cardEl,match,view);
+    return;
+   }
    const expand=e.target.closest?.('[data-mx-open]'),category=e.target.closest?.('[data-mx-category]'),save=e.target.closest?.('[data-mx-save]');
    if(expand){openModal(expand.dataset.mxOpen);}
    else if(save){const id=save.dataset.mxSave;observedFixtures.has(id)?observedFixtures.delete(id):observedFixtures.add(id);render(payload,host,helpers);}
    else if(category){state.category=category.dataset.mxCategory;if(['combo','platinum'].includes(state.category)){state.family='all';state.period='all';}render(payload,host,helpers);}
    else if(e.target.closest?.('[data-mx-reset]')){Object.assign(state,{category:'all',family:'all',period:'all',phase:'all',sort:'time',search:''});render(payload,host,helpers);}
   };
+  h.oninput=e=>{
+   const slider=e.target.closest?.('[data-mx-sim-slider]');
+   if(!slider)return;
+   const cardEl=slider.closest('.mx-card[data-live-fixture]'),id=cardEl?.dataset.liveFixture;
+   const match=(payload.matches||[]).find(x=>String(x.fixture?.fixture_id)===id),view=match?publishedView(match):null;
+   if(!cardEl||!match||!view)return;
+   const sim=simulatorState(match),index=Number(slider.value),items=simulatorItems(match,sim.view,simulatorMarkets(match,view),sim.horizon);
+   sim.index=index;const entry=items[index];sim.marketId=entry?.id||null;if(entry?.id)sim.focusRole=entryRole(match,view,entry)||sim.focusRole;
+   updateSimulatorFocus(cardEl,match,view,index,entry||null);
+  };
+  h.onkeydown=e=>{
+   if(!['Enter',' '].includes(e.key))return;
+   const node=e.target.closest?.('.mx-sim-node[data-market-id]');
+   if(node){e.preventDefault();node.click();}
+  };
   h.onchange=e=>{const fid=e.target.dataset?.mxInlineInstrument;if(fid!==undefined){inlineInstruments.set(fid,e.target.value||null);const m=(payload.matches||[]).find(x=>String(x.fixture?.fixture_id)===fid);if(m){e.target.closest('.mx-cockpit').outerHTML=cockpit(m,helpers,true);[...h.querySelectorAll('[data-mx-inline-instrument]')].find(x=>x.dataset.mxInlineInstrument===fid)?.focus();}return;}const key=e.target.dataset?.mxFilter;if(key&&key in state){state[key]=e.target.value;render(payload,host,helpers);}};
   updateModal();
  }
- const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,esc};
+ const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,esc};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.ArabMatrix=api;
 })(typeof window!=='undefined'?window:globalThis);
+
