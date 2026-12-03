@@ -8,6 +8,10 @@ async function matrixPage(browser,payload,options={}){
  await page.addStyleTag({content:fs.readFileSync('web/gold-explorer-cockpit.css','utf8')});
  for(const name of ['competition-scope.js','gold-explorer-qualification.js','lateral-matrix.js','live-scores.js'])
   await page.addScriptTag({content:fs.readFileSync('web/'+name,'utf8')});
+ const consoleErrors=[];
+ page.on('console',msg=>{if(msg.type()==='error')consoleErrors.push(msg.text());});
+ page.on('pageerror',error=>consoleErrors.push(error.message));
+ page.__consoleErrors=consoleErrors;
  await page.evaluate(p=>{document.getElementById('app').hidden=false;document.getElementById('loginOverlay').classList.remove('show');currentPayload=p;renderMatchResearch(p)},payload);
  return page;
 }
@@ -177,7 +181,14 @@ async function verifyCalendarRollover(browser,payload){
 }
 (async()=>{
  const raw=cp.execFileSync('python',['-c',`
-import sys,json
+import sys,json,datetime,zoneinfo
+_zoneinfo=zoneinfo.ZoneInfo
+def _portable_zoneinfo(key,*args,**kwargs):
+ try: return _zoneinfo(key,*args,**kwargs)
+ except zoneinfo.ZoneInfoNotFoundError:
+  if key=='Europe/Rome': return datetime.timezone(datetime.timedelta(hours=1),'Europe/Rome')
+  raise
+zoneinfo.ZoneInfo=_portable_zoneinfo
 sys.path[:0]=['src','tests']
 from test_statistics_first import match,NOW
 from test_lateral_matrix import payload
@@ -406,7 +417,92 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
     Object.assign(v7.markets[source.id],origin);
    }
   }
-  for(const width of [1280,390,360]){
+  // Complete V7 matrix fixture for lazy Cartesian rendering and manual role previews.
+  const simulatorPayload=structuredClone(activePayload),simulatorMatch=simulatorPayload.matches[0];
+  const simulatorMatrix=simulatorMatch.multimarket.matrix,simulatorV7=simulatorMatrix.v7;
+  simulatorV7.goal_structure={lambda_pt:1.09,lambda_st:1.92,lambda_ft:3.01,
+   periods:{pt:{lambda_total:1.09,lambda_home:.62,lambda_away:.47},
+    st:{lambda_total:1.92,lambda_home:1.02,lambda_away:.90},
+    ft:{lambda_total:3.01,lambda_home:1.64,lambda_away:1.37}}};
+  const sourceFor=(kind,period,side,line)=>simulatorMatrix.rows.find(r=>r.spec.kind===kind&&r.spec.period===period&&r.spec.side===side&&
+   (line==null?r.spec.line==null:r.spec.line===line));
+  for(const row of simulatorMatrix.rows){
+   const probability=Number.isFinite(row.statistical_pct)?Math.max(.01,Math.min(.99,row.statistical_pct/100)):.35;
+   if(!Number.isFinite(row.selected_market_fair_pct))row.selected_market_fair_pct=probability*100-2;
+   row.probability_model=model;
+   if(!simulatorV7.markets[row.id])simulatorV7.markets[row.id]={source_market_id:row.id,label:row.label,odd:Number.isFinite(row.odd)?row.odd:null,
+    calibrated:probability,fair:row.selected_market_fair_pct/100,selected_market_fair_pct:row.selected_market_fair_pct,
+    model_fair_odd:Number.isFinite(row.fair_odd)?row.fair_odd:1/probability,features:{margin_pct:row.selected_margin_pct??4}};
+  }
+  const altCurve=sourceFor('total','ft','over',2.5);
+  Object.assign(altCurve,{probability_model:model,statistical_pct:56,selected_market_fair_pct:54,odd:1.55,quote_status:'recent',
+   quote_executable:true,provider_updated_at:simulatorV7.captured_at,quote_observed_at:simulatorV7.captured_at,selected_margin_pct:4});
+  Object.assign(simulatorV7.markets[altCurve.id],{label:'Over 2,5 FT',odd:1.55,calibrated:.56,fair:.54,
+   selected_market_fair_pct:54,model_fair_odd:1.79,features:{margin_pct:4}});
+  const halftimeCurve=sourceFor('total','ht','over',1.5);
+  Object.assign(halftimeCurve,{probability_model:model,statistical_pct:48,selected_market_fair_pct:46,odd:2.50,quote_status:'recent',
+   quote_executable:true,provider_updated_at:simulatorV7.captured_at,quote_observed_at:simulatorV7.captured_at,selected_margin_pct:4});
+  Object.assign(simulatorV7.markets[halftimeCurve.id],{label:'Over 1,5 PT',odd:2.50,calibrated:.48,fair:.46,
+   selected_market_fair_pct:46,model_fair_odd:2.08,features:{margin_pct:4}});
+  const simulatorSource=JSON.stringify(simulatorPayload);
+  await page.setViewportSize({width:1280,height:900});
+  await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},simulatorPayload);
+  const simCard=page.locator('.mx-card').first(),simToggle=simCard.locator('[data-mx-sim-toggle]');
+  assert.equal(await simCard.locator('.mx-sim-svg').count(),0,'The SVG is not mounted before opening');
+  assert.equal(await simToggle.getAttribute('aria-expanded'),'false');
+  await simToggle.click();
+  assert.equal(await simCard.locator('.mx-sim-svg').count(),1,'Opening mounts one lightweight SVG');
+  assert.equal(await simCard.locator('[data-mx-sim-view="result"]').getAttribute('aria-selected'),'true','The simulator follows the official GG FT selection');
+  assert.equal(await simCard.locator('[data-kpi="line"]').innerText(),'GG FT');
+  assert.match(await simCard.locator('[data-kpi="lambda"]').innerText(),/FT 3,01/);
+  await simCard.locator('[data-mx-sim-view="curve"]').click();
+  assert.equal(await simCard.locator('.mx-sim-node[data-mx-sim-market]').count(),3,'Only present FT lines are clickable; missing lines stay as placeholders');
+  await simCard.locator('[data-mx-sim-horizon="pt"]').click();
+  assert.equal(await simCard.locator('[data-mx-sim-horizon="pt"]').getAttribute('aria-pressed'),'true');
+  await simCard.locator('.mx-sim-node').evaluateAll((nodes,id)=>nodes.find(node=>node.getAttribute('data-market-id')===id)?.dispatchEvent(new MouseEvent('click',{bubbles:true})),halftimeCurve.id);
+  assert.equal(await simCard.locator('[data-kpi="line"]').innerText(),'Over 1,5 PT');
+  assert.match(await simCard.locator('[data-kpi="lambda"]').innerText(),/PT 1,09/);
+  assert.equal(await simCard.locator('.mx-prob').count(),0);
+  assert.match(await simCard.locator('.ck-prob strong').innerText(),/48,0%/);
+  await simCard.locator('[data-mx-sim-view="combo"]').click();
+  assert.equal(await simCard.locator('.mx-sim-node[data-mx-sim-market]').count(),4,'Combo view exposes the four saved joint markets');
+  await simCard.locator('.mx-sim-node').evaluateAll(nodes=>nodes.find(node=>(node.getAttribute('aria-label')||'').includes('GG PT + GG ST'))?.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+  assert.equal(await simCard.locator('[data-kpi="line"]').innerText(),'GG PT + GG ST');
+  assert.match(await simCard.locator('[data-kpi="lambda"]').innerText(),/PT 1,09 · λ ST 1,92/);
+  await simCard.locator('[data-mx-sim-view="result"]').click();
+  assert.equal(await simCard.locator('.mx-sim-node[data-mx-sim-market]').count(),6);
+  await simCard.locator('[data-mx-sim-slider]').evaluate(el=>{el.value='4';el.dispatchEvent(new Event('input',{bubbles:true}));});
+  assert.equal(await simCard.locator('[data-kpi="line"]').innerText(),'GG PT');
+  assert.match(await simCard.locator('[data-kpi="fair"]').innerText(),/%|—/);
+  const alternative=simCard.locator('[data-v7-slot="most_probable"] [data-mx-triad-alternative]').filter({hasText:'Over 2,5 FT'});
+  assert.equal(await alternative.count(),1,'The same-role alternative stays in the V7 price band');
+  await alternative.click();
+  const preview=simCard.locator('[data-v7-slot="most_probable"]');
+  assert((await preview.innerText()).includes('Anteprima alternativa'));
+  assert((await preview.innerText()).includes('Over 2,5 FT'));
+  assert.equal(await preview.locator('.mx-level[data-tier="gold"],.mx-level[data-tier="platinum"]').count(),0,
+   'An unqualified market never inherits Gold or Platinum');
+  assert.match(await simCard.locator('.ck-prob strong').innerText(),/56,0%/);
+  assert.equal(await simCard.locator('[data-mx-sim-view="curve"]').getAttribute('aria-selected'),'true');
+  assert.equal(await simCard.locator('[data-mx-sim-horizon="ft"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await simCard.locator('[data-kpi="line"]').innerText(),'Over 2,5 FT');
+  assert(await simCard.locator('.mx-alt-reset').isVisible());
+  await simCard.locator('.mx-alt-reset').click();
+  assert.doesNotMatch(await preview.innerText(),/Anteprima alternativa/);
+  assert.match(await simCard.locator('.ck-prob strong').innerText(),/58,0%/);
+  assert.equal(await simCard.locator('[data-v7-slot="recommended_alternative"] .mx-level').innerText(),'★ PLATINUM');
+  assert.equal(await simCard.locator('[data-v7-slot="high_odds_shot"] .mx-level').innerText(),'● GOLD');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Simulator fits 1280px');
+  await page.screenshot({path:'test-artifacts/gold-simulator-desktop.png'});
+  await page.setViewportSize({width:390,height:844});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Simulator fits 390px');
+  assert(await simCard.evaluate(el=>el.scrollWidth<=el.clientWidth),'Simulator card has no mobile overflow');
+  await page.screenshot({path:'test-artifacts/gold-simulator-mobile.png'});
+  assert.deepEqual(page.__consoleErrors,[],'Simulator interaction emits no console errors');
+  assert.equal(await page.evaluate(()=>JSON.stringify(currentPayload)),simulatorSource,'Manual exploration never mutates the V7 payload');
+  await simCard.locator('[data-mx-sim-toggle]').click();
+  assert.equal(await simCard.locator('.mx-sim-svg').count(),0,'Closing unmounts the SVG again');
+    for(const width of [1280,390,360]){
    await page.setViewportSize({width,height:900});
    for(const [delta,tone,color] of [[2,'green','rgb(16, 185, 129)'],[6,'amber','rgb(245, 158, 11)'],[8,'red','rgb(239, 68, 68)']]){
     const sample=structuredClone(activePayload),m=sample.matches[0].multimarket.matrix;
@@ -614,3 +710,4 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
   console.log('PASS compact Gold browser: matrix, live overlays, calendar, origin badges, and per-slot history');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
+
