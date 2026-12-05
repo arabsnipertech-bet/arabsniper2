@@ -47,6 +47,29 @@ class FastCheckpointReads(unittest.TestCase):
             self.assertEqual(sum(store.reads.values()),2) # manifest + one immutable object
             self.assertEqual({(target/'data'/name).read_bytes() for name in gs.GOLD},{b'{"matches":[]}'})
 
+    def test_night_restores_third_day_prices_but_leaves_old_partitions_and_journals_remote(self):
+        from quote_history import PREFIX, INDEX
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            source, target = Path(a), Path(b)
+            feeds(source)
+            data = source/'data'
+            (data/gs.GOLD_DAYS[2]).write_text('{"matches":[{"fixture":{"fixture_id":42}}]}')
+            (data/INDEX).write_text('{"fixtures":{"42":"20261205_a"}}')
+            current = PREFIX+'20261205_a.json'
+            old = PREFIX+'20261201_b.json'
+            journal = 'arab_quote_scan_journal_20261201T083000_forecasts.json'
+            for name in (current, old, journal):
+                (data/name).write_text(json.dumps({'name':name}))
+            store = Store(source)
+            with redirect_stdout(io.StringIO()):
+                gs.restore_fast(store, 'test', target, night=True)
+            self.assertEqual((target/'data'/current).read_bytes(), (data/current).read_bytes())
+            self.assertFalse((target/'data'/old).exists())
+            self.assertFalse((target/'data'/journal).exists())
+            manifest = json.loads((target/'.gold-fast-sources.json').read_bytes())
+            for name in (old,journal):
+                self.assertEqual(store.reads['state/objects/'+manifest['data/'+name]['sha256']],0)
+
     def test_shared_chunk_objects_reach_every_historical_directory(self):
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
             source, target = Path(a), Path(b); feeds(source)

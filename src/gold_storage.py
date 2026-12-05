@@ -413,7 +413,7 @@ def keep_calibration(local, remote):
     return current.get('version') == VERSION and at and (not before or at > before)
 
 
-def restore_fast(storage, bucket, root):
+def restore_fast(storage, bucket, root, *, night=False):
     """Restore current scan state plus the existing Gold/Explorer read inputs."""
     from audit_journal import DATED_PREFIX, PREFIX
     from fnmatch import fnmatchcase
@@ -438,15 +438,20 @@ def restore_fast(storage, bucket, root):
         paths = {path for path in paths if path in receipts or path.startswith('data/') and
                  not re.search(r'(?:selections_)?day[45]\.json$',path) and
                  not re.fullmatch(r'data/arab_quote_price_history_\d{8}(?:_[0-9a-f])?\.json',path)}
+    if night:
+        # The Night refreshes three boards. Older price partitions are fetched
+        # on demand by QuoteHistory if a new/rescheduled fixture needs them.
+        paths = {path for path in paths if not re.fullmatch(
+            r'data/arab_quote_price_history_\d{8}(?:_[0-9a-f])?\.json', path)}
     if not all('data/'+name in paths for name in GOLD):
         raise ValueError('Private Fast checkpoint is missing Gold feeds')
     with TemporaryDirectory(prefix='.gold-fast-', dir=root) as directory:
         staging = Path(directory)
         restore_subset(storage, bucket, staging, index, paths, fast_restore=True)
-        if os.getenv('ARAB_FAST_TWO_DAYS') == '1':
+        if night or os.getenv('ARAB_FAST_TWO_DAYS') == '1':
             from quote_history import PREFIX as PRICE_PREFIX, INDEX as PRICE_INDEX
             mapping = read_store(staging/'data'/PRICE_INDEX, {}).get('fixtures', {})
-            fixture_ids = {str(m.get('fixture', {}).get('fixture_id')) for name in GOLD_DAYS[:2]
+            fixture_ids = {str(m.get('fixture', {}).get('fixture_id')) for name in (GOLD_DAYS if night else GOLD_DAYS[:2])
                            for m in read_store(staging/'data'/name, {}).get('matches', [])}
             partitions = {'data/'+PRICE_PREFIX+mapping[fid]+'.json' for fid in fixture_ids if fid in mapping}
             restore_subset(storage, bucket, staging, index, partitions, fast_restore=True)
@@ -544,7 +549,7 @@ if __name__=='__main__':
     import argparse
     from datetime import date
     parser=argparse.ArgumentParser()
-    parser.add_argument('command',choices=('publish','restore','publish-fast','restore-fast','restore-v7-priority','checkpoint',
+    parser.add_argument('command',choices=('publish','restore','publish-fast','restore-fast','restore-night','restore-v7-priority','checkpoint',
                                            'checkpoint-day','checkpoint-results'))
     parser.add_argument('--date',type=date.fromisoformat)
     parser.add_argument('--legacy',action='store_true')
@@ -554,10 +559,10 @@ if __name__=='__main__':
         parser.error('--date is required for dated priority operations')
     if args.manifest_sha and args.command!='restore':parser.error('--manifest-sha applies only to restore')
     try:
-        storage,bucket,root=client(fast_restore=args.command=='restore-fast'),os.environ['R2_BUCKET'],Path(__file__).resolve().parents[1]
+        storage,bucket,root=client(fast_restore=args.command in ('restore-fast','restore-night')),os.environ['R2_BUCKET'],Path(__file__).resolve().parents[1]
         if args.command=='checkpoint':publish(storage,bucket,root,checkpoint_only=True)
         elif args.command=='publish-fast':publish(storage,bucket,root,selected_paths=FAST_DATA)
-        elif args.command=='restore-fast':restore_fast(storage,bucket,root)
+        elif args.command in ('restore-fast','restore-night'):restore_fast(storage,bucket,root,night=args.command=='restore-night')
         elif args.command=='checkpoint-day':checkpoint_day(storage,bucket,root,args.date,legacy=args.legacy)
         elif args.command=='checkpoint-results':checkpoint_results(storage,bucket,root,args.date)
         elif args.command=='restore-v7-priority':restore_v7_priority(storage,bucket,root,args.date)

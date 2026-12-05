@@ -1,6 +1,9 @@
 name: ArabSniper Night Scan
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/night_scan.yml']
   workflow_dispatch:
     inputs:
       force_night:
@@ -64,7 +67,7 @@ jobs:
 
       - name: Restore authoritative private checkpoint
         if: vars.GOLD_PRIVATE == 'true'
-        run: python src/gold_storage.py restore
+        run: python src/gold_storage.py restore-night
 
       - name: Check completed Night Scan for the Rome date
         id: night_guard
@@ -125,7 +128,7 @@ jobs:
 
       - name: Save verified state in private storage
         if: steps.night_guard.outputs.run == 'true' && (vars.GOLD_STORAGE_ENABLED == 'true' || vars.GOLD_PRIVATE == 'true')
-        run: python src/gold_storage.py publish
+        run: python src/gold_storage.py publish-fast
 
       - name: Preserve observed prices if the scan fails
         if: failure() && (vars.GOLD_STORAGE_ENABLED == 'true' || vars.GOLD_PRIVATE == 'true')
