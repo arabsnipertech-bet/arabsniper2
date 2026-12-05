@@ -65,7 +65,7 @@ jobs:
         if: vars.GOLD_STORAGE_ENABLED == 'true' || vars.GOLD_PRIVATE == 'true'
         run: pip install boto3 ijson==3.6.0
 
-      - name: Restore authoritative private checkpoint
+      - name: Restore verified three-day scan inputs
         if: vars.GOLD_PRIVATE == 'true'
         run: python src/gold_storage.py restore-night
 
@@ -126,7 +126,7 @@ jobs:
         continue-on-error: true
         run: python src/private_publication.py --watchlist-only
 
-      - name: Save verified state in private storage
+      - name: Publish all three Gold boards and merge the private checkpoint
         if: steps.night_guard.outputs.run == 'true' && (vars.GOLD_STORAGE_ENABLED == 'true' || vars.GOLD_PRIVATE == 'true')
         run: python src/gold_storage.py publish-fast
 

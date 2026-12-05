@@ -15,6 +15,7 @@ permissions:
 concurrency:
   group: arabsniper-quote-data-writer
   cancel-in-progress: false
+  queue: max
 jobs:
   archive:
     runs-on: ubuntu-24.04
