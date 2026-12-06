@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 from audit_daily_evidence import evidence_paths, read_receipt, receipt_path, verified_evidence
@@ -113,7 +114,9 @@ def cycle(storage, bucket, root, started, deadline, command_runner, clock):
 
     try:
         ensure_priority(root, today, phase)
-    except TimeoutError:
+    except (TimeoutError, subprocess.CalledProcessError) as error:
+        if isinstance(error, subprocess.CalledProcessError) and error.returncode != PAUSED_EXIT:
+            raise
         # Frozen inputs have their independent checkpoint. Persist only the
         # partial status; never certify incomplete results or overwrite feeds.
         progress['priority'] = {'date': str(yesterday), 'status': 'deferred_budget'}

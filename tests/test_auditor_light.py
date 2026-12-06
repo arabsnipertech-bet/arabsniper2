@@ -279,6 +279,22 @@ class LightweightAuditor(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 run(work,lambda:NOW,failed)
 
+    def test_journal_pause_exit_is_checkpointed_and_other_subprocess_errors_fail(self):
+        for exit_code in (PAUSED_EXIT, 1):
+            with self.subTest(exit_code=exit_code), TemporaryDirectory() as seed, TemporaryDirectory() as work:
+                storage = Fake()
+                seeded(storage, Path(seed))
+                error = subprocess.CalledProcessError(exit_code, ['auditor_daily_priority.py'])
+                with patch('auditor_light.ensure_priority', side_effect=error):
+                    if exit_code == PAUSED_EXIT:
+                        result = cycle(storage, 'test', work, NOW, NOW+WORK_BUDGET, Mock(), lambda: NOW)
+                        self.assertEqual(result, 'paused')
+                        self.assertIn(PROGRESS, previous_manifest(storage, 'test'))
+                    else:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            cycle(storage, 'test', work, NOW, NOW+WORK_BUDGET, Mock(), lambda: NOW)
+                self.assertFalse((Path(work)/MARKER).exists())
+
     def test_longer_work_budget_still_stops_at_the_protected_window_cutoff(self):
         for at in ('2026-11-20T01:20:00+01:00','2026-11-20T05:00:00+01:00'):
             started=datetime.fromisoformat(at)

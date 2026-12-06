@@ -42,3 +42,29 @@ publication after an unrelated master update, rejection of changed or newly
 arrived journal evidence, rejection of concurrent frozen-day updates, partial
 progress without certification, explicit partial-exit handling, and protected
 window cutoffs. Full Python, Node and browser suites run for the pull request.
+
+## Replay progress recovery, 6 December 2026
+
+The 5 December daily audit paused while importing 58 journal files. The nightly
+job recorded partial progress, and its result was `success` with the completion
+steps skipped. The automatic recovery previously accepted only failed or timed
+out jobs, leaving this case dependent on the next scheduled recovery.
+
+Journal replay now saves fully verified batches during ingestion and before its
+remaining work budget expires. The saved source hashes cover only completed
+journals. A fresh runner imports the remaining sources and preserves all earlier
+observations. The dedicated partial exit code passes through the nightly runner.
+
+Daily recovery accepts that explicit partial outcome. Recovery preparation and
+publication share one queue. An unfinished dated freeze can absorb new journals
+without rereading the global master. When yesterday has no freeze, recovery
+uses the same journal sources as the nightly priority runner. Publication checks
+the source hashes again and rejects concurrent changes to the dated evidence.
+
+Large archives decode one record at a time through the native JSON decoder.
+Compressed-part and full-stream checksums, trailing-data rejection, and the
+bounded-memory import remain covered. A synthetic 47 MB file containing 400
+nested records read in 1.37 seconds against 3.84 seconds for the previous reader.
+This measurement describes the local fixture, and production timing is checked
+on the released workflow. Recovery logs include the dated evidence hashes and
+the observed and pending fixture counts.

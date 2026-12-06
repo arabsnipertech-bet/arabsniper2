@@ -38,6 +38,14 @@ def report_path(day):
     return f'auditarchive/prematch_{day}_daily.json'
 
 
+def evidence_summary(root, day):
+    receipt = read_receipt(root, day)
+    if receipt is None:
+        return {'date': str(day), 'available': False}
+    return {'date': str(day), 'available': True, 'fixtures': len(receipt['fixtures']),
+            'pending_fixtures': receipt['pending_fixtures'], 'sha256': receipt['sha256']}
+
+
 def complete_day(index, day):
     return all(f'auditarchive/prematch_{day}_{suffix}' in index for suffix in
                ('daily.json', 'daily.md', 'results.json', 'calibration.json', 'checkpoint.json'))
@@ -85,8 +93,6 @@ def checkpoint_sources(index, day):
 def frozen_day_sources(index, day):
     """Bind recovery to this day's evidence, not the changing global master."""
     dated = f'auditordata/prematch_{day}.json'
-    if dated not in index:
-        return {}
     paths = {dated, *journals_for_day(index, day, legacy_days=LEGACY_PRIORITY_DAYS),
              *evidence_paths(day), evidence_receipt_path(day)}
     return {path:index[path]['sha256'] for path in sorted(paths) if path in index}
@@ -185,6 +191,8 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
     if complete_day(index, day) and not refresh:
         status = recovery_status(day)
         needed = [f'auditarchive/prematch_{day}_checkpoint.json']
+        if evidence_receipt_path(day) in index:
+            needed.append(evidence_receipt_path(day))
         if status in index:
             needed.append(status)
         restore_subset(storage, bucket, root, index, needed)
@@ -194,6 +202,15 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
             return 'existing'
     checkpoint = checkpoint_sources(index, day) if existing_forecasts else {}
     dated = root / f'auditordata/prematch_{day}.json'
+    if (existing_forecasts and day == now.astimezone(TZ).date()-timedelta(days=1)
+            and dated.relative_to(root).as_posix() not in index):
+        # Use the same current-day source set as the nightly priority runner.
+        # This also handles a timeout before the very first frozen checkpoint.
+        journals = list(journals_for_day(index, day, legacy_days=LEGACY_PRIORITY_DAYS))
+        if journals:
+            from auditor_daily_priority import build_yesterday
+            restore_subset(storage, bucket, root, index, journals)
+            build_yesterday(root, day, now, freeze_only=True)
     if checkpoint:
         restore_subset(storage, bucket, root, index, checkpoint)
         prior_report = read_store(root/report_path(day), {})
@@ -211,15 +228,20 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
         raise ValueError('Invalid saved closed-day certificate')
     frozen_dated = index[dated.relative_to(root).as_posix()]['sha256'] if checkpoint else None
     frozen_only = False
+    scoped_freeze = False
     with AuditLedger(dated) as ledger:
+        if checkpoint and ledger.metadata.get('priority_journals') and not frozen_day_covered(ledger, index, day):
+            checkpoint = {}
         if not checkpoint:
             frozen_only = bool(existing_forecasts and frozen_day_covered(ledger, index, day))
-            sources = frozen_day_sources(index, day) if frozen_only else source_set(index, day)
+            scoped_freeze = bool(existing_forecasts and ledger.metadata.get('priority_journals'))
+            sources = frozen_day_sources(index, day) if scoped_freeze else source_set(index, day)
+            processed = (ledger.metadata.get('priority_journals') or {}).get('sha256', {})
             paths = [p for p in sources if p != dated.relative_to(root).as_posix()
-                     and (not frozen_only or not journal_fields(p))]
+                     and not (journal_fields(p) and p in processed)]
             restore_subset(storage, bucket, root, index, paths)
             if frozen_only:
-                frozen_dated = index[dated.relative_to(root).as_posix()]['sha256']
+                frozen_dated = sha(dated.read_bytes())
                 print(f'Reusing verified priority freeze for {day}; no global or journal replay', flush=True)
         if dated.exists() and ledger.metadata.get('audit_date') != day.isoformat():
             raise ValueError('Private archive date mismatch')
@@ -229,7 +251,8 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
                 raise ValueError('Invalid frozen archive entry')
         # Existing per-date archive wins, then the original master, then each
         # journal in observation order, as in normal archival/ingestion.
-        pending = [p for p in sources if journal_fields(p)] if not frozen_only else []
+        processed = (ledger.metadata.get('priority_journals') or {}).get('sha256', {}).copy()
+        pending = [p for p in sources if journal_fields(p) and p not in processed]
         # Match ordinary ingestion: forecast journals first, policy journals
         # second. Preserve policy publication markers and Study observations.
         pending.sort(key=lambda p:(p.endswith('_policies.json'), journal_fields(p)[0]))
@@ -264,12 +287,18 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
                         history.add(key, record)
             if not verified_type or (policy and schema_version != 1):
                 raise ValueError('Missing forecast journal type')
+            if journal and scoped_freeze:
+                if sha((root/path).read_bytes()) != sources[path]:
+                    raise ValueError('Priority journal changed during recovery')
+                processed[path] = sources[path]
         if not any(len(ledger.get(c, {})) for c in ('fixtures', 'multimarket_evaluations', 'analysis_updates')):
             raise ValueError('No eligible frozen observations for this date')
         for (c,k), checksum in original.items():
             if fingerprint(ledger[c][k]) != checksum:
                 raise ValueError('Existing frozen prediction changed during recovery')
-        if not (checkpoint or frozen_only) and (not dated.exists()
+        if scoped_freeze and pending:
+            ledger.metadata['priority_journals'] = {'version': 1, 'sha256': processed}
+        if not (checkpoint or frozen_only) and (not dated.exists() or pending
                 or sum(len(ledger.get(c,{})) for c in ledger.collections) != len(original)):
             ledger.write(dated)
         # Reuse the checked disk index instead of decoding the whole day twice.
@@ -310,7 +339,7 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
               'legacy_status': status}
     if checkpoint:
         staged['source_mode'] = 'closed_day'
-    elif frozen_only:
+    elif scoped_freeze:
         staged['source_mode'] = 'frozen_day'
     raw = gzip.compress(json.dumps(staged, ensure_ascii=False, allow_nan=False,
                                    separators=(',', ':')).encode(), mtime=0)
@@ -391,7 +420,7 @@ def install(storage, bucket, root, day, digest, now):
 
     yesterday = now.astimezone(TZ).date() - timedelta(days=1)
     recent = [report_path(yesterday-timedelta(days=i)) for i in range(30)]
-    restore_subset(storage, bucket, root, index, {target, *recent} & index.keys())
+    restore_subset(storage, bucket, root, index, {target, evidence_receipt_path(day), *recent} & index.keys())
     verified = read_store(root / target) if day <= yesterday else None
     if not isinstance(verified, dict) or verified.get('audit_date') != day.isoformat():
         raise ValueError('Published daily report does not match its Rome date')
@@ -422,12 +451,14 @@ def main():
                 out.write('digest='+digest+'\n')
             from auditor_history_chunks import receipt_path
             print(json.dumps({'verified_receipt': read_store(receipt_path(root, args.date), {})}, sort_keys=True), flush=True)
+            print(json.dumps({'daily_evidence': evidence_summary(root, args.date)}, sort_keys=True), flush=True)
             print(f'Verified recovery input ready for {args.date}', flush=True)
         else:
             from private_publication import publish
             report = install(storage, bucket, root, args.date, os.environ['REPORT_DIGEST'], now)
             from auditor_history_chunks import receipt_path
             print(json.dumps({'published_receipt': read_store(receipt_path(root, args.date), {})}, sort_keys=True), flush=True)
+            print(json.dumps({'daily_evidence': evidence_summary(root, args.date)}, sort_keys=True), flush=True)
             atomic_bytes(ROOT / PUBLIC_RESULTS, (root / PUBLIC_RESULTS).read_bytes())
             try:
                 publish(ROOT, {PUBLIC_RESULTS})

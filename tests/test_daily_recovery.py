@@ -121,21 +121,61 @@ class DailyRecoveryTests(unittest.TestCase):
                 prepare(storage,'test',Path(work),DAY,NOW,fetch,existing_forecasts=True)
             fetch.assert_not_called()
 
-    def test_new_journal_prevents_reuse_of_an_incomplete_priority_freeze(self):
+    def test_new_journal_extends_an_incomplete_freeze_without_replaying_the_master(self):
         import gzip
         from gold_storage import publish
         storage=Fake()
-        with TemporaryDirectory() as seed, TemporaryDirectory() as work, \
+        with TemporaryDirectory() as seed, TemporaryDirectory() as work, TemporaryDirectory() as dest, \
                 patch.dict(os.environ,{'API_SPORTS_KEY':'test'}):
             root=Path(seed);official=self.priority_freeze(storage,root)
             new=JOURNAL.replace('T130000','T150000')
-            write_store(root/new,read_store(root/JOURNAL))
+            addition = read_store(root/JOURNAL)
+            row = next(iter(addition['analysis_updates'].values()))
+            row['captured_at'] = f'{DAY}T16:00:00+01:00'
+            row['multimarket']['markets'][0]['odd'] = 3.15
+            key = row['model_version']+'::1::'+row['captured_at']
+            addition['analysis_updates'] = {key: row}
+            write_store(root/new, addition)
             publish(storage,'test',root,checkpoint_only=True,selected_paths=[new])
-            digest=prepare(storage,'test',Path(work),DAY,NOW,lambda *_:official,existing_forecasts=True)
+            read_sources = []
+            from recover_daily import entries as source_entries
+
+            def counted(path, **kwargs):
+                read_sources.append(Path(path).name)
+                yield from source_entries(path, **kwargs)
+
+            with patch('recover_daily.entries', side_effect=counted):
+                digest=prepare(storage,'test',Path(work),DAY,NOW,lambda *_:official,existing_forecasts=True)
             staged=json.loads(gzip.decompress(storage.objects['audit-recovery/'+digest+'.json.gz']))
-            self.assertNotEqual(staged.get('source_mode'),'frozen_day')
+            self.assertEqual(staged.get('source_mode'),'frozen_day')
             self.assertIn(new,staged['sources'])
-            self.assertIn(FORECASTS,staged['sources'])
+            self.assertNotIn(FORECASTS,staged['sources'])
+            self.assertEqual(read_sources, [Path(new).name])
+            report = install(storage, 'test', Path(dest), DAY, digest, NOW)
+            self.assertEqual(report['all_results'][0]['odd'], 3.15)
+            frozen = read_store(Path(dest)/f'auditordata/prematch_{DAY}.json')
+            self.assertIn(key, frozen['analysis_updates'])
+            self.assertIn(new, frozen['priority_journals']['sha256'])
+
+    def test_missing_yesterday_freeze_is_built_from_priority_journals(self):
+        import gzip
+        storage = Fake()
+        with (TemporaryDirectory() as seed, TemporaryDirectory() as work, TemporaryDirectory() as dest,
+              patch.dict(os.environ, {'API_SPORTS_KEY': 'test'})):
+            official = sources(storage, Path(seed))
+            index = previous_manifest(storage, 'test')
+            # A large legacy master is irrelevant to the current nightly source set.
+            inaccessible = {'sha256': 'f'*64, 'bytes': 999999999}
+            write_manifest(storage, 'test', {**index, FORECASTS: inaccessible})
+            digest = prepare(storage, 'test', Path(work), DAY, NOW, lambda *_: official,
+                             existing_forecasts=True)
+            staged = json.loads(gzip.decompress(storage.objects['audit-recovery/'+digest+'.json.gz']))
+            self.assertEqual(staged['source_mode'], 'frozen_day')
+            self.assertEqual(set(staged['sources']), {JOURNAL})
+            public = install(storage, 'test', Path(dest), DAY, digest, NOW)
+            self.assertTrue(public['available'])
+            self.assertEqual(public['all_results'][0]['odd'], 2.75)
+            self.assertEqual(previous_manifest(storage, 'test')[FORECASTS], inaccessible)
 
     def test_priority_recovery_rejects_a_concurrent_frozen_day_update(self):
         storage=Fake()

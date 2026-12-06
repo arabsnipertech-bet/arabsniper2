@@ -5,6 +5,7 @@ directory and bounds RAM while importing, merging, settling and exporting it.
 """
 from collections.abc import Mapping
 from datetime import datetime
+import io
 import json
 from pathlib import Path
 import sqlite3
@@ -67,75 +68,102 @@ def bounded_date_entries(path, fixture_date):
     return records()
 
 
-def entries(path, *, fixture_date=None):
-    """Yield one forecast at a time, optionally retaining only a Rome fixture date.
+class _ObjectReader:
+    """Decode one JSON value with the native decoder, retaining one record in RAM."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.buffer = ''
+        self.position = 0
+        self.exhausted = False
+        self.decoder = json.JSONDecoder(parse_constant=self.invalid_constant)
 
-    Large archives are streamed. One bounded journal can use the JSON decoder
-    directly. Every original chunk is verified in both paths.
-    """
+    @staticmethod
+    def invalid_constant(value):
+        raise ValueError('Invalid audit number: '+value)
+
+    def more(self):
+        self.buffer = self.buffer[self.position:]
+        self.position = 0
+        block = self.stream.read(max(65536, min(len(self.buffer), 1024*1024)))
+        self.exhausted = not block
+        self.buffer += block
+
+    def peek(self):
+        while True:
+            while self.position < len(self.buffer):
+                character = self.buffer[self.position]
+                if character not in ' \t\r\n':
+                    return character
+                self.position += 1
+            if self.exhausted:
+                return ''
+            self.more()
+
+    def expect(self, character):
+        if self.peek() != character:
+            raise ValueError('Invalid audit JSON delimiter')
+        self.position += 1
+
+    def value(self):
+        self.peek()
+        while True:
+            try:
+                value, end = self.decoder.raw_decode(self.buffer, self.position)
+            except json.JSONDecodeError:
+                if self.exhausted:
+                    raise
+                self.more()
+                continue
+            # A number at the buffer boundary might continue in the next block.
+            if end == len(self.buffer) and not self.exhausted:
+                self.more()
+                continue
+            self.position = end
+            return value
+
+    def keys(self):
+        self.expect('{')
+        if self.peek() == '}':
+            self.position += 1
+            return
+        while True:
+            key = self.value()
+            if not isinstance(key, str):
+                raise ValueError('Invalid audit record key')
+            self.expect(':')
+            yield key
+            if self.peek() == '}':
+                self.position += 1
+                return
+            self.expect(',')
+
+
+def entries(path, *, fixture_date=None):
+    """Stream complete records through the native JSON decoder and verify all chunks."""
     if fixture_date is not None:
         bounded = bounded_date_entries(path, fixture_date)
         if bounded is not None:
             yield from bounded
             return
-
-    import ijson
-    from ijson.common import ObjectBuilder
-
-    skipped = object()
-
-    def value(events, first, filter_date=False):
-        builder = ObjectBuilder()
-        record_prefix, event, item = first
-        builder.event(event, item)
-        depth = int(event in ('start_map', 'start_array'))
-        while depth:
-            prefix, event, item = next(events)
-            if filter_date and builder is not None and prefix == record_prefix+'.fixture.kickoff' and event == 'string':
-                try:
-                    kickoff = datetime.fromisoformat(item.replace('Z', '+00:00'))
-                    if kickoff.tzinfo and kickoff.astimezone(ZoneInfo('Europe/Rome')).date().isoformat() != fixture_date:
-                        builder = None
-                except ValueError:
-                    pass
-            if builder is not None:
-                builder.event(event, item)
-            depth += int(event in ('start_map', 'start_array'))
-            depth -= int(event in ('end_map', 'end_array'))
-        return builder.value if builder is not None else skipped
-
     with open_verified_json(path) as stream:
-        events = iter(ijson.parse(stream, use_float=True))
-        if next(events, None) != ('', 'start_map', None):
-            raise ValueError('Audit root must be an object')
-        for prefix, event, item in events:
-            if prefix == '' and event == 'end_map':
-                # Exhaust the parser so trailing invalid JSON cannot be ignored.
-                if next(events, None) is not None:
-                    raise ValueError('Trailing audit data')
-                return
-            if prefix != '' or event != 'map_key':
-                raise ValueError('Invalid audit structure')
-            name = item
-            first = next(events)
-            if name not in COLLECTIONS:
-                yield None, name, value(events, first)
-                continue
-            if first != (name, 'start_map', None):
-                raise ValueError(f'Audit collection must be an object: {name}')
-            # Preserve even empty collections in exported files.
-            yield name, None, None
-            for prefix, event, item in events:
-                if prefix == name and event == 'end_map':
-                    break
-                if prefix != name or event != 'map_key':
-                    raise ValueError('Invalid audit record key')
-                record = value(events, next(events), filter_date=fixture_date is not None)
-                if record is skipped:
+        text = io.TextIOWrapper(stream, encoding='utf-8')
+        try:
+            reader = _ObjectReader(text)
+            for name in reader.keys():
+                if name not in COLLECTIONS:
+                    yield None, name, reader.value()
                     continue
-                if not isinstance(record, dict):
-                    raise ValueError('Audit record must be an object')
-                yield name, item, record
+                yield name, None, None
+                for key in reader.keys():
+                    record = reader.value()
+                    if not isinstance(record, dict):
+                        raise ValueError('Audit record must be an object')
+                    if fixture_date is None or kickoff_day(record.get('fixture') or {}) in (None, fixture_date):
+                        yield name, key, record
+            if reader.peek():
+                raise ValueError('Trailing audit data')
+        finally:
+            text.detach()
 
 
 class Collection(Mapping):

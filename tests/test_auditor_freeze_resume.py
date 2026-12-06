@@ -1,5 +1,5 @@
 """A fresh runner resumes durable prematch work without claiming certification."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ from audit_daily_evidence import verified_evidence
 from audit_journal import PREFIX
 from audit_ledger import entries
 from audit_storage import read_store, write_store
-from auditor_daily_priority import build_yesterday, save_frozen_checkpoint, v7_ready
+from auditor_daily_priority import FreezePaused, build_yesterday, save_frozen_checkpoint, v7_ready
 from auditor_schedule import MARKER
 from gold_storage import previous_manifest, publish, restore_v7_priority
 from test_audit_ledger import forecast
@@ -59,6 +59,43 @@ class FreezeResume(unittest.TestCase):
         with patch('current_audit.settle_day', side_effect=TimeoutError('protected deadline')):
             with self.assertRaisesRegex(TimeoutError, 'protected deadline'):
                 build_yesterday(root, DAY, NOW, checkpoint_frozen=save_frozen_checkpoint)
+
+    def test_deadline_during_journal_replay_saves_only_completed_sources(self):
+        with TemporaryDirectory() as seed, TemporaryDirectory() as work:
+            root = Path(seed)
+            inputs = [journal(root, number) for number in range(6)]
+            publish(self.storage, 'test', root, checkpoint_only=True)
+            current = [NOW]
+
+            def slow_source(path, **kwargs):
+                yield from entries(path, **kwargs)
+                current[0] += timedelta(minutes=4)
+
+            with patch('audit_ledger.entries', side_effect=slow_source), patch('current_audit.settle_day') as settle:
+                with self.assertRaises(FreezePaused):
+                    build_yesterday(root, DAY, NOW, checkpoint_frozen=save_frozen_checkpoint,
+                                    deadline=NOW+timedelta(minutes=13), clock=lambda: current[0])
+            settle.assert_not_called()
+            frozen = read_store(root/FROZEN)
+            hashes = frozen['priority_journals']['sha256']
+            self.assertEqual(len(hashes), 2)
+            self.assertEqual(set(hashes), {path.relative_to(root).as_posix() for path in (inputs[0], inputs[2])})
+            self.assertIsNone(verified_evidence(root, DAY))
+            self.assertFalse((root/MARKER).exists())
+            restore_v7_priority(self.storage, 'test', work, DAY)
+            replayed = []
+
+            def counted(path, **kwargs):
+                if Path(path).name.startswith(PREFIX):
+                    replayed.append(Path(path).name)
+                yield from entries(path, **kwargs)
+
+            with patch('audit_ledger.entries', side_effect=counted):
+                build_yesterday(work, DAY, NOW, results, checkpoint_frozen=save_frozen_checkpoint)
+            self.assertEqual(len(replayed), 4)
+            self.assertFalse({inputs[0].name, inputs[2].name} & set(replayed))
+            self.assertEqual(len(read_store(Path(work)/FROZEN)['priority_journals']['sha256']), 6)
+            self.assertIsNotNone(verified_evidence(work, DAY))
 
     def test_109_journals_survive_timeout_and_fresh_runner_skips_replay(self):
         with TemporaryDirectory() as seed, TemporaryDirectory() as work:
