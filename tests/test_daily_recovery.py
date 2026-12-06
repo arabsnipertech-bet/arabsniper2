@@ -177,6 +177,29 @@ class DailyRecoveryTests(unittest.TestCase):
             self.assertEqual(public['all_results'][0]['odd'], 2.75)
             self.assertEqual(previous_manifest(storage, 'test')[FORECASTS], inaccessible)
 
+    def test_legacy_yesterday_freeze_uses_current_journals_and_keeps_original_forecasts(self):
+        from gold_storage import publish
+        storage = Fake()
+        with (TemporaryDirectory() as seed, TemporaryDirectory() as work, TemporaryDirectory() as dest,
+              patch.dict(os.environ, {'API_SPORTS_KEY': 'test'})):
+            root = Path(seed)
+            official = sources(storage, root)
+            original = read_store(root/FORECASTS)
+            dated = f'auditordata/prematch_{DAY}.json'
+            write_store(root/dated, {**original, 'audit_date': str(DAY)})
+            publish(storage, 'test', root, checkpoint_only=True, selected_paths=[dated])
+            index = previous_manifest(storage, 'test')
+            inaccessible = {'sha256': 'e'*64, 'bytes': 999999999}
+            write_manifest(storage, 'test', {**index, FORECASTS: inaccessible})
+            digest = prepare(storage, 'test', Path(work), DAY, NOW, lambda *_: official,
+                             existing_forecasts=True)
+            public = install(storage, 'test', Path(dest), DAY, digest, NOW)
+            frozen = read_store(Path(dest)/dated)
+            self.assertEqual(frozen['multimarket_evaluations'], original['multimarket_evaluations'])
+            self.assertIn('priority_journals', frozen)
+            self.assertEqual(public['all_results'][0]['odd'], 2.75)
+            self.assertEqual(previous_manifest(storage, 'test')[FORECASTS], inaccessible)
+
     def test_priority_recovery_rejects_a_concurrent_frozen_day_update(self):
         storage=Fake()
         with TemporaryDirectory() as seed, TemporaryDirectory() as work, TemporaryDirectory() as dest, \

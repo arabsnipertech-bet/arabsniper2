@@ -74,3 +74,7 @@ is incomplete. This avoids repeatedly decoding growing values in 1 MB steps.
 The 90,000-record fixture read in 3.14 seconds against 20.57 seconds with fixed
 increments, returning identical records. The existing memory-limited archive
 test remains part of validation.
+
+Yesterday's recovery also upgrades an existing dated legacy freeze using the
+nightly journal sources. Its original observations survive the upgrade, and the
+global master is excluded from that source set.

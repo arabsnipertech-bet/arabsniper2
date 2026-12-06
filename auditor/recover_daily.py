@@ -234,7 +234,12 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
             checkpoint = {}
         if not checkpoint:
             frozen_only = bool(existing_forecasts and frozen_day_covered(ledger, index, day))
-            scoped_freeze = bool(existing_forecasts and ledger.metadata.get('priority_journals'))
+            # Yesterday's legacy freeze can acquire the same source scope as
+            # the nightly runner while retaining every original observation.
+            current_journals = (day == now.astimezone(TZ).date()-timedelta(days=1)
+                               and any(journals_for_day(index, day, legacy_days=LEGACY_PRIORITY_DAYS)))
+            scoped_freeze = bool(existing_forecasts
+                                 and (ledger.metadata.get('priority_journals') or current_journals))
             sources = frozen_day_sources(index, day) if scoped_freeze else source_set(index, day)
             processed = (ledger.metadata.get('priority_journals') or {}).get('sha256', {})
             paths = [p for p in sources if p != dated.relative_to(root).as_posix()
