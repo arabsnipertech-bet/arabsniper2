@@ -84,7 +84,8 @@ class _ObjectReader:
     def more(self):
         self.buffer = self.buffer[self.position:]
         self.position = 0
-        block = self.stream.read(max(65536, min(len(self.buffer), 1024*1024)))
+        # Grow with the unfinished value to keep total decoding work linear.
+        block = self.stream.read(max(65536, len(self.buffer)))
         self.exhausted = not block
         self.buffer += block
 

@@ -68,3 +68,9 @@ nested records read in 1.37 seconds against 3.84 seconds for the previous reader
 This measurement describes the local fixture, and production timing is checked
 on the released workflow. Recovery logs include the dated evidence hashes and
 the observed and pending fixture counts.
+
+For a single 49 MB JSON value, the buffer grows geometrically while that value
+is incomplete. This avoids repeatedly decoding growing values in 1 MB steps.
+The 90,000-record fixture read in 3.14 seconds against 20.57 seconds with fixed
+increments, returning identical records. The existing memory-limited archive
+test remains part of validation.
