@@ -11,7 +11,7 @@ from datetime import datetime
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'src'))
-from audit_ledger import AuditLedger, capture_ledger, settle_ledger
+from audit_ledger import AuditLedger, capture_ledger, entries, settle_ledger
 from audit_storage import read_store, write_store, validate_store
 from daily_audit import fingerprint, build_daily
 from prematch_audit import build_report, settle_predictions
@@ -127,6 +127,36 @@ class LedgerTests(unittest.TestCase):
             (source.parent/'_audit_parts'/(manifest['parts'][-1]['sha256']+'.json.gz')).unlink()
             with self.assertRaises(FileNotFoundError):
                 validate_store(source)
+
+    def test_stream_preserves_unicode_escapes_nested_values_and_buffer_boundary_numbers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'stream.json'
+            row = forecast('1')
+            row['nested'] = [{'name': 'città \\" 雪', 'values': [None, True, -.123e-20]}]*1800
+            source = {'schema_version': 1, 'metadata': 'x'*65500, 'number': -1234567.890123e35,
+                      'fixtures': {'partita.1': row}, 'analysis_updates': {}}
+            write_store(path, source, chunk_bytes=2048)
+            restored = {}
+            for collection, key, value in entries(path):
+                if collection is None:
+                    restored[key] = value
+                elif key is None:
+                    restored[collection] = {}
+                else:
+                    restored[collection][key] = value
+            self.assertEqual(restored, source)
+
+    def test_stream_rejects_malformed_structure_and_nonfinite_constants(self):
+        invalid = ('[]', '{"fixtures":[]}', '{"fixtures":{"1":[]}}',
+                   '{"fixtures":{},}', '{"fixtures":{"1":{"odd":NaN}}}',
+                   '{"fixtures":{"1":{"odd":1e}}}', '{"fixtures":{}} true')
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'invalid.json'
+            for payload in invalid:
+                with self.subTest(payload=payload):
+                    path.write_text(payload)
+                    with self.assertRaises(ValueError):
+                        list(entries(path))
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux address-space limit')
     def test_large_archive_under_bounded_memory(self):

@@ -1,6 +1,9 @@
 name: Recover verified daily results
 run-name: Recover verified daily results · ${{ inputs.date || 'yesterday' }}
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover-daily-results.yml']
   schedule:
     - cron: '25 7,13,19 * * *'
       timezone: 'Europe/Rome'
@@ -19,6 +22,10 @@ on:
         default: false
 permissions:
   contents: read
+concurrency:
+  group: arabsniper-audit-recovery
+  cancel-in-progress: false
+  queue: max
 env:
   GOLD_PRIVATE: ${{ vars.GOLD_PRIVATE }}
   R2_ACCOUNT_ID: dfdb02b4139b31c0ab4456a50eb371a2
@@ -26,7 +33,7 @@ env:
   PYTHONUNBUFFERED: '1'
 jobs:
   eligibility:
-    if: github.repository == 'arabsnipertech-bet/arabsniper2' && github.ref == 'refs/heads/main' && vars.GOLD_PRIVATE == 'true' && (github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)))
+    if: github.repository == 'arabsnipertech-bet/arabsniper2' && github.ref == 'refs/heads/main' && vars.GOLD_PRIVATE == 'true' && (github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('["success","failure","timed_out"]'), github.event.workflow_run.conclusion)))
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -42,17 +49,13 @@ jobs:
           recover=true
           if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
             recover=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$AUDIT_ID/attempts/$AUDIT_ATTEMPT/jobs" \
-              --jq 'any(.jobs[]; .name == "auditor" and (.conclusion == "failure" or .conclusion == "timed_out"))')
+              --jq 'any(.jobs[]; .name == "auditor" and (.conclusion == "failure" or .conclusion == "timed_out" or any(.steps[]?; .name == "Record saved partial progress" and .conclusion == "success")))')
           fi
           echo "recover=$recover" >> "$GITHUB_OUTPUT"
   prepare:
     needs: eligibility
     if: needs.eligibility.outputs.recover == 'true'
     runs-on: ubuntu-24.04
-    concurrency:
-      group: arabsniper-audit-recovery-prepare
-      cancel-in-progress: false
-      queue: max
     # Preparation reads immutable archives outside the writer mutex.
     timeout-minutes: 240
     outputs:
