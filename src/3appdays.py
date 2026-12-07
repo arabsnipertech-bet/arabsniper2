@@ -1996,6 +1996,15 @@ def _existing_day_payload(day_index: int, target_date: str) -> Optional[Dict[str
     return payload
 
 
+def _write_daily_gold_feed(path: Path, payload: Mapping[str, Any]) -> Dict[str, Any]:
+    """Deduplicate by actual Rome kickoff before persisting a daily Gold feed."""
+    from fixture_snapshots import deduplicate_day
+    clean = json.loads(json.dumps(payload))
+    clean["matches"] = deduplicate_day(clean.get("matches") or [], clean.get("date"))
+    atomic_write_json(path, clean)
+    return clean
+
+
 def _fixture_id_from_output(item: Mapping[str, Any]) -> str:
     return str(((item.get("fixture", {}) or {}).get("fixture_id")) or "")
 
@@ -2084,8 +2093,8 @@ def scan_dates(
                     "matches": preserved,
                     "refresh_status": "preserved_api_error",
                 }
+                day_payload = _write_daily_gold_feed(day_path, day_payload)
                 output_days.append(day_payload)
-                atomic_write_json(day_path, day_payload)
                 continue
             log(f"⚠️ Nessun payload fixture e nessun dato precedente per day{day_index}")
             day_payload = {
@@ -2095,8 +2104,8 @@ def scan_dates(
                 "matches": [],
                 "refresh_status": "api_error_no_backup",
             }
+            day_payload = _write_daily_gold_feed(day_path, day_payload)
             output_days.append(day_payload)
-            atomic_write_json(day_path, day_payload)
             continue
 
         response_rows = list((fixtures_payload or {}).get("response", []) or [])
@@ -2204,8 +2213,8 @@ def scan_dates(
             "prematch_fixtures_found": len(fixtures),
             "api_fixtures_found": len(response_rows),
         }
+        day_payload = _write_daily_gold_feed(day_path, day_payload)
         output_days.append(day_payload)
-        atomic_write_json(day_path, day_payload)
 
     state["version"] = VERSION
     state["updated_at"] = iso_now()
