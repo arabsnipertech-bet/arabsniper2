@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from audit_storage import read_store
 
 try:
     ROME = ZoneInfo('Europe/Rome')
@@ -102,7 +103,7 @@ def collect_daily_counts(data_dir):
     files = sorted(data_dir.glob('arab_quote_day*.json'))
     for file_index, path in enumerate(files):
         try:
-            payload = json.loads(path.read_text(encoding='utf-8'))
+            payload = read_store(path)
         except (OSError, ValueError):
             continue
         if not isinstance(payload, dict) or not isinstance(payload.get('matches'), list):
