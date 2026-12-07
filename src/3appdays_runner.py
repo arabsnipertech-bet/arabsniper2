@@ -239,6 +239,12 @@ def run(mode: str, github: bool = False, days: int = 5, audit_date: str = "", fo
     )
     atomic_write_json(RUN_STATE_FILE, report)
 
+    if mode == 'fast' and result.returncode == 0:
+        try:
+            from decision_telemetry import print_daily_counts
+            print_daily_counts(DATA_DIR, logger=log)
+        except Exception as error:
+            log(f"⚠️ Telemetria selezioni Fast non disponibile: {type(error).__name__}: {error}")
     if result.returncode == 0:
         log("✅ Workflow completato")
     else:

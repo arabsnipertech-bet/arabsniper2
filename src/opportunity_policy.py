@@ -9,8 +9,19 @@ from statistics import mean, median
 from market_scope import canonical_market
 
 POLICY_ID = 'gold-goals-v6.1'
-RULES_REVISION = 'v7-two-track-20261207-v1'
+RULES_REVISION = 'v7-two-track-accreditation-20261207-v2'
 SUPPORTED_POLICY_IDS = ('gold-goals-v2', 'gold-goals-v3', 'gold-goals-v4', 'gold-goals-v5', 'gold-goals-v6', POLICY_ID)
+DECISION_BASIS_LABELS = {
+    'CONVERGENZA': 'Convergenza Campo+Mercato',
+    'PREVALENZA_MERCATO': 'Prevalenza Mercato',
+    'PREVALENZA_CAMPO': 'Prevalenza Campo',
+}
+
+
+def decision_basis_label(value):
+    return DECISION_BASIS_LABELS.get(value, 'Nessuna convergenza')
+
+
 ODDS_MIN, ODDS_MAX = 1.70, 7.50
 GOALS = {('total', 'ht', 'over', 1.5): 'over15_ht', ('btts', 'ht', 'yes', None): 'gg_ht',
          ('total', 'ht', 'over', 2.5): 'over25_ht',
@@ -448,5 +459,7 @@ def empirical_gold_reasons(row, source, history, estimate=False):
         reasons.append('aggio_8')
     if row.get('opposite_conflict_flag') is True:
         reasons.append('opposite_value_conflict')
+    if row.get('decision_basis') is not None and row.get('decision_basis') != 'CONVERGENZA':
+        reasons.append('two_track_non_convergent_basis')
     reasons.extend(gold_gate_reasons(row))
     return reasons

@@ -1,0 +1,168 @@
+"""Fast Scan selection distribution, deduplicated by fixture and Rome kickoff day."""
+import json
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+try:
+    ROME = ZoneInfo('Europe/Rome')
+except Exception:  # Windows Python may not bundle the IANA database.
+    ROME = None
+BASES = ('CONVERGENZA', 'PREVALENZA_MERCATO', 'PREVALENZA_CAMPO')
+
+
+def _parse_time(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _kickoff(match):
+    fixture = match.get('fixture') or {}
+    for value in (fixture.get('kickoff'), fixture.get('kickoff_utc'),
+                  match.get('kickoff'), match.get('kickoff_utc')):
+        parsed = _parse_time(value)
+        if parsed:
+            return parsed
+    return None
+
+
+def _photo_time(match):
+    matrix = ((match.get('multimarket') or {}).get('matrix') or {})
+    v7 = matrix.get('v7') or {}
+    paths = v7.get('decision_paths') or {}
+    values = (match.get('prematch_captured_at'), match.get('snapshot_at'),
+              match.get('observed_at'), match.get('updated_at'),
+              (match.get('multimarket') or {}).get('updated_at'),
+              v7.get('captured_at'), paths.get('captured_at'),
+              (paths.get('field') or {}).get('captured_at'),
+              (paths.get('market') or {}).get('captured_at'))
+    for value in values:
+        parsed = _parse_time(value)
+        if parsed:
+            return parsed
+    return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _fixture_key(match, file_index, match_index):
+    fixture = match.get('fixture') or {}
+    value = fixture.get('fixture_id') or fixture.get('id') or match.get('fixture_id')
+    return str(value) if value is not None else f'__anonymous_{file_index}_{match_index}'
+
+
+def _rome_day(match, fallback):
+    kickoff = _kickoff(match)
+    if kickoff:
+        if ROME is not None:
+            return kickoff.astimezone(ROME).date().isoformat()
+        # European DST fallback for hosts without system or packaged tzdata.
+        from calendar import monthrange
+        def last_sunday(year, month):
+            final_day = monthrange(year, month)[1]
+            return final_day - ((date(year, month, final_day).weekday() + 1) % 7)
+        start = datetime(kickoff.year, 3, last_sunday(kickoff.year, 3), 1, tzinfo=timezone.utc)
+        end = datetime(kickoff.year, 10, last_sunday(kickoff.year, 10), 1, tzinfo=timezone.utc)
+        offset_hours = 2 if start <= kickoff < end else 1
+        return (kickoff + timedelta(hours=offset_hours)).date().isoformat()
+    try:
+        return date.fromisoformat(str(fallback)).isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def _triad(match):
+    multimarket = match.get('multimarket') or {}
+    matrix = multimarket.get('matrix') or {}
+    v7 = matrix.get('v7') or multimarket.get('v7') or {}
+    triad = v7.get('triad') or match.get('triad') or {}
+    return list(triad.values()) if isinstance(triad, dict) else list(triad or [])
+
+
+def _tier(pick):
+    value = pick.get('tier') or pick.get('selected_qualification', {}).get('tier') or ''
+    return str(value).strip().upper().replace(' ', '_')
+
+
+def _basis(pick):
+    explanation = pick.get('choice_explanation') or {}
+    return pick.get('decision_basis') or explanation.get('decision_basis')
+
+
+def collect_daily_counts(data_dir):
+    """Read day feeds, retain each fixture's latest photo, count on actual Rome date."""
+    data_dir = Path(data_dir)
+    selected = {}
+    files = sorted(data_dir.glob('arab_quote_day*.json'))
+    for file_index, path in enumerate(files):
+        try:
+            payload = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(payload, dict) or not isinstance(payload.get('matches'), list):
+            continue
+        fallback = payload.get('date')
+        for match_index, match in enumerate(payload['matches']):
+            if not isinstance(match, dict):
+                continue
+            key = _fixture_key(match, file_index, match_index)
+            photo = _photo_time(match)
+            candidate = (photo, file_index, match_index, match, fallback)
+            previous = selected.get(key)
+            if previous is None or candidate[:3] >= previous[:3]:
+                selected[key] = candidate
+
+    daily = {}
+    for _, _, _, match, fallback in selected.values():
+        day = _rome_day(match, fallback)
+        if day is None:
+            continue
+        counts = daily.setdefault(day, Counter())
+        counts['fixtures'] += 1
+        picks = [pick for pick in _triad(match) if isinstance(pick, dict)]
+        for pick in picks:
+            tier = _tier(pick)
+            if tier == 'GOLD':
+                counts['GOLD'] += 1
+            elif tier == 'PLATINUM':
+                counts['PLATINUM'] += 1
+            elif tier == 'BLU':
+                counts['BLU'] += 1
+                basis = _basis(pick)
+                counts['BLU_' + (basis if basis in BASES else 'NON_CLASSIFICATA')] += 1
+            elif tier.startswith('NO_BET') or tier == 'NO BET':
+                counts['NO_BET'] += 1
+            else:
+                counts['ALTRO'] += 1
+            counts['SLOT'] += 1
+    return {day: dict(counts) for day, counts in sorted(daily.items())}
+
+
+def format_daily_count(day, counts):
+    return (
+        f"FAST_SELECTIONS date={day} fixtures={counts.get('fixtures', 0)} "
+        f"slots={counts.get('SLOT', 0)} GOLD={counts.get('GOLD', 0)} "
+        f"BLU={counts.get('BLU', 0)} "
+        f"BLU_CONVERGENZA={counts.get('BLU_CONVERGENZA', 0)} "
+        f"BLU_PREVALENZA_MERCATO={counts.get('BLU_PREVALENZA_MERCATO', 0)} "
+        f"BLU_PREVALENZA_CAMPO={counts.get('BLU_PREVALENZA_CAMPO', 0)} "
+        f"BLU_NON_CLASSIFICATA={counts.get('BLU_NON_CLASSIFICATA', 0)} "
+        f"NO_BET={counts.get('NO_BET', 0)} PLATINUM={counts.get('PLATINUM', 0)} "
+        f"ALTRO={counts.get('ALTRO', 0)}"
+    )
+
+
+def print_daily_counts(data_dir, logger=print):
+    daily = collect_daily_counts(data_dir)
+    if not daily:
+        logger('FAST_SELECTIONS unavailable: nessun feed giornaliero valido')
+        return daily
+    for day, counts in daily.items():
+        logger(format_daily_count(day, counts))
+    return daily
