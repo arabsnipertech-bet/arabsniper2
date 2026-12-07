@@ -649,6 +649,84 @@ def _origin_for_candidate(role, event, row, field, market):
                       'market_accreditation': decision.get('market_accreditation')}
 
 
+def _coherence_spec(value):
+    if isinstance(value, dict):
+        value = value.get('event') or value.get('key') or value.get('market_id')
+    try:
+        spec = json.loads(value) if isinstance(value, str) else value
+        return canonical(spec) if isinstance(spec, dict) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_total(spec, period, side, line):
+    return (spec.get('kind') in ('total', 'asian_total') and spec.get('period') == period
+            and spec.get('side') == side and spec.get('line') == line)
+
+
+def _result_sign(spec):
+    if spec.get('period') != 'ft':
+        return None
+    if spec.get('kind') == 'result' and spec.get('side') in ('1', 'x', '2'):
+        return spec['side']
+    if (spec.get('kind') == 'handicap' and spec.get('line') == -.5
+            and spec.get('side') in ('home', 'away')):
+        return '1' if spec['side'] == 'home' else '2'
+    return None
+
+
+def is_coherent_with_selected(candidate, selected_picks):
+    """Reject a candidate that contradicts a higher-priority Triad slot."""
+    candidate_spec = _coherence_spec(candidate)
+    if candidate_spec is None:
+        return False
+    candidate_id = market_id(candidate_spec)
+    if isinstance(selected_picks, dict):
+        selected_picks = selected_picks.values()
+    for selected in selected_picks or ():
+        selected_spec = _coherence_spec(selected)
+        if selected_spec is None:
+            continue
+        selected_id = market_id(selected_spec)
+
+        selected_sign, candidate_sign = _result_sign(selected_spec), _result_sign(candidate_spec)
+        if selected_sign and candidate_sign and selected_sign != candidate_sign:
+            return False
+
+        if (selected_spec.get('kind') in ('total', 'asian_total')
+                and selected_spec.get('side') in ('over', 'under')
+                and candidate_spec.get('kind') in ('total', 'asian_total')
+                and candidate_spec.get('side') in ('over', 'under')
+                and selected_spec.get('period') == candidate_spec.get('period')
+                and selected_spec.get('line') == candidate_spec.get('line')
+                and selected_spec.get('side') != candidate_spec.get('side')):
+            return False
+        if (selected_spec.get('kind') == 'btts' and candidate_spec.get('kind') == 'btts'
+                and selected_spec.get('period') == candidate_spec.get('period')
+                and {selected_spec.get('side'), candidate_spec.get('side')} == {'yes', 'no'}):
+            return False
+
+        if _is_total(selected_spec, 'ft', 'under', 2.5) and candidate_id in UNDER25_CONFLICTS:
+            return False
+        if selected_id in HIGH_GOAL_SCENARIOS and candidate_id in HIGH_GOAL_CONFLICTS:
+            return False
+
+        if (selected_spec.get('kind') == 'btts' and selected_spec.get('side') == 'yes'
+                and selected_spec.get('period') in ('ft', 'ht')
+                and (candidate_spec.get('kind') == 'btts'
+                     and candidate_spec.get('side') == 'no'
+                     and candidate_spec.get('period') in ('ft', 'ht')
+                     or _is_total(candidate_spec, 'ft', 'under', 1.5))):
+            return False
+        if (selected_spec.get('kind') == 'btts' and selected_spec.get('period') == 'ft'
+                and selected_spec.get('side') == 'no'
+                and candidate_spec.get('kind') == 'btts'
+                and candidate_spec.get('side') == 'yes'
+                and candidate_spec.get('period') in ('ft', 'ht', 'sh')):
+            return False
+    return True
+
+
 def elect_two_track_slots(records, rates, favorite, decision_paths):
     """Elect every role from its executable band; accreditation only orders candidates."""
     field, market = decision_paths['field'], decision_paths['market']
@@ -684,6 +762,12 @@ def elect_two_track_slots(records, rates, favorite, decision_paths):
                                     and row['vs_market_pp'] <= -1.5)]
             if alternatives:
                 safe = alternatives
+        safe = [(key, event, row) for key, event, row in safe
+                if is_coherent_with_selected(event, selected.values())]
+        if not safe:
+            selected[role] = dict(key=None, event=None, reason='Nessun mercato coerente',
+                                  origin=None, decision={'coherence_blocked': True})
+            continue
         ranked = []
         priorities = STRICT_FIRST[role] + STRICT_RESERVE[role]
         for key, event, row in safe:
@@ -1514,6 +1598,16 @@ STRICT_FIRST = {
 UNDER25_FT = market_id(specification('total','ft','under',2.5))
 UNDER35_FT = market_id(specification('total','ft','under',3.5))
 UNDER15_PT = market_id(specification('total','ht','under',1.5))
+UNDER15_FT = market_id(specification('total','ft','under',1.5))
+UNDER05_PT = market_id(specification('total','ht','under',.5))
+UNDER05_ST = market_id(specification('total','sh','under',.5))
+NO_GOAL_FT = market_id(specification('btts','ft','no'))
+NO_GOAL_PT = market_id(specification('btts','ht','no'))
+HIGH_GOAL_SCENARIOS = frozenset((GOAL['over25_ft'], GOAL['over35_ft'], BOTH_GOALS,
+                                 OVER_CARRY, GG_CARRY, GG_BOTH))
+HIGH_GOAL_CONFLICTS = frozenset((UNDER25_FT, UNDER15_FT, UNDER05_PT, UNDER05_ST, NO_GOAL_FT))
+UNDER25_CONFLICTS = frozenset((GOAL['over25_ft'], GOAL['over35_ft'], GOAL['over25_ht'],
+                               GOAL['over25_sh'], OVER_CARRY, GG_CARRY, GG_BOTH))
 STRICT_RESERVE = {
     'most_probable': (market_id(specification('total','ft','over',1.5)), UNDER25_FT, UNDER35_FT, UNDER15_PT),
     'recommended_alternative': (GG_SH, GG_FT, RESULTS['1'], RESULTS['2']),

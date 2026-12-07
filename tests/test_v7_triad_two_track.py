@@ -5,8 +5,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
-from v7_decision import BOTH_GOALS, GG_FT, GOAL, RESULTS, elect_two_track_slots
-from lateral_matrix import market_id
+from v7_decision import (BOTH_GOALS, GG, GG_BOTH, GG_CARRY, GG_FT, GG_SH, GOAL,
+                         OVER_CARRY, RESULTS, UNDER25_FT, elect_two_track_slots,
+                         is_coherent_with_selected)
+from lateral_matrix import market_id, specification
 
 
 def quote(event, odd, *, probability=.56, edge=2.0, rise=0.0, label=None):
@@ -126,6 +128,85 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
         safety = selected(blocked)['most_probable']
         self.assertEqual(no_band['reason'], 'Nessuna quota in fascia')
         self.assertEqual(safety['reason'], 'Bloccato da paletti di sicurezza')
+
+    def test_intra_triad_sign_and_ah_half_win_conflicts(self):
+        one_ah = market_id(specification('handicap', 'ft', 'home', -.5))
+        away_ah = market_id(specification('handicap', 'ft', 'away', -.5))
+        for superior, forbidden in (
+            (RESULTS['1'], (RESULTS['2'], RESULTS['x'], away_ah)),
+            (one_ah, (RESULTS['2'], RESULTS['x'], away_ah)),
+            (RESULTS['2'], (RESULTS['1'], RESULTS['x'], one_ah)),
+            (away_ah, (RESULTS['1'], RESULTS['x'], one_ah)),
+            (RESULTS['x'], (RESULTS['1'], RESULTS['2'], one_ah, away_ah)),
+        ):
+            for candidate in forbidden:
+                with self.subTest(superior=superior, candidate=candidate):
+                    self.assertFalse(is_coherent_with_selected(candidate, [{'event': superior}]))
+        self.assertTrue(is_coherent_with_selected(one_ah, [{'event': RESULTS['1']}]))
+
+    def test_intra_triad_goal_direction_and_direct_opposites(self):
+        under15_ft = market_id(specification('total', 'ft', 'under', 1.5))
+        under05_pt = market_id(specification('total', 'ht', 'under', .5))
+        under05_st = market_id(specification('total', 'sh', 'under', .5))
+        no_goal_ft = market_id(specification('btts', 'ft', 'no'))
+        no_goal_pt = market_id(specification('btts', 'ht', 'no'))
+        over15_pt = market_id(specification('total', 'ht', 'over', 1.5))
+        under15_pt = market_id(specification('total', 'ht', 'under', 1.5))
+        over15_st = market_id(specification('total', 'sh', 'over', 1.5))
+        under15_st = market_id(specification('total', 'sh', 'under', 1.5))
+
+        for candidate in (GOAL['over25_ht'], GOAL['over25_ft'], GOAL['over35_ft'],
+                          GOAL['over25_sh'], OVER_CARRY, GG_CARRY, GG_BOTH):
+            with self.subTest(superior='under25_ft', candidate=candidate):
+                self.assertFalse(is_coherent_with_selected(candidate, [UNDER25_FT]))
+        self.assertTrue(is_coherent_with_selected(BOTH_GOALS, [UNDER25_FT]))
+
+        high_goal_scenarios = (GOAL['over25_ft'], GOAL['over35_ft'], BOTH_GOALS,
+                               OVER_CARRY, GG_CARRY, GG_BOTH)
+        forbidden_under = (UNDER25_FT, under15_ft, under05_pt, under05_st, no_goal_ft)
+        for superior in high_goal_scenarios:
+            for candidate in forbidden_under:
+                with self.subTest(superior=superior, candidate=candidate):
+                    self.assertFalse(is_coherent_with_selected(candidate, [superior]))
+
+        for superior in (GG_FT, GG):
+            for candidate in (no_goal_ft, no_goal_pt, under15_ft):
+                with self.subTest(superior=superior, candidate=candidate):
+                    self.assertFalse(is_coherent_with_selected(candidate, [superior]))
+        for candidate in (GG_FT, GG, GG_SH):
+            self.assertFalse(is_coherent_with_selected(candidate, [no_goal_ft]))
+
+        self.assertFalse(is_coherent_with_selected(under15_pt, [over15_pt]))
+        self.assertFalse(is_coherent_with_selected(under15_st, [over15_st]))
+
+    def test_selected_1_ft_blocks_2_ft_in_colpaccio(self):
+        rows = [
+            quote(RESULTS['1'], 1.90, probability=.58, edge=2.0),
+            quote(GOAL['over15_ht'], 2.50, probability=.48, edge=1.5),
+            quote(RESULTS['2'], 4.20, probability=.25, edge=0.0),
+        ]
+        context = paths(field_verdict='DOMINIO_FAVORITA', winner='1')
+        result = selected(rows, field=context['field'], market=context['market'])
+        self.assertEqual(result['most_probable']['event'], RESULTS['1'])
+        self.assertEqual(result['recommended_alternative']['event'], GOAL['over15_ht'])
+        self.assertIsNone(result['high_odds_shot']['key'])
+        self.assertEqual(result['high_odds_shot']['reason'], 'Nessun mercato coerente')
+
+    def test_under25_ft_leaves_over25_pt_and_over25_plus_slots_unfilled(self):
+        rows = [
+            quote(UNDER25_FT, 1.90, probability=.55, edge=1.5),
+            quote(GOAL['over25_ft'], 2.20, probability=.45, edge=1.0),
+            quote(GOAL['over35_ft'], 3.25, probability=.36, edge=1.0),
+            quote(GOAL['over25_ht'], 5.00, probability=.24, edge=1.0),
+        ]
+        context = paths(field_verdict='GARA_CHIUSA', lambda_ft=3.33,
+                        market_verdict='NEUTRA', neutral=True)
+        result = selected(rows, field=context['field'], market=context['market'])
+        self.assertEqual(result['most_probable']['event'], UNDER25_FT)
+        for role in ('recommended_alternative', 'high_odds_shot'):
+            with self.subTest(role=role):
+                self.assertIsNone(result[role]['key'])
+                self.assertEqual(result[role]['reason'], 'Nessun mercato coerente')
 
 
 if __name__ == '__main__':
