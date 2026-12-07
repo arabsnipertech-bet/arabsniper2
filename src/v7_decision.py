@@ -1605,7 +1605,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
                     selection_policy=dict(id=POLICY), badge=BADGES[tier])
         triad[role] = pick
     return triad, {name:triad[role] if role in triad and triad[role]['tier'] in ('GOLD','PLATINUM') else None
-                   for role,name in SIGNAL_ROLES.items()}
+                   for role,name in SIGNAL_ROLES.items()}, decision_paths
 
 
 def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, commitments=None,
