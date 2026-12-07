@@ -42,7 +42,9 @@ class EmpiricalTriad(unittest.TestCase):
             self.assertEqual(counts.get('most_probable_quoted',0),0)
             self.assertEqual(counts.get('most_probable_forbidden_st',0),0)
             rows=project_match(dict(fixture=meta,multimarket=model),stamp(self.at))
-            self.assertFalse(any(r['roles'] for r in rows))
+            role_rows=[r for r in rows if r['roles']]
+            self.assertTrue(all(r['kind']=='no_offer' and r['tier']=='NO_BET' for r in role_rows))
+            self.assertEqual({r['roles'][0] for r in role_rows},set(snap['triad']))
 
     def test_single_btts_partition_or_under_alone_anchors_the_market(self):
         for spec in (specification('btts','ft','yes'),specification('total','sh','under',1.5)):
