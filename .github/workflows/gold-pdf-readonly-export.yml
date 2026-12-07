@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: gold-pdf-readonly-dec04-06-20261207
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   export:
     if: github.repository == 'arabsnipertech-bet/arabsniper2'

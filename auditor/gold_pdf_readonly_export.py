@@ -114,8 +114,16 @@ def main():
                 sources[path] = index[path]['sha256']
             if not any(day == d for day, fid in best):
                 gaps.append(dict(date=d, reason='no_valid_publication_snapshot_in_available_sources'))
-        result_paths = [p for d in DATES for suffix in ('results', 'v7')
-                        if (p := f'auditarchive/prematch_{d}_{suffix}.json') in index]
+        # Receipts already contain the normalized scores. Do not download the
+        # large settled-observation ledgers just to read their result fields.
+        result_paths = []
+        for d in DATES:
+            receipt = f'auditarchive/prematch_{d}_v7_evidence.json'
+            v7 = f'auditarchive/prematch_{d}_v7.json'
+            if receipt in index:
+                result_paths.append(receipt)
+            elif v7 in index:
+                result_paths.append(v7)
         restore_subset(storage, bucket, root, index, result_paths, fast_restore=True)
         saved = {}
         for path in result_paths:
