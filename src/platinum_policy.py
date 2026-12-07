@@ -97,6 +97,7 @@ def annotate(matrix, meta, as_of, *, probability_model=None, quote_filter=None):
 
 def empirical_platinum_reasons(row, history):
     from v7_probability import finite
+    from two_track_decision import gold_gate_reasons
     f = row['features']
     reasons = []
     threshold = 8 if finite(row.get('odd')) and row['odd'] >= 3.50 else 9
@@ -114,4 +115,5 @@ def empirical_platinum_reasons(row, history):
         reasons.append('reversal_unverified')
     if (f.get('paired_books') or 0) >= 2 and not (finite(f.get('persistence')) and 0 < f['persistence'] < 1):
         reasons.append('intermediate_persistence')
+    reasons.extend(gold_gate_reasons(row))
     return reasons

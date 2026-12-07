@@ -15,12 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'src'))
 from gold_storage import client, sha
 from opportunity_policy import goal_market
+from fixture_snapshots import deduplicate_day
 
 
 def collect_published(s3, bucket, date, observed_at):
     if datetime.strptime(date, '%Y-%m-%d').date().isoformat() != date:
         raise ValueError('Invalid publication date')
-    sources, matches, seen = {}, [], set()
+    sources, candidates = {}, []
     scope = None
     for day in range(1, 6):
         key = f'arab_quote_day{day}.json'
@@ -33,23 +34,22 @@ def collect_published(s3, bucket, date, observed_at):
             'date': data.get('date'), 'matches': len(data['matches']),
             'generated_at': data.get('generated_at') or data.get('updated_at'),
             'last_modified': response['LastModified'].isoformat() if response.get('LastModified') else None}
-        for match in data['matches']:
-            fixture = match.get('fixture') or {}
-            kickoff = datetime.fromisoformat(str(fixture.get('kickoff')).replace('Z', '+00:00'))
-            if kickoff.tzinfo is None:
-                raise ValueError('Published kickoff has no timezone')
-            fid = str(fixture.get('fixture_id'))
-            if kickoff.astimezone(ZoneInfo('Europe/Rome')).date().isoformat() != date or fid in seen:
-                continue
-            seen.add(fid)
-            scope = scope or data.get('gold_scope')
-            assessment = match.get('multimarket') or {}
-            matrix = assessment.get('matrix') or {}
-            matches.append({'fixture': fixture, 'gold_scope': match.get('gold_scope'),
-                'source_feed': key, 'multimarket': {'model_id': assessment.get('model_id'),
-                    'captured_at': assessment.get('captured_at'), 'matrix': {
-                        'opportunity_policy': matrix.get('opportunity_policy'),
-                        'rows': [r for r in matrix.get('rows', []) if goal_market(r) or r.get('spec', {}).get('kind') == 'halves_total']}}})
+        scope = scope or data.get('gold_scope')
+        for original in data['matches']:
+            match = dict(original)
+            match['_export_source_feed'] = key
+            candidates.append(match)
+    matches = []
+    for match in deduplicate_day(candidates, date):
+        key = match.pop('_export_source_feed')
+        fixture = match.get('fixture') or {}
+        assessment = match.get('multimarket') or {}
+        matrix = assessment.get('matrix') or {}
+        matches.append({'fixture': fixture, 'gold_scope': match.get('gold_scope'),
+            'source_feed': key, 'multimarket': {'model_id': assessment.get('model_id'),
+                'captured_at': assessment.get('captured_at'), 'matrix': {
+                    'opportunity_policy': matrix.get('opportunity_policy'),
+                    'rows': [r for r in matrix.get('rows', []) if goal_market(r) or r.get('spec', {}).get('kind') == 'halves_total']}}})
     return {'read_only': True, 'provider_calls': 0, 'checkpoint_writes': 0,
         'date': date, 'observed_at': observed_at, 'source_revision': os.environ.get('GITHUB_SHA'),
         'sources': sources, 'payload': {'gold_scope': scope, 'matches': matches}}

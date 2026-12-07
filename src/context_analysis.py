@@ -494,6 +494,41 @@ def over25_signals(rows, as_of):
             'oci_1_change':c1,'oci_2_change':c2,'probability_bonus':0}
 
 
+def _without_peak(values):
+    values = [float(value) for value in values if number(value) is not None and number(value) >= 0]
+    if len(values) < 2:
+        return None
+    return mean(sorted(values)[:-1])
+
+
+def field_lambdas_without_peak(profiles):
+    """Build team scoring intensities from historical scores only, excluding each peak."""
+    def component(profile, direction, period):
+        if period in ('ft', 'ht'):
+            pool = profile.get('rows', []) if period == 'ft' else profile.get('ht_rows', [])
+            field = f'team_goals_{period}' if direction == 'for' else f'team_conceded_{period}'
+            values = [row.get(field) for row in pool]
+        else:
+            pool = profile.get('ht_rows', [])
+            ft_field = 'team_goals_ft' if direction == 'for' else 'team_conceded_ft'
+            ht_field = 'team_goals_ht' if direction == 'for' else 'team_conceded_ht'
+            values = []
+            for row in pool:
+                ft, ht = row.get(ft_field), row.get(ht_field)
+                if number(ft) is not None and number(ht) is not None and ft >= ht:
+                    values.append(ft - ht)
+        return _without_peak(values)
+
+    rates = {}
+    for team, opponent in (('home', 'away'), ('away', 'home')):
+        own, opposing = profiles.get(team) or {}, profiles.get(opponent) or {}
+        for period in ('ht', 'st', 'ft'):
+            attack = component(own, 'for', period)
+            defence = component(opposing, 'against', period)
+            rates[f'{team}_{period}'] = (attack + defence) / 2 if attack is not None and defence is not None else None
+    return rates
+
+
 def evaluate(match, as_of, quotes=None):
     meta=match.get('fixture',{}); stats=match.get('statistics',{})
     profiles={s:profile(select_history(stats.get(s,{}).get('last_matches',[]),as_of,meta.get('season')),s) for s in ('home','away')}

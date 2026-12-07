@@ -9,7 +9,7 @@ from statistics import mean, median
 from market_scope import canonical_market
 
 POLICY_ID = 'gold-goals-v6.1'
-RULES_REVISION = 'v7-surgical-20261126-v1'
+RULES_REVISION = 'v7-two-track-20261207-v1'
 SUPPORTED_POLICY_IDS = ('gold-goals-v2', 'gold-goals-v3', 'gold-goals-v4', 'gold-goals-v5', 'gold-goals-v6', POLICY_ID)
 ODDS_MIN, ODDS_MAX = 1.70, 7.50
 GOALS = {('total', 'ht', 'over', 1.5): 'over15_ht', ('btts', 'ht', 'yes', None): 'gg_ht',
@@ -427,6 +427,7 @@ def best_opportunity(rows, context=None):
 
 def empirical_gold_reasons(row, source, history, estimate=False):
     from v7_probability import price_identity
+    from two_track_decision import gold_gate_reasons
     f = row['features']
     reasons = []
     if estimate or not numeric(row.get('odd')) or not price_identity(source):
@@ -443,8 +444,9 @@ def empirical_gold_reasons(row, source, history, estimate=False):
     stat, fair_p = row.get('statistics'), row.get('fair')
     if not numeric(stat) or not numeric(fair_p) or stat-fair_p > .15+1e-9:
         reasons.append('stat_fair_gap')
-    if not numeric(f.get('margin_pct')) or not 0 <= f['margin_pct'] <= 7.5:
-        reasons.append('aggio_75')
+    if not numeric(f.get('margin_pct')) or not 0 <= f['margin_pct'] <= 8.0:
+        reasons.append('aggio_8')
     if row.get('opposite_conflict_flag') is True:
         reasons.append('opposite_value_conflict')
+    reasons.extend(gold_gate_reasons(row))
     return reasons

@@ -30,8 +30,16 @@ LATER = '2026-11-09T22:40:00+01:00'
 START = '2026-11-09T23:45:00+01:00'
 META = dict(fixture_id=321, kickoff=START, status_short='NS')
 RATES = dict(home_ft=1.25, away_ft=1.20, home_ht=.55, away_ht=.50)
-PROFILES = {side: {f'for_{period}': dict(sample=8, mean=1.5, without_last=1.5, without_peak=1.)
-                   for period in ('ft', 'ht')} for side in ('home', 'away')}
+def history_profile(goals, conceded, halftime, halftime_conceded):
+    rows = [{'team_goals_ft': g, 'team_conceded_ft': c, 'team_goals_ht': h,
+             'team_conceded_ht': hc, 'halftime_available': True}
+            for g,c,h,hc in zip(goals,conceded,halftime,halftime_conceded)]
+    return {'rows': rows, 'ht_rows': rows,
+            'for_ft': dict(sample=8, mean=1.5, without_last=1.5, without_peak=1.),
+            'for_ht': dict(sample=4, mean=.6, without_last=.6, without_peak=.5)}
+PROFILES = {
+    'home': history_profile([4,3,3],[2,2,2],[2,1,1],[1,1,1]),
+    'away': history_profile([2,2,2],[2,2,2],[1,1,1],[1,1,1])}
 PATTERNS = dict(conversion=False, rebound_gg=False)
 
 FT = GOAL['over25_ft']
@@ -44,13 +52,29 @@ OVER_ST = GOAL['over25_sh']
 def row(spec, odd=2.50, p=.45, fair=.40):
     return dict(id=market_id(spec), spec=spec, quality='supported', family=FAMILIES[spec['kind']], period=spec['period'],
                 statistical_pct=p*100, odd=odd, first_odd=odd, quote_status='recent',
-                quote_observed_at=AT, provider_updated_at=AT, quote_executable=True,
-                bookmaker_id='1', selected_margin_pct=5, selected_market_fair_pct=fair*100)
+                quote_observed_at=AT, first_observed_at=AT, provider_updated_at=AT, quote_executable=True,
+                bookmaker_id='1', selected_margin_pct=5, selected_market_fair_pct=fair*100,
+                oci=10, paired_books=3, agreeing_books=2,
+                selected_movement=dict(delta_pct=0, persistence=.5, reversal=False, fair_delta_pp=0))
 
+
+def cross_market_quotes():
+    return [row(specification('result','ft','1'),1.65,.62,.60),
+            row(specification('result','ft','2'),2.45,.42,.40),
+            row(specification('btts','ft','yes'),2.10,.55,.52)]
+
+def add_cross_market_prices(matrix):
+    for quote in cross_market_quotes():
+        existing = next((item for item in matrix['rows'] if item.get('spec') == quote['spec']), None)
+        if existing is None:
+            matrix['rows'].append(quote)
+        else:
+            existing.update(quote)
 
 def assessment():
     return dict(rates=RATES, statistics_as_of=AT, profiles=PROFILES, matrix=dict(rows=[
-        row(json.loads(FT)), row(json.loads(HT)), row(json.loads(GG), 6., .20, .17)]))
+        row(json.loads(FT)), row(json.loads(HT),2.40,.50,.48),
+        row(json.loads(GG), 6., .20, .17), *cross_market_quotes()]))
 
 
 class MathAndRouting(unittest.TestCase):
@@ -162,25 +186,19 @@ class MathAndRouting(unittest.TestCase):
                 row.update(odd=None, first_odd=None, quote_status='missing', quote_executable=False)
             meta = dict(META, kickoff=kickoff)
             snapshot = capture(a, meta, AT)
-            self.assertIsNone(snapshot['triad']['high_odds_shot'])
-            self.assertEqual([pick['market_id'] for pick in snapshot['triad'].values() if pick], [FT, HT])
-            for pick in filter(None, snapshot['triad'].values()):
-                self.assertEqual((pick['tier'], pick['quote_state'], pick['study_only']), ('BLU', 'model_estimate', True))
-                self.assertIsNone(pick['odd'])
-                self.assertIsNone(pick['ev'])
-                self.assertEqual(round(pick['model_fair_odd'], 2), round(1/pick['probability'], 2))
-                for label in ('Probabilità V7', 'Fair bookmaker', 'Prima osservata', 'Quota equa V7', 'Aggio', 'OCI'):
-                    self.assertIn(label, pick['motivation'])
+            self.assertTrue(all(pick['tier'] == 'NO_BET' for pick in snapshot['triad'].values()))
+            self.assertTrue(all(pick['market_id'] is None and pick['label'] == 'Nessuna convergenza'
+                                for pick in snapshot['triad'].values()))
             self.assertFalse(any(snapshot['signals'][role] for role in ('primary', 'consigliata', 'colpaccio', 'gold', 'platinum')))
             self.assertFalse(list(stored_offers(a, meta, AT)))
             from odds_recovery_diagnostic import rendered_browser_coverage
             a['matrix']['v7'] = snapshot
             rendered = rendered_browser_coverage([{'fixture': meta, 'multimarket': a}], datetime.fromisoformat(AT))
-            self.assertEqual(rendered, {'active_cards': 1, 'full_triads': 0, 'cards_with_estimates': 1,
-                'model_estimates': 2, 'three_empty_slots': 0, 'without_visible_proposal': 0})
+            self.assertEqual(rendered['full_triads'], 0)
+            self.assertEqual(rendered['cards_with_estimates'], 0)
             a['profiles'] = {}
             prior = capture(a, meta, AT)
-            self.assertTrue(all(pick['study_only'] for pick in prior['triad'].values() if pick))
+            self.assertTrue(all(pick['tier'] == 'NO_BET' for pick in prior['triad'].values()))
             self.assertFalse(any(prior['signals'][tier] for tier in ('gold', 'platinum')))
 
     def test_study_uses_compatible_real_prices_without_publishing_weak_ev(self):
@@ -297,6 +315,7 @@ class MathAndRouting(unittest.TestCase):
         a = build_matrix(dict(rates=dict(RATES, home_ft=2.0, away_ft=1.3),
                               profiles=PROFILES, markets=[]), AT)
         matrix = a['matrix']
+        add_cross_market_prices(matrix)
         over = next(r for r in matrix['rows'] if r['id'] == FT)
         baseline = over['statistical_pct']
         quote = row(json.loads(FT), 2.10, fair=1/(2.10*1.05))
@@ -316,14 +335,14 @@ class MathAndRouting(unittest.TestCase):
                 self.assertEqual(matrix[policy]['best_market_id'], FT)
             primary = snapshot['triad']['most_probable']
             self.assertEqual(primary['market_id'], FT)
-            self.assertEqual(primary['tier'], 'GOLD')
-            self.assertEqual(primary['badge'], '● GOLD')
-            self.assertIn('price_corroboration_missing',primary['selected_qualification']['platinum_reasons'])
+            self.assertEqual(primary['tier'], 'BLU')
+            self.assertEqual(primary['badge'], '◆ BLU')
+            self.assertIn('two_track_vs_market_band',primary['selected_qualification']['gold_reasons'])
             self.assertEqual(primary['odd'], over['odd'])
             self.assertEqual(primary['horizon'], 'FT')
             self.assertEqual(fixture['display']['primary_choice'], primary)
             self.assertEqual(fixture['triad'], snapshot['triad'])
-            self.assertEqual(list(stored_offers(a, meta, AT))[0][1], primary)
+            self.assertEqual(list(stored_offers(a, meta, AT)), [])
             self.assertAlmostEqual(over['statistical_pct']/100, snapshot['markets'][FT]['calibrated'], places=6)
             self.assertAlmostEqual(snapshot['markets'][FT]['v51'], baseline/100)
             self.assertAlmostEqual(over['ev_pct'], over['statistical_pct']*over['odd']-100, places=3)
@@ -439,7 +458,7 @@ class EVRecovery(unittest.TestCase):
         a = assessment()
         a['rates'] = dict(home_ft=1.6, away_ft=1.5, home_ht=.7, away_ht=.6)
         _, source = self.candidate()
-        a['matrix']['rows'] = [source]
+        a['matrix']['rows'] = [source, *cross_market_quotes()]
         return a
 
     def test_negative_ev_and_prudent_ev_remain_visible_and_unchanged(self):

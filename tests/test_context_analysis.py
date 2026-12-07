@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
-from context_analysis import select_history,profile,correction,evaluate,movement,favorite_path,persistence_component
+from context_analysis import select_history,profile,correction,evaluate,movement,favorite_path,persistence_component,field_lambdas_without_peak
 from analysis_history import freeze_update,latest_store
 from multimarket_model import fair
 from multimarket_audit import settle,build_report
@@ -157,6 +157,24 @@ class ContextTests(unittest.TestCase):
             self.assertEqual(summary['new_forecasts'],2)
             self.assertEqual(summary['rejected_without_valid_prematch_evidence'],0)
             self.assertEqual(auditor.archive(root,datetime.fromisoformat('2026-10-20T12:00:00+00:00'))['new_forecasts'],0)
+
+class FieldLambdaTests(unittest.TestCase):
+    def test_without_peak_lambdas_use_only_historical_scores(self):
+        def team(goals, conceded, ht, ht_conceded):
+            rows = [{'team_goals_ft': g, 'team_conceded_ft': c,
+                     'team_goals_ht': h, 'team_conceded_ht': hc}
+                    for g,c,h,hc in zip(goals,conceded,ht,ht_conceded)]
+            return {'rows': rows, 'ht_rows': rows}
+        profiles = {
+            'home': team([4,3,3],[2,2,2],[2,1,1],[1,1,1]),
+            'away': team([2,2,2],[2,2,2],[1,1,1],[1,1,1])}
+        rates = field_lambdas_without_peak(profiles)
+        self.assertEqual(rates['home_ft'],2.5)
+        self.assertEqual(rates['away_ft'],2.0)
+        self.assertEqual(rates['home_ht'],1.0)
+        self.assertEqual(rates['away_ht'],1.0)
+        self.assertEqual(rates['home_st'],1.5)
+        self.assertEqual(rates['away_st'],1.0)
 
 if __name__=='__main__':unittest.main()
 

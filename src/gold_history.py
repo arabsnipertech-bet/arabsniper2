@@ -11,6 +11,7 @@ import json
 import subprocess
 import urllib.request
 from audit_storage import read_store, write_store
+from fixture_snapshots import deduplicate_day
 
 FILE = 'data/arab_quote_history.json'
 ROME = ZoneInfo('Europe/Rome')
@@ -115,9 +116,9 @@ def frozen_display(matches, root):
 def merge_day(previous, feed, now, display):
     date = feed.get('date')
     saved = {str(m.get('fixture', {}).get('fixture_id')): deepcopy(m)
-             for m in (previous or {}).get('matches', [])}
+             for m in deduplicate_day((previous or {}).get('matches', []), date)}
     pending = []
-    for match in feed.get('matches', []):
+    for match in deduplicate_day(feed.get('matches', []), date):
         f = match.get('fixture') or {}
         fid, kickoff = str(f.get('fixture_id', '')), stamp(f.get('kickoff'))
         if not fid.isdigit() or not kickoff or day_of(f['kickoff']) != date:
@@ -214,6 +215,7 @@ def project(root, day1, *, now=None, scores=None, display=None, seed=None):
                 match['_gold_history']['auditor_settled'] = True
     write_store(root/FILE, {'version': VERSION, 'days': days})
     result = deepcopy(day1)
+    result['matches'] = deduplicate_day(day1.get('matches', []), day1.get('date'))
     result['previous_day'] = days.get((today-timedelta(days=1)).isoformat())
     # Already available at midnight, before the next scan publishes a new day1.
     result['current_day_archive'] = days.get(today.isoformat())
