@@ -166,3 +166,11 @@ def print_daily_counts(data_dir, logger=print):
     for day, counts in daily.items():
         logger(format_daily_count(day, counts))
     return daily
+
+
+def print_fast_selection_counts(data_dir, *, enabled, logger=print):
+    """Emit Fast counts after the saved day feeds have been refreshed."""
+    if not enabled:
+        return {}
+    return print_daily_counts(data_dir, logger=logger)
+
