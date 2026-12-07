@@ -133,7 +133,7 @@ def classify_market(records):
         and finite(favorite.get('delta_pct')) and favorite['delta_pct'] < 0
         and ((finite(ggpt_delta) and ggpt_delta >= 5 and finite(ggpt_oci) and ggpt_oci < -50)
              or (finite(over15pt_odd) and 3.00 <= over15pt_odd <= 3.50
-                 and any(value > 0 for value in _delta_values(over15pt))))
+                 and any(value > 0 for value in _delta_values(over15pt)))))
     confirmed_goal = any(row and _healthy(row) and _stable_or_down(row)
                          and (row.get('confirmation') or {}).get('label') != 'Rialzo senza conferma'
                          for row in (over25, over15pt))
