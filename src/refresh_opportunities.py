@@ -293,6 +293,12 @@ def main(directory='data'):
         markers='Triade V7 con mercati PT, ST e FT; livelli Blu, Gold e Platinum.')
     write_store(dashboard_path, dashboard)
     write_store(directory/'arab_quote_state.json', state)
+    from decision_telemetry import print_fast_selection_counts
+    print_fast_selection_counts(
+        directory,
+        enabled=fast,
+        logger=lambda message: print(message, flush=True),
+    )
     print('Policy refresh complete: statistics, source timestamps and started forecasts preserved', flush=True)
 
 
