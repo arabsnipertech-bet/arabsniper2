@@ -19,7 +19,7 @@ from opportunity_policy import annotate as annotate_gold, operational_role_allow
 from statistics_first import league_prior, market_lambda_profile
 from v7_patterns import POLICY as EMPIRICAL_POLICY, active as empirical_active
 from platinum_policy import annotate as annotate_platinum, evaluate as evaluate_platinum
-from opportunity_policy import RULES_REVISION, GOLD_EV_LOW_FLOOR_PCT
+from opportunity_policy import RULES_REVISION, GOLD_EV_LOW_FLOOR_PCT, decision_basis_label
 from v7_probability import (BASE_WEIGHT, VERSION, blend_rates, fair_inputs, finite,
                             goal_structure, market_rates, outcome_fair, price_usable, pricing_evidence, raw_rates,
                             score_model, statistical_rates, utc, price_identity, calibration_shadow)
@@ -28,7 +28,8 @@ from v7_over15_deficit import single_deficit, priority_bonus, explain as explain
 from v7_confirmation import confirmation, oci_context
 from selected_qualification import (POLICY_ID as SELECTED_BADGE_POLICY, evaluate_selected,
                                     current_pick)
-from two_track_decision import alignment as decision_alignment, build_field_verdict, classify_market, candidate_allowed
+from two_track_decision import (alignment as decision_alignment, build_field_verdict, classify_market,
+                                candidate_allowed, candidate_decision, RULES_VERSION)
 
 GOAL = {
     name: market_id(specification('total', period, 'over', line))
@@ -1489,7 +1490,10 @@ def _ranked_election(records, rates, favorite, certified, decision_paths=None):
         pt = bool(event and json.loads(event)['period'] == 'ht')
         reason = None
         if (ft < 2.40 or pt and ht < 1.05) and event != UNDER25_FT:
-            # A local PT slowdown cannot justify an Under alongside a goal signal.
+            # The legacy low-rhythm replacement is not evidence from either V7 path.
+            if decision_paths:
+                yield role,rank,None,None,'Nessuna convergenza',False
+                continue
             if ft >= 2.40:
                 yield role,rank,None,None,'Ritmo PT contenuto',False
                 continue
@@ -1517,7 +1521,7 @@ def linear_election(records, rates, favorite, certified, decision_paths=None):
                            json.loads(event)['kind']=='halves_total')
                 for _,_,_,event,_,_ in picks)
     for role, rank, key, event, reason, estimate in picks:
-        if reason == 'Ritmo PT contenuto' and not goals:
+        if reason == 'Ritmo PT contenuto' and not goals and decision_paths is None:
             yield role,rank,UNDER15_PT,UNDER15_PT,'Gara chiusa',not finite(records[UNDER15_PT].get('odd'))
         else:
             yield role,rank,key,event,reason,estimate
@@ -1550,7 +1554,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
     market_path = classify_market(records)
     field_path['captured_at'] = utc(as_of)
     market_path['captured_at'] = utc(as_of)
-    decision_paths = {'version': 'V7_TWO_TRACK_FIELD_MARKET_20261207_V1',
+    decision_paths = {'version': RULES_VERSION,
         'field': field_path, 'market': market_path,
         'alignment': decision_alignment(field_path, market_path)}
     for key, row in records.items():
@@ -1559,8 +1563,17 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         row['field_verdict'] = field_path.get('verdict')
         row['market_verdict'] = market_path.get('verdict')
         row['vs_market_pp'] = 100*(row['calibrated']-row['fair']) if finite(row.get('fair')) else None
-        row['two_track_convergent'] = any(candidate_allowed(role, row.get('price_upgrade_control_market') or key,
-            row, field_path, market_path) for role in SIGNAL_ROLES)
+        row['decision_alignment'] = decision_paths['alignment']
+        row['field_accreditation'] = field_path.get('accreditation')
+        row['market_accreditation'] = market_path.get('accreditation')
+        decisions = [candidate_decision(role, row.get('price_upgrade_control_market') or key,
+                                        row, field_path, market_path)
+                     for role in SIGNAL_ROLES]
+        row['two_track_convergent'] = any(result.get('allowed') is True
+                                          and result.get('decision_basis') == 'CONVERGENZA'
+                                          for result in decisions)
+        row['decision_bases'] = {role: result.get('decision_basis')
+                                 for role, result in zip(SIGNAL_ROLES, decisions)}
     key = GOAL['over35_ft']
     certified = set()
     if key in records:
@@ -1578,6 +1591,20 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
             continue
         row = records[key]
         f = row['features']
+        decision = candidate_decision(role, event, row, field_path, market_path)
+        if decision.get('allowed') is not True:
+            triad[role] = dict(tier='NO_BET', playable=False, badge=BADGES['NO_BET'],
+                market_id=None, source_market_id=None, odd=None, ev=None, quote_state='no_offer',
+                label='Nessuna convergenza', motivation='Nessuna convergenza',
+                no_bet_reason='Nessuna convergenza', fallback_level=3,
+                niche_id=None, horizon=None, study_only=True, observation_only=True)
+            continue
+        decision_basis = decision['decision_basis']
+        row.update(decision_basis=decision_basis,
+                   decision_basis_label=decision_basis_label(decision_basis),
+                   two_track_convergent=(decision_basis == 'CONVERGENZA'),
+                   field_accreditation=decision.get('field_accreditation'),
+                   market_accreditation=decision.get('market_accreditation'))
         convergent = (row.get('supported') and finite(f.get('without_peak_pct')) and f['without_peak_pct'] >= 80
                       and finite(f.get('margin_pct')) and 0 <= f['margin_pct'] <= 7.5
                       and finite(row.get('statistics')) and finite(row.get('fair')) and row['statistics'] >= row['fair']
@@ -1594,11 +1621,15 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         tier = proof['tier']
         explanation = dict(policy_id=POLICY, role=role, fallback_level=level, market_tier=1 if event in STRICT_FIRST[role] else 2, pattern_id=row['pattern_id'],
             factors_triggered=row['factors_triggered'], mathematics_market=relation(row,estimate),
+            decision_basis=decision_basis, decision_basis_label=decision_basis_label(decision_basis),
+            field_accreditation=decision.get('field_accreditation'),
+            market_accreditation=decision.get('market_accreditation'),
             certification={**history,**proof}, price_basis='model_fair' if estimate else 'bookmaker')
         row.update(tier=tier, playable=not reason, no_bet_reason=reason, choice_explanation=explanation, selected_qualification=proof)
         view = dict(row, odd=None, ev=None, ev_low=None, quote_state='model_estimate') if estimate else row
         pick = signal(key, view, 'stima_modello' if estimate else role)
         pick.update(playable=not reason,no_bet_reason=reason,study_only=tier in ('BLU','NO_BET'), observation_only=tier in ('BLU','NO_BET'), fallback_level=level,
+                    decision_basis=decision_basis, decision_basis_label=decision_basis_label(decision_basis),
                     choice_explanation=explanation, selected_qualification=proof,
                     pattern_id=row['pattern_id'], factors_triggered=row['factors_triggered'],
                     price_label='[Quota Equa V7]' if estimate else 'Quota bookmaker',
