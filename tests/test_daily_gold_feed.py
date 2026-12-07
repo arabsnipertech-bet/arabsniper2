@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import sys
 import tempfile
@@ -7,7 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 
-from 3appdays import _write_daily_gold_feed
+SPEC = importlib.util.spec_from_file_location('daily_gold_engine', ROOT / 'src' / '3appdays.py')
+ENGINE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = ENGINE
+SPEC.loader.exec_module(ENGINE)
+_write_daily_gold_feed = ENGINE._write_daily_gold_feed
 
 
 def match(fixture_id, kickoff, captured, marker):
