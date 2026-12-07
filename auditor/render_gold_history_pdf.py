@@ -139,7 +139,7 @@ def slot(c,row,role,title,top):
     para(c,title,x+14,top-12,190,12,WHITE,True)
     label,tone=outcome(row,pick)
     c.setFont('GoldBold',9);c.setFillColor(colors.HexColor(tone));c.drawRightString(W-47,top-23,label)
-    tier=pick.get('tier') or row['v7'].get('tier') or 'non registrato'
+    tier=pick.get('tier') or ('NESSUNA PROPOSTA' if pick.get('empty') else row['v7'].get('tier')) or 'non registrato'
     if tier=='NO_BET':tier='NO BET'
     tag=tier+(' · Studio' if pick.get('study_only') else '')
     para(c,tag,x+14,top-32,boxw-28,8,GOLD)
@@ -168,7 +168,7 @@ def slot(c,row,role,title,top):
     if note:para(c,note,x+14,top-137,boxw-28,8,GOLD)
 
 
-def cover(c,date,rows,report,total):
+def cover(c,date,rows,report,total,has_data=False):
     base(c,date,1,total)
     display=f'{int(date[-2:])} dicembre 2026'
     para(c,'Foto storica Gold',32,H-76,W-64,30,WHITE,True)
@@ -193,13 +193,15 @@ def cover(c,date,rows,report,total):
     para(c,text,32,H-322,W-64,11,MUTED,leading=17)
     para(c,'Estrazione: '+when(report.get('generated_at'))+' · fuso Europe/Rome',32,175,W-64,9,MUTED)
     para(c,'Controllo fonti: SHA-256 dei salvataggi e validità temporale prematch verificati.',32,151,W-64,9,MUTED)
+    if has_data:
+        para(c,'Dati originali di supporto inclusi come allegato al PDF (JSON compresso).',32,127,W-64,9,MUTED)
     if not rows:
         para(c,'Nessuna fotografia prematch verificabile recuperata per questa data. Il documento non contiene proposte ricostruite.',
              32,115,W-64,12,AMBER,True)
     c.showPage()
 
 
-def render(report,out):
+def render(report,out,source_dir=None):
     out.mkdir(parents=True,exist_ok=True)
     statistics={}
     for date in report['dates']:
@@ -210,7 +212,9 @@ def render(report,out):
         c=canvas.Canvas(str(path),pagesize=A4,pageCompression=1)
         c.setTitle('ArabSniperBet Gold - '+date+' - risultati acquisiti al 7 dicembre 2026')
         c.setAuthor('ArabSniperBet')
-        total=1+len(rows);cover(c,date,rows,report,total)
+        data_path=source_dir/f'Gold_{date}_dati.json.gz' if source_dir else None
+        has_data=bool(data_path and data_path.is_file())
+        total=1+len(rows);cover(c,date,rows,report,total,has_data)
         outcomes=Counter()
         for i,row in enumerate(rows,2):
             base(c,date,i,total)
@@ -239,12 +243,22 @@ def render(report,out):
                          'I punteggi mancanti non sono stati completati con stime.')
             para(c,status_note,32,74,W-64,8,MUTED)
             c.showPage()
-        c.save();statistics[date]=dict(matches=len(rows),pages=total,market_outcomes=dict(outcomes),file=str(path))
+        c.save()
+        if has_data:
+            from pypdf import PdfReader,PdfWriter
+            import os
+            raw=data_path.read_bytes()
+            writer=PdfWriter(clone_from=str(path));writer.add_attachment(data_path.name,raw)
+            temporary=path.with_suffix('.with-data.pdf')
+            with temporary.open('wb') as stream:writer.write(stream)
+            os.replace(temporary,path)
+            assert PdfReader(path).attachments[data_path.name][0]==raw
+        statistics[date]=dict(matches=len(rows),pages=total,market_outcomes=dict(outcomes),file=str(path))
     return statistics
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('source',type=Path);parser.add_argument('output',type=Path)
     args=parser.parse_args();report=json.loads(args.source.read_text())
-    summary=render(report,args.output)
+    summary=render(report,args.output,args.source.parent)
     print(json.dumps(summary,ensure_ascii=False,indent=2))
