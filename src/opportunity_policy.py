@@ -12,14 +12,26 @@ POLICY_ID = 'gold-goals-v6.1'
 RULES_REVISION = 'v7-two-track-accreditation-20261207-v2'
 SUPPORTED_POLICY_IDS = ('gold-goals-v2', 'gold-goals-v3', 'gold-goals-v4', 'gold-goals-v5', 'gold-goals-v6', POLICY_ID)
 DECISION_BASIS_LABELS = {
-    'CONVERGENZA': 'Convergenza Campo+Mercato',
+    'CONVERGENZA': 'Convergenza A+B',
     'PREVALENZA_MERCATO': 'Prevalenza Mercato',
     'PREVALENZA_CAMPO': 'Prevalenza Campo',
+    'STUDIO': 'Studio',
+}
+
+DECISION_ORIGIN_LABELS = {
+    'CONVERGENZA_AB': '⚡ Convergenza A+B',
+    'PREVALENZA_MERCATO': '📈 Prevalenza Mercato',
+    'PREVALENZA_CAMPO': '📊 Prevalenza Campo',
+    'STUDIO': '🔍 Studio',
 }
 
 
 def decision_basis_label(value):
     return DECISION_BASIS_LABELS.get(value, 'Nessuna convergenza')
+
+
+def decision_origin_label(value):
+    return DECISION_ORIGIN_LABELS.get(value)
 
 
 ODDS_MIN, ODDS_MAX = 1.70, 7.50

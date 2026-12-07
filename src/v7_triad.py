@@ -15,7 +15,7 @@ def priorities():
 
 def in_band(role, odd):
     if role == 'most_probable':
-        return 1.45 <= odd <= 2.10
+        return 1.45 <= odd <= 2.15
     return 1.85 <= odd <= 3.50 if role == 'recommended_alternative' else odd >= 3.00
 
 

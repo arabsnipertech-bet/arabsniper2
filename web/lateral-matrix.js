@@ -928,6 +928,16 @@
   quota_alta_in_salita:'Quota alta in salita, in osservazione'};
  const V7_TIERS={no_bet:'NO BET',gold:'GOLD',platinum:'PLATINUM',blu:'BLU',studio:'STUDIO',radar:'RADAR BLU'};
  const BADGES={no_bet:'⊘ NO BET',blu:'◆ BLU',gold:'● GOLD',platinum:'★ PLATINUM'};
+ const DECISION_ORIGIN_BADGES={
+  CONVERGENZA_AB:{label:'⚡ Convergenza A+B',tone:'convergenza-ab'},
+  PREVALENZA_MERCATO:{label:'📈 Prevalenza Mercato',tone:'prevalenza-mercato'},
+  PREVALENZA_CAMPO:{label:'📊 Prevalenza Campo',tone:'prevalenza-campo'},
+  STUDIO:{label:'🔍 Studio',tone:'studio'}
+ };
+ function decisionOriginBadge(signal){
+  const origin=DECISION_ORIGIN_BADGES[signal?.decision_origin];
+  return origin?'<span class="mx-decision-origin" data-origin="'+esc(signal.decision_origin)+'">'+esc(origin.label)+'</span>':'';
+ }
  const TRIAD={most_probable:'Più probabile',recommended_alternative:'Consigliata',high_odds_shot:'Colpaccio'};
  const MODEL_ESTIMATE='Stima V7 · in attesa di quote bookmaker';
  const quoteStateLabel=(signal,source)=>signal?.quote_state==='model_estimate'?MODEL_ESTIMATE:
@@ -1612,7 +1622,7 @@
       (p.frozen?'<small class="mx-frozen-state">Quota da aggiornare · Quota congelata '+triadTime(commitment.captured_at)+'</small>':'')+
       (hasRecordedOdd?'<small>Quota alla selezione · '+triadTime(view.v7.captured_at)+'</small>':'')+
       (estimate?'<small>'+(s.choice_explanation?'[Quota Equa V7] '+num(p.record.model_fair_odd,2):'Quota in attesa · equa '+num(p.record.model_fair_odd,2))+'</small>':'')+
-      '<div class="mx-triad-meta"><span>'+esc(s.horizon_label)+'</span></div>'+
+      '<div class="mx-triad-meta">'+decisionOriginBadge(s)+'<span>'+esc(s.horizon_label)+'</span></div>'+
       (detailed?compactMetrics(p,role,recordedOdd??p.record.odd):'')+
       (detailed?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:context?.rates,statistics:context?.statistics})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary><small>EV '+(Number.isFinite(auditEv)?signed(100*auditEv)+'%':'—')+'</small>'+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:context?.rates,statistics:context?.statistics})||''):'')+
       (qualifications?.render(p.record,{presentation:detailed?'detail':'gold',tier:s.tier,expired:p.expired,statistics:context?.statistics,spec:p.source.spec,

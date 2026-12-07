@@ -620,7 +620,8 @@ const triadRow={id:'st-goals',family:'totals',period:'sh',
  quote_executable:true,quote_status:'recent',quote_observed_at:triadAt,provider_updated_at:triadAt};
 const triadSignal={market_id:'st-goals',source_market_id:triadRow.id,odd:2.10,probability:.54,ev:.134,
  tier:'GOLD',badge:'● GOLD',horizon:'ST',horizon_label:'[2° TEMPO]',
- niche_id:'pt_st_symmetry_11_22',niche_label:'Simmetria 1°+2°T'};
+ niche_id:'pt_st_symmetry_11_22',niche_label:'Simmetria 1°+2°T',
+ decision_origin:'PREVALENZA_CAMPO',field_verdict:'RITMO_PT_ALTO',market_verdict:'NEUTRA'};
 const triadMatch={fixture:{fixture_id:'701',kickoff:triadStart},multimarket:{matrix:{
  publication_model:triadModel,rows:[triadRow],v7:{version:triadModel,status:'published',
   fixture_id:'701',kickoff:triadStart,captured_at:triadAt,tier:'GOLD',
@@ -632,6 +633,8 @@ assert.equal((triadHtml.match(/data-v7-slot=/g)||[]).length,3);
 assert.equal((triadHtml.match(/data-mx-origin-tooltip=/g)||[]).length,0,'Cards keep numerical evidence; the audit origin stays in the saved payload');
 for(const label of ['● GOLD','Over 1,5 ST','[2° TEMPO]','54,0%','EV +13,4%'])
  assert(triadHtml.includes(label),label);
+assert.match(triadHtml,/data-origin="PREVALENZA_CAMPO"/);
+assert(triadHtml.includes('📊 Prevalenza Campo'));
 assert.match(triadHtml,/data-mx-sim-toggle[^>]*aria-expanded="false"/);
 assert.doesNotMatch(triadHtml,/class="mx-sim-svg"/,'The Cartesian SVG is lazy until the card is opened');
 const simSnapshot=JSON.stringify(triadMatch),simView=api.publishedView(triadMatch);

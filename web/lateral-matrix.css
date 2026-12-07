@@ -322,6 +322,15 @@ body[data-gold-design] .mx-card.mx-compact h3{font-size:21px;margin-bottom:0}
 .mx-triad-heading>span:first-child{font-size:.69rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
 .mx-triad-market strong{color:inherit;white-space:nowrap;flex-shrink:0}
 .mx-triad-meta,.mx-v7-panel .mx-triad li .mx-triad-meta span,.mx-triad li small{font-size:.72rem;color:#bdcbd7}
+.mx-triad-meta .mx-decision-origin{
+ display:inline-flex;align-items:center;box-sizing:border-box;max-width:100%;min-width:0;
+ padding:2px 6px;border:1px solid #71839a;border-radius:999px;
+ font-size:.66rem;font-weight:750;line-height:1.25;white-space:normal;overflow-wrap:anywhere
+}
+.mx-decision-origin[data-origin="CONVERGENZA_AB"]{border-color:#34d399;background:rgba(16,185,129,.16);color:#a7f3d0}
+.mx-decision-origin[data-origin="PREVALENZA_MERCATO"]{border-color:#fbbf24;background:rgba(245,158,11,.16);color:#fde68a}
+.mx-decision-origin[data-origin="PREVALENZA_CAMPO"]{border-color:#60a5fa;background:rgba(59,130,246,.16);color:#bfdbfe}
+.mx-decision-origin[data-origin="STUDIO"]{border-color:#94a3b8;background:rgba(100,116,139,.2);color:#cbd5e1}
 .mx-v7-panel .mx-triad li .mx-level{font-size:.68rem}
 .mx-triad-result:empty{display:none}
 .mx-triad .mx-triad-history{margin-top:0;border-top:1px solid #526475}

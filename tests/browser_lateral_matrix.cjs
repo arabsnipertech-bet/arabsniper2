@@ -408,6 +408,8 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    source.selected_market_fair_pct=({most_probable:53.4,recommended_alternative:45})[role];
    v7.triad[role]={market_id:source.id,source_market_id:source.id,odd,probability:prob,
     ev:prob*odd-1,tier,badge,horizon,horizon_label,niche_label:'Simmetria 1°+2°T',
+    decision_origin:({most_probable:'STUDIO',recommended_alternative:'PREVALENZA_MERCATO',high_odds_shot:'CONVERGENZA_AB'})[role],
+    field_verdict:'RITMO_PT_ALTO',market_verdict:'NEUTRA',
     motivation:'Probabilità V7 · Fair bookmaker · Prima osservata · Quota osservata · Aggio · OCI'};
    v7.markets[source.id]={label,odd,source_market_id:source.id,raw:prob,calibrated:prob,fair:prob,
     quote:{first_odd:odd,bookmaker:'Test'},features:{oci:12,margin_pct:5}};
@@ -556,6 +558,11 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    assert.equal(await card.locator('[data-v7-slot=most_probable] .mx-triad-market > b').innerText(),'GG FT');
    assert((await card.innerText()).includes('58,0%'));
    assert.equal(await card.locator('[data-v7-slot]').count(),3);
+   const decisionOrigins=card.locator('[data-v7-slot] .mx-decision-origin');
+   assert.equal(await decisionOrigins.count(),3,'Every selected slot shows its decision path');
+   assert.deepEqual(await decisionOrigins.allTextContents(),['🔍 Studio','📈 Prevalenza Mercato','⚡ Convergenza A+B']);
+   assert(await card.locator('.mx-triad-compact').evaluate(el=>el.scrollWidth<=el.clientWidth),'Decision badges fit the compact triad at '+width);
+   assert(await decisionOrigins.evaluateAll(nodes=>nodes.every(el=>el.scrollWidth<=el.clientWidth)),'Decision badge text fits its pill at '+width);
    assert.equal(await card.locator('[data-v7-slot] .mx-origin-badge').count(),0);
    assert((await card.innerText()).includes('[2° TEMPO]'));
    await card.locator('[data-mx-open]').click();
@@ -563,6 +570,9 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    const headline=modal.locator('[data-v7-slot="most_probable"]');
    assert((await headline.innerText()).includes('GG FT'));
    assert((await headline.innerText()).includes('58,0%'));
+   assert.equal(await modal.locator('[data-v7-slot] .mx-decision-origin').count(),3);
+   assert(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth),'Decision badges do not overflow the detail sheet at '+width);
+   assert(await card.locator('.mx-sim-shell').count(),'Cartesian simulator remains available with decision badges');
    assert(!(await headline.innerText()).includes('Fair bookmaker'),'Technical prices stay in the expandable detail');
    assert.deepEqual(await modal.locator('[data-v7-slot]').count(),3);
    assert.equal(await modal.locator('[data-v7-slot] .mx-origin-badge').count(),3);

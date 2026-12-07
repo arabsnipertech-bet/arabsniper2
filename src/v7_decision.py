@@ -19,7 +19,8 @@ from opportunity_policy import annotate as annotate_gold, operational_role_allow
 from statistics_first import league_prior, market_lambda_profile
 from v7_patterns import POLICY as EMPIRICAL_POLICY, active as empirical_active
 from platinum_policy import annotate as annotate_platinum, evaluate as evaluate_platinum
-from opportunity_policy import RULES_REVISION, GOLD_EV_LOW_FLOOR_PCT, decision_basis_label
+from opportunity_policy import (RULES_REVISION, GOLD_EV_LOW_FLOOR_PCT, decision_basis_label,
+                                decision_origin_label)
 from v7_probability import (BASE_WEIGHT, VERSION, blend_rates, fair_inputs, finite,
                             goal_structure, market_rates, outcome_fair, price_usable, pricing_evidence, raw_rates,
                             score_model, statistical_rates, utc, price_identity, calibration_shadow)
@@ -496,7 +497,211 @@ def signal(key, row, reason, *, relaxed=False):
                 niche_label=NICHE_LABELS.get(row['niche_id']), reasons=[reason],
                 motivation=selection_motivation(row, reason, relaxed),
                 **{field: row[field] for field in ('origin_badge', 'origin_tooltip', 'selection_context',
-                    'lambda_profile', 'history_support', 'decision_quality_policy', *OPPOSITE_FIELDS, *PRICE_UPGRADE_FIELDS) if field in row})
+                    'lambda_profile', 'history_support', 'decision_quality_policy', 'decision_origin',
+                    'decision_origin_label', 'field_verdict', 'market_verdict',
+                    *OPPOSITE_FIELDS, *PRICE_UPGRADE_FIELDS) if field in row})
+
+
+DECISION_ORIGIN_ORDER = {
+    'CONVERGENZA_AB': 0,
+    'PREVALENZA_MERCATO': 1,
+    'PREVALENZA_CAMPO': 2,
+    'STUDIO': 3,
+}
+ACTIVE_MARKET_VERDICTS = {
+    'CONFERMA_GOL', 'DOMINIO_SENSO_UNICO', 'RIALZO_CHIUSURA', 'SOVRAPREZZO_CONTRARIAN',
+}
+STRUCTURAL_FIELD_VERDICTS = {
+    'APERTA_EQUILIBRATA', 'RITMO_PT_ALTO', 'DOMINIO_FAVORITA', 'GARA_CHIUSA',
+}
+
+
+def _role_in_band(role, event, odd):
+    from v7_triad import in_band
+    if not finite(odd) or odd <= 1:
+        return False
+    if role != 'high_odds_shot':
+        return in_band(role, odd)
+    try:
+        spec = json.loads(event) if isinstance(event, str) else event
+    except (TypeError, ValueError):
+        return False
+    kind, period, side, line = (spec.get(k) for k in ('kind', 'period', 'side', 'line'))
+    if kind == 'result' and period == 'ft' and side in ('1', '2'):
+        return 3.00 <= odd <= 7.50
+    if kind == 'btts' and period == 'ht' and side == 'yes':
+        return 3.50 <= odd <= 6.50
+    if kind == 'total' and period == 'ht' and side == 'over' and line == 2.5:
+        return 4.00 <= odd <= 7.50
+    return odd >= 3.00
+
+
+def _hard_safety_reasons(role, event, row, field, market):
+    try:
+        spec = json.loads(event) if isinstance(event, str) else event
+    except (TypeError, ValueError):
+        return ('mercato_non_valido',)
+    if not isinstance(spec, dict):
+        return ('mercato_non_valido',)
+    kind, period, side, line = (spec.get(k) for k in ('kind', 'period', 'side', 'line'))
+    edge = row.get('vs_market_pp')
+    reasons = []
+    if kind == 'total' and period == 'ft' and side == 'over' and line == 3.5:
+        if not finite(field.get('lambda_ft')) or field['lambda_ft'] < 3.15:
+            reasons.append('over35_lambda_ft_sotto_3_15')
+        if not finite(edge) or edge < 0:
+            reasons.append('over35_vs_mercato_negativo')
+        if (row.get('confirmation') or {}).get('label') == 'Rialzo senza conferma':
+            reasons.append('over35_rialzo_senza_conferma')
+    if period == 'sh' and (kind == 'total' and side == 'over'
+                           or kind == 'btts' and side == 'yes'):
+        if not finite(edge) or edge < 0:
+            reasons.append('secondo_tempo_vs_mercato_negativo')
+    if kind == 'btts' and period in ('ft', 'ht') and side == 'yes':
+        favorite = (market.get('favorite') or {}).get('odd')
+        weaker = field.get('weaker_side_lambda')
+        weak_favorite = (finite(favorite) and favorite <= 1.45
+                         and finite(weaker) and weaker < .85)
+        contrarian_niche = (role == 'high_odds_shot' and period == 'ht'
+                            and market.get('verdict') == 'SOVRAPREZZO_CONTRARIAN')
+        if weak_favorite and not contrarian_niche:
+            reasons.append('gg_favorita_sbilanciata')
+    return tuple(reasons)
+
+
+def _rising_at_least_four(row):
+    features = row.get('features') or {}
+    confirmation = row.get('confirmation') or {}
+    return any(finite(value) and value >= 4.0 for value in (
+        confirmation.get('opening_delta_pct'), features.get('opening_delta_pct'),
+        features.get('net_delta_pct'), features.get('delta_pct')))
+
+
+def _market_coherent(role, event, row, market):
+    try:
+        spec = json.loads(event) if isinstance(event, str) else event
+    except (TypeError, ValueError):
+        return False
+    kind, period, side, line = (spec.get(k) for k in ('kind', 'period', 'side', 'line'))
+    verdict = market.get('verdict')
+    favorite = (market.get('favorite') or {}).get('side')
+    if verdict == 'RIALZO_CHIUSURA':
+        return (kind == 'result' and period == 'ft' and side == favorite
+                or kind == 'total' and period == 'ft' and side == 'under' and line == 2.5)
+    if verdict == 'DOMINIO_SENSO_UNICO':
+        return (kind == 'result' and period == 'ft' and side == favorite
+                or kind == 'total' and period == 'ft' and side == 'over' and line == 2.5
+                and (row.get('confirmation') or {}).get('label') != 'Rialzo senza conferma')
+    if verdict == 'CONFERMA_GOL':
+        return (kind == 'total' and side == 'over' or kind == 'btts' and side == 'yes') \
+            and (row.get('confirmation') or {}).get('label') != 'Rialzo senza conferma'
+    if verdict == 'SOVRAPREZZO_CONTRARIAN':
+        return role == 'high_odds_shot' and kind == 'btts' and period == 'ht' and side == 'yes'
+    return False
+
+
+def _field_coherent(role, event, row, field):
+    try:
+        spec = json.loads(event) if isinstance(event, str) else event
+    except (TypeError, ValueError):
+        return False
+    kind, period, side, line = (spec.get(k) for k in ('kind', 'period', 'side', 'line'))
+    if (kind in ('total', 'btts') and side in ('over', 'yes')
+            and (row.get('confirmation') or {}).get('label') == 'Rialzo senza conferma'):
+        return False
+    verdict = field.get('verdict')
+    if verdict == 'GARA_CHIUSA':
+        return (kind == 'total' and period == 'ft' and side == 'under' and line == 2.5
+                and finite(row.get('odd')) and row['odd'] >= 1.60)
+    if verdict == 'DOMINIO_FAVORITA':
+        return (kind == 'result' and period == 'ft'
+                and side == field.get('field_winner'))
+    if verdict == 'RITMO_PT_ALTO':
+        return ((kind == 'total' and period == 'ht' and side == 'over')
+                or (kind == 'btts' and period == 'ht' and side == 'yes')
+                or kind == 'halves_total' and spec.get('line') == .5 and spec.get('extra') == .5)
+    if verdict == 'APERTA_EQUILIBRATA':
+        return ((kind == 'total' and side == 'over')
+                or kind == 'btts' and side == 'yes'
+                or kind == 'halves_total')
+    return False
+
+
+def _origin_for_candidate(role, event, row, field, market):
+    decision = candidate_decision(role, event, row, field, market)
+    basis = decision.get('decision_basis')
+    if decision.get('allowed') is True and basis == 'CONVERGENZA':
+        return 'CONVERGENZA_AB', decision
+    if (_market_coherent(role, event, row, market)
+            and market.get('verdict') in ACTIVE_MARKET_VERDICTS):
+        decision = {**decision, 'decision_basis': 'PREVALENZA_MERCATO',
+                    'reason': 'coerente_con_verdetto_mercato'}
+        return 'PREVALENZA_MERCATO', decision
+    if (market.get('verdict') == 'NEUTRA' and market.get('neutral_stable') is True
+            and field.get('verdict') in STRUCTURAL_FIELD_VERDICTS
+            and _field_coherent(role, event, row, field)):
+        decision = {**decision, 'decision_basis': 'PREVALENZA_CAMPO',
+                    'reason': 'coerente_con_struttura_campo'}
+        return 'PREVALENZA_CAMPO', decision
+    return 'STUDIO', {'allowed': True, 'decision_basis': 'STUDIO',
+                      'reason': 'copertura_studio',
+                      'field_accreditation': decision.get('field_accreditation'),
+                      'market_accreditation': decision.get('market_accreditation')}
+
+
+def elect_two_track_slots(records, rates, favorite, decision_paths):
+    """Elect every role from its executable band; accreditation only orders candidates."""
+    field, market = decision_paths['field'], decision_paths['market']
+    if not finite((market.get('favorite') or {}).get('odd')) and finite(favorite):
+        market = {**market, 'favorite': {**(market.get('favorite') or {}), 'odd': favorite}}
+    selected, used = {}, set()
+    for role in SIGNAL_ROLES:
+        allowed_markets = set(STRICT_FIRST[role] + STRICT_RESERVE[role])
+        in_band, safe = [], []
+        for key, row in records.items():
+            event = row.get('price_upgrade_control_market') or key
+            odd = row.get('odd')
+            if (event not in allowed_markets or row.get('price_replaced_by')
+                    or not _role_in_band(role, event, odd)):
+                continue
+            in_band.append((key, event, row))
+            reasons = _hard_safety_reasons(role, event, row, field, market)
+            if not reasons:
+                safe.append((key, event, row))
+        reason = None
+        if not in_band:
+            selected[role] = dict(key=None, event=None, reason='Nessuna quota in fascia',
+                                  origin=None, decision={})
+            continue
+        if not safe:
+            selected[role] = dict(key=None, event=None, reason='Bloccato da paletti di sicurezza',
+                                  origin=None, decision={'safety_blocked': True})
+            continue
+        if role == 'most_probable' and len(safe) > 1:
+            alternatives = [(key, event, row) for key, event, row in safe
+                            if not (_rising_at_least_four(row)
+                                    and finite(row.get('vs_market_pp'))
+                                    and row['vs_market_pp'] <= -1.5)]
+            if alternatives:
+                safe = alternatives
+        ranked = []
+        priorities = STRICT_FIRST[role] + STRICT_RESERVE[role]
+        for key, event, row in safe:
+            origin, decision = _origin_for_candidate(role, event, row, field, market)
+            edge, ev, probability = row.get('vs_market_pp'), row.get('ev'), row.get('calibrated')
+            rank = (DECISION_ORIGIN_ORDER[origin],
+                    -(edge if finite(edge) else float('-inf')),
+                    -(ev if finite(ev) else float('-inf')),
+                    -(probability if finite(probability) else float('-inf')),
+                    priorities.index(event), key)
+            ranked.append((rank, key, event, row, origin, decision))
+        ranked.sort(key=lambda choice: choice[0])
+        choice = next((item for item in ranked if item[2] not in used), ranked[0])
+        rank, key, event, row, origin, decision = choice
+        used.add(event)
+        selected[role] = dict(key=key, event=event, row=row, reason=reason,
+                              rank=rank, origin=origin, decision=decision)
+    return selected
 
 
 def mark_opposite_conflicts(records, sources, as_of, kickoff):
@@ -1582,58 +1787,63 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         if certify(row,sources[row['source_market_id']],history,not finite(row['odd']))['tier'] in ('GOLD','PLATINUM'):
             certified.add(key)
     triad = {}
-    for role,rank,key,event,reason,estimate in linear_election(records,rates,favorite,certified,decision_paths):
+    slot_selections = elect_two_track_slots(records, rates, favorite, decision_paths)
+    for role in SIGNAL_ROLES:
+        selection = slot_selections[role]
+        key, event, reason = selection['key'], selection['event'], selection['reason']
+        origin = selection['origin']
         if key is None:
             triad[role] = dict(tier='NO_BET', playable=False, badge=BADGES['NO_BET'],
                 market_id=None, source_market_id=None, odd=None, ev=None, quote_state='no_offer',
                 label=reason, motivation=reason, no_bet_reason=reason, fallback_level=3,
+                decision_origin=None, decision_origin_label=None,
+                field_verdict=field_path.get('verdict'), market_verdict=market_path.get('verdict'),
                 niche_id=None, horizon=None, study_only=True, observation_only=True)
             continue
         row = records[key]
         f = row['features']
-        decision = candidate_decision(role, event, row, field_path, market_path)
-        if decision.get('allowed') is not True:
-            triad[role] = dict(tier='NO_BET', playable=False, badge=BADGES['NO_BET'],
-                market_id=None, source_market_id=None, odd=None, ev=None, quote_state='no_offer',
-                label='Nessuna convergenza', motivation='Nessuna convergenza',
-                no_bet_reason='Nessuna convergenza', fallback_level=3,
-                niche_id=None, horizon=None, study_only=True, observation_only=True)
-            continue
+        decision = selection['decision']
         decision_basis = decision['decision_basis']
         row.update(decision_basis=decision_basis,
                    decision_basis_label=decision_basis_label(decision_basis),
-                   two_track_convergent=(decision_basis == 'CONVERGENZA'),
-                   field_accreditation=decision.get('field_accreditation'),
-                   market_accreditation=decision.get('market_accreditation'))
-        convergent = (row.get('supported') and finite(f.get('without_peak_pct')) and f['without_peak_pct'] >= 80
-                      and finite(f.get('margin_pct')) and 0 <= f['margin_pct'] <= 7.5
-                      and finite(row.get('statistics')) and finite(row.get('fair')) and row['statistics'] >= row['fair']
-                      and not row.get('opposite_conflict_flag'))
-        level = 3 if estimate else 1 if rank[0] == 0 and convergent else 2
+                   decision_origin=origin, decision_origin_label=decision_origin_label(origin),
+                   field_verdict=field_path.get('verdict'), market_verdict=market_path.get('verdict'),
+                   two_track_convergent=(origin == 'CONVERGENZA_AB'),
+                   field_accreditation=decision.get('field_accreditation') or field_path.get('accreditation'),
+                   market_accreditation=decision.get('market_accreditation') or market_path.get('accreditation'))
+        row['decision_bases'] = {**(row.get('decision_bases') or {}), role: decision_basis}
+        level = DECISION_ORIGIN_ORDER[origin] + 1
         history = table.get(event, {}).get(row['pattern_id'], cell())
-        proof = certify(row, sources[row['source_market_id']],history,estimate)
+        proof = certify(row, sources[row['source_market_id']], history, False)
         source = sources[row['source_market_id']]
         until = utc(source.get('cache_expires_at') if source.get('quote_status') == 'cached_stable'
                     and source.get('cache_expires_at') else premium_until(source.get('provider_updated_at'),kickoff))
-        proof.update(evaluated_at=as_of,gold_valid_until=until,platinum_valid_until=until)
-        if reason:
-            proof.update(tier='NO_BET',gold_reasons=[reason],platinum_reasons=[reason])
-        tier = proof['tier']
-        explanation = dict(policy_id=POLICY, role=role, fallback_level=level, market_tier=1 if event in STRICT_FIRST[role] else 2, pattern_id=row['pattern_id'],
-            factors_triggered=row['factors_triggered'], mathematics_market=relation(row,estimate),
+        proof.update(evaluated_at=as_of, gold_valid_until=until, platinum_valid_until=until,
+                     decision_origin=origin)
+        # A convergent slot may retain GOLD only when all current empirical gates pass.
+        # The triad exposes the two requested public levels; BLU remains the study state.
+        tier = 'GOLD' if origin == 'CONVERGENZA_AB' and proof['tier'] in ('GOLD', 'PLATINUM') else 'BLU'
+        proof['tier'] = tier
+        explanation = dict(policy_id=POLICY, role=role, fallback_level=level,
+            market_tier=1 if event in STRICT_FIRST[role] else 2, pattern_id=row['pattern_id'],
+            factors_triggered=row['factors_triggered'], mathematics_market=relation(row,False),
             decision_basis=decision_basis, decision_basis_label=decision_basis_label(decision_basis),
-            field_accreditation=decision.get('field_accreditation'),
-            market_accreditation=decision.get('market_accreditation'),
-            certification={**history,**proof}, price_basis='model_fair' if estimate else 'bookmaker')
-        row.update(tier=tier, playable=not reason, no_bet_reason=reason, choice_explanation=explanation, selected_qualification=proof)
-        view = dict(row, odd=None, ev=None, ev_low=None, quote_state='model_estimate') if estimate else row
-        pick = signal(key, view, 'stima_modello' if estimate else role)
-        pick.update(playable=not reason,no_bet_reason=reason,study_only=tier in ('BLU','NO_BET'), observation_only=tier in ('BLU','NO_BET'), fallback_level=level,
+            decision_origin=origin, decision_origin_label=decision_origin_label(origin),
+            field_verdict=field_path.get('verdict'), market_verdict=market_path.get('verdict'),
+            field_accreditation=row.get('field_accreditation'),
+            market_accreditation=row.get('market_accreditation'),
+            certification={**history,**proof}, price_basis='bookmaker')
+        row.update(tier=tier, playable=True, no_bet_reason=None,
+                   choice_explanation=explanation, selected_qualification=proof)
+        pick = signal(key, row, role)
+        pick.update(playable=True, no_bet_reason=None, study_only=tier == 'BLU',
+                    observation_only=tier == 'BLU', fallback_level=level,
                     decision_basis=decision_basis, decision_basis_label=decision_basis_label(decision_basis),
+                    decision_origin=origin, decision_origin_label=decision_origin_label(origin),
+                    field_verdict=field_path.get('verdict'), market_verdict=market_path.get('verdict'),
                     choice_explanation=explanation, selected_qualification=proof,
                     pattern_id=row['pattern_id'], factors_triggered=row['factors_triggered'],
-                    price_label='[Quota Equa V7]' if estimate else 'Quota bookmaker',
-                    selection_policy=dict(id=POLICY), badge=BADGES[tier])
+                    price_label='Quota bookmaker', selection_policy=dict(id=POLICY), badge=BADGES[tier])
         triad[role] = pick
     return triad, {name:triad[role] if role in triad and triad[role]['tier'] in ('GOLD','PLATINUM') else None
                    for role,name in SIGNAL_ROLES.items()}, decision_paths

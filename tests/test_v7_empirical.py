@@ -33,17 +33,24 @@ class EmpiricalTriad(unittest.TestCase):
             self.assertEqual(snap['weight'],.8)
             self.assertEqual(len(snap['triad']),3)
             self.assertEqual(snap['field_verdict'],'DATI_INSUFFICIENTI')
-            self.assertTrue(all(pick['tier']=='NO_BET' and pick['market_id'] is None
-                                and pick['no_bet_reason']=='Nessuna convergenza'
-                                for pick in snap['triad'].values()))
+            primary=snap['triad']['most_probable']
+            self.assertEqual((primary['tier'],primary['decision_origin']),('BLU','STUDIO'))
+            self.assertIsNotNone(primary['market_id'])
+            for role in ('recommended_alternative','high_odds_shot'):
+                self.assertEqual(snap['triad'][role]['tier'],'NO_BET')
+                self.assertEqual(snap['triad'][role]['no_bet_reason'],'Nessuna quota in fascia')
             from refresh_opportunities import selection_coverage
             board={'matches':[dict(fixture=meta,multimarket=model)]}
             counts=selection_coverage(board,self.at)['counts']
-            self.assertEqual(counts.get('most_probable_quoted',0),0)
+            self.assertEqual(counts.get('most_probable_quoted',0),1)
             self.assertEqual(counts.get('most_probable_forbidden_st',0),0)
             rows=project_match(dict(fixture=meta,multimarket=model),stamp(self.at))
             role_rows=[r for r in rows if r['roles']]
-            self.assertTrue(all(r['kind']=='no_offer' and r['tier']=='NO_BET' for r in role_rows))
+            by_role={r['roles'][0]:r for r in role_rows}
+            self.assertNotEqual(by_role['most_probable']['kind'],'no_offer')
+            self.assertEqual(by_role['most_probable']['official_references']['most_probable']['decision_origin'],'STUDIO')
+            self.assertTrue(all(by_role[role]['kind']=='no_offer' and by_role[role]['tier']=='NO_BET'
+                                for role in ('recommended_alternative','high_odds_shot')))
             self.assertEqual({r['roles'][0] for r in role_rows},set(snap['triad']))
 
     def test_single_btts_partition_or_under_alone_anchors_the_market(self):
@@ -103,7 +110,7 @@ class EmpiricalTriad(unittest.TestCase):
             self.assertEqual(level(),'GOLD')
 
     def test_price_bands_shadow_and_aggregation(self):
-        for role, low, high in [('most_probable',1.45,2.1),('recommended_alternative',1.85,3.5)]:
+        for role, low, high in [('most_probable',1.45,2.15),('recommended_alternative',1.85,3.5)]:
             self.assertTrue(in_band(role,low) and in_band(role,high))
             self.assertFalse(in_band(role,low-.01) or in_band(role,high+.01))
         self.assertTrue(in_band('high_odds_shot',3.) and in_band('high_odds_shot',22.))
