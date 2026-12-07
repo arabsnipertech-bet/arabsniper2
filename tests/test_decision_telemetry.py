@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from decision_telemetry import collect_daily_counts, format_daily_count
+from decision_telemetry import collect_daily_counts, format_daily_count, print_fast_selection_counts
 
 
 def fixture(identifier, kickoff, captured, picks):
@@ -17,6 +17,28 @@ def fixture(identifier, kickoff, captured, picks):
 
 
 class DecisionTelemetryTests(unittest.TestCase):
+
+    def test_fast_counts_are_emitted_only_after_refresh_is_enabled(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            match = fixture('303', '2026-12-07T17:00:00Z', '2026-12-07T12:00:00Z', {
+                'primary': {'tier': 'GOLD'},
+                'recommended': {'tier': 'BLU', 'decision_basis': 'PREVALENZA_CAMPO'},
+                'shot': {'tier': 'NO_BET'},
+            })
+            (root / 'arab_quote_day1.json').write_text(json.dumps({
+                'date': '2026-12-07', 'matches': [match]
+            }), encoding='utf-8')
+            lines = []
+            print_fast_selection_counts(root, enabled=False, logger=lines.append)
+            self.assertEqual(lines, [])
+            print_fast_selection_counts(root, enabled=True, logger=lines.append)
+            self.assertEqual(len(lines), 1)
+            self.assertIn('FAST_SELECTIONS date=2026-12-07 fixtures=1', lines[0])
+            self.assertIn('GOLD=1 BLU=1', lines[0])
+            self.assertIn('BLU_PREVALENZA_CAMPO=1', lines[0])
+            self.assertIn('NO_BET=1', lines[0])
+
     def test_counts_are_deduplicated_and_grouped_by_rome_kickoff(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
