@@ -70,9 +70,10 @@ class DecisionTelemetryTests(unittest.TestCase):
                 'shot': {'tier': 'NO_BET'},
             })
             latest = fixture('101', '2026-12-07T21:30:00Z', '2026-12-07T11:00:00Z', {
-                'primary': {'tier': 'BLU', 'decision_basis': 'CONVERGENZA'},
+                'primary': {'tier': 'BLU', 'decision_origin': 'CONVERGENZA_AB',
+                            'decision_basis': 'CONVERGENZA'},
                 'recommended': {'tier': 'BLU', 'decision_basis': 'PREVALENZA_MERCATO'},
-                'shot': {'tier': 'NO_BET'},
+                'shot': {'tier': 'BLU', 'decision_origin': 'STUDIO', 'decision_basis': 'STUDIO'},
             })
             next_rome_day = fixture('202', '2026-12-07T23:30:00Z', '2026-12-07T12:00:00Z', {
                 'primary': {'tier': 'PLATINUM'},
@@ -87,14 +88,16 @@ class DecisionTelemetryTests(unittest.TestCase):
             result = collect_daily_counts(root)
             day7, day8 = result['2026-12-07'], result['2026-12-08']
             self.assertEqual(day7['fixtures'], 1)
-            self.assertEqual(day7['BLU'], 2)
+            self.assertEqual(day7['BLU'], 3)
             self.assertEqual(day7['BLU_CONVERGENZA'], 1)
             self.assertEqual(day7['BLU_PREVALENZA_MERCATO'], 1)
-            self.assertEqual(day7['NO_BET'], 1)
+            self.assertEqual(day7['BLU_STUDIO'], 1)
+            self.assertEqual(day7.get('NO_BET', 0), 0)
             self.assertEqual(day7.get('GOLD', 0), 0)
             self.assertEqual(day8['fixtures'], 1)
             self.assertEqual(day8['PLATINUM'], 1)
             self.assertIn('BLU_PREVALENZA_CAMPO=0', format_daily_count('2026-12-07', day7))
+            self.assertIn('BLU_STUDIO=1', format_daily_count('2026-12-07', day7))
 
 
 if __name__ == '__main__':

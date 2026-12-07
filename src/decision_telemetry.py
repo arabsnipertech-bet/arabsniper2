@@ -10,7 +10,7 @@ try:
     ROME = ZoneInfo('Europe/Rome')
 except Exception:  # Windows Python may not bundle the IANA database.
     ROME = None
-BASES = ('CONVERGENZA', 'PREVALENZA_MERCATO', 'PREVALENZA_CAMPO')
+BASES = ('CONVERGENZA', 'PREVALENZA_MERCATO', 'PREVALENZA_CAMPO', 'STUDIO')
 
 
 def _parse_time(value):
@@ -93,7 +93,10 @@ def _tier(pick):
 
 def _basis(pick):
     explanation = pick.get('choice_explanation') or {}
-    return pick.get('decision_basis') or explanation.get('decision_basis')
+    origin = pick.get('decision_origin') or explanation.get('decision_origin')
+    if origin == 'CONVERGENZA_AB':
+        return 'CONVERGENZA'
+    return origin or pick.get('decision_basis') or explanation.get('decision_basis')
 
 
 def collect_daily_counts(data_dir):
@@ -153,6 +156,7 @@ def format_daily_count(day, counts):
         f"BLU_CONVERGENZA={counts.get('BLU_CONVERGENZA', 0)} "
         f"BLU_PREVALENZA_MERCATO={counts.get('BLU_PREVALENZA_MERCATO', 0)} "
         f"BLU_PREVALENZA_CAMPO={counts.get('BLU_PREVALENZA_CAMPO', 0)} "
+        f"BLU_STUDIO={counts.get('BLU_STUDIO', 0)} "
         f"BLU_NON_CLASSIFICATA={counts.get('BLU_NON_CLASSIFICATA', 0)} "
         f"NO_BET={counts.get('NO_BET', 0)} PLATINUM={counts.get('PLATINUM', 0)} "
         f"ALTRO={counts.get('ALTRO', 0)}"
