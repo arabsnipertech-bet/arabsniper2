@@ -31,15 +31,11 @@ def eligible(record, dates=DATES):
 
 def retain(best, record, dates=DATES, transform=None):
     if not eligible(record, dates):return
-    f=record['fixture']; c=stamp(record['captured_at']);k=stamp(f['kickoff']);version=record['multimarket']['model_id']
-    retained=None
-    for policy in ('first','latest','two_hours'):
-        if policy=='two_hours' and c>k-timedelta(hours=2):continue
-        key=(version,str(f['fixture_id']),policy)
-        old=best.get(key)
-        if old is None or (c<stamp(old['captured_at']) if policy=='first' else c>stamp(old['captured_at'])):
-            if retained is None:retained=transform(record) if transform else record
-            best[key]=retained
+    f=record['fixture']; c=stamp(record['captured_at'])
+    key=str(f['fixture_id'])
+    old=best.get(key)
+    if old is None or c>stamp(old['captured_at']):
+        best[key]=transform(record) if transform else record
 
 def compact(record, policy, results):
     f=record['fixture'];a=record['multimarket'];markets=[]
@@ -98,7 +94,7 @@ def export(dates, progress):
         payload=fetch_results(day,os.environ['API_SPORTS_KEY'])
         matches=payload['days'][0]['matches'];api_counts[day]=len(matches)
         for match in matches:results[match['fixture']['fixture_id']]=match['fixture']['result']
-    rows=[dict(r,policy=p,result=results.get(str(r['fixture']['fixture_id']))) for (_,_,p),r in sorted(best.items())]
+    rows=[dict(r,policy='latest',result=results.get(str(r['fixture']['fixture_id']))) for _,r in sorted(best.items())]
     report={'generated_at':datetime.now(TZ).isoformat(),'dates':dates,'source_revision':os.environ.get('GITHUB_SHA'),
             'checkpoint_sha256':sha(raw),'sources':sources,'input_records':counts,'api_results_counts':api_counts,'records':rows}
     # Hybrid authenticated encryption: only the analyst's local private key can read it.

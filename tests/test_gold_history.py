@@ -84,6 +84,20 @@ class History(unittest.TestCase):
         self.assertFalse(a['matches'][1]['_gold_history']['verified_prematch'])
         self.assertEqual(len(a['matches']),2)
 
+    def test_archive_drops_wrong_day_and_keeps_latest_duplicate_fixture(self):
+        with tempfile.TemporaryDirectory() as root:
+            stale = match(9, kickoff='2026-11-04T20:00:00+01:00',
+                          captured='2026-11-04T10:00:00+01:00', odd=1.8)
+            old = match(10, kickoff='2026-11-05T20:00:00+01:00',
+                        captured='2026-11-05T15:00:00+01:00', odd=2.0)
+            latest = match(10, kickoff='2026-11-05T20:00:00+01:00',
+                           captured='2026-11-05T18:00:00+01:00', odd=2.4)
+            previous = board('2026-11-05', [stale, old, latest])
+            day = merge_day(previous, board('2026-11-05', []),
+                            time('2026-11-05T19:00:00+01:00'), view)
+            self.assertEqual([m['fixture']['fixture_id'] for m in day['matches']], [10])
+            self.assertEqual(day['matches'][0]['multimarket']['matrix']['rows'][0]['odd'], 2.4)
+
     def test_first_install_can_seed_yesterday_and_dst_uses_rome(self):
         with tempfile.TemporaryDirectory() as d:
             yesterday=board('2026-10-25',[match(kickoff='2026-10-25T20:00:00+01:00',captured='2026-10-25T18:00:00+01:00')])

@@ -28,6 +28,7 @@ from v7_over15_deficit import single_deficit, priority_bonus, explain as explain
 from v7_confirmation import confirmation, oci_context
 from selected_qualification import (POLICY_ID as SELECTED_BADGE_POLICY, evaluate_selected,
                                     current_pick)
+from two_track_decision import alignment as decision_alignment, build_field_verdict, classify_market, candidate_allowed
 
 GOAL = {
     name: market_id(specification('total', period, 'over', line))
@@ -1308,13 +1309,13 @@ UNDER25_FT = market_id(specification('total','ft','under',2.5))
 UNDER35_FT = market_id(specification('total','ft','under',3.5))
 UNDER15_PT = market_id(specification('total','ht','under',1.5))
 STRICT_RESERVE = {
-    'most_probable': (market_id(specification('total','ft','over',1.5)), UNDER35_FT, UNDER15_PT),
+    'most_probable': (market_id(specification('total','ft','over',1.5)), UNDER25_FT, UNDER35_FT, UNDER15_PT),
     'recommended_alternative': (GG_SH, GG_FT, RESULTS['1'], RESULTS['2']),
     'high_odds_shot': (GOAL['over25_ht'], GOAL['over25_sh'], GG_BOTH, GOAL['over35_ft']),
 }
 
 
-def strict_slot_choices(role, records, rates, favorite):
+def strict_slot_choices(role, records, rates, favorite, decision_paths=None):
     from v7_triad import in_band
     first, reserve = STRICT_FIRST[role], STRICT_RESERVE[role]
     order = first + reserve
@@ -1325,6 +1326,8 @@ def strict_slot_choices(role, records, rates, favorite):
         event = row.get('price_upgrade_control_market') or key
         probability = row['calibrated']
         if event not in order or row.get('price_replaced_by') or not finite(probability) or not 0 < probability <= 1:
+            continue
+        if decision_paths and not candidate_allowed(role, event, row, decision_paths['field'], decision_paths['market']):
             continue
         if event == UNDER35_FT and ft >= 2.60-1e-12 or event == UNDER15_PT and ht >= 1.15-1e-12:
             continue
@@ -1352,6 +1355,13 @@ def strict_slot_choices(role, records, rates, favorite):
                 if event == GOAL['over15_ht'] and ht >= 1.25:
                     score += .05
                     preferred = ht >= 1.30 and 2.05 <= price <= 3.20
+                    edge = row.get('vs_market_pp')
+                    ft = decision_paths['field'].get('lambda_ft') if decision_paths else None
+                    if (decision_paths and finite(ft) and 2.65 <= ft <= 3.10 and ht >= 1.35
+                            and finite(edge) and edge >= 0 and not row.get('opposite_conflict_flag')
+                            and not (finite(row.get('opposite_ev')) and row['opposite_ev'] > 0)):
+                        score += .20
+                        preferred = True
                 if row.get('ft_over') and (row.get('ft_over_drop') or f.get('persistence') == 1
                                           or finite(f.get('oci')) and f['oci'] >= 50):
                     score -= .20
@@ -1370,9 +1380,9 @@ def strict_slot_choices(role, records, rates, favorite):
     return sorted(choices)
 
 
-def strict_triad(records, rates, favorite):
+def strict_triad(records, rates, favorite, decision_paths=None):
     """Search in role order. A lower tier may only resolve an infeasible prefix."""
-    primary, recommended, shots = (strict_slot_choices(role,records,rates,favorite) for role in SIGNAL_ROLES)
+    primary, recommended, shots = (strict_slot_choices(role,records,rates,favorite,decision_paths) for role in SIGNAL_ROLES)
     for a in primary:
         spec = json.loads(a[2])
         for b in recommended:
@@ -1399,7 +1409,7 @@ def _unfavorable_price(event, row, records):
                        and (row['features'].get('margin_pct') or 0) > 8)
 
 
-def _ranked_election(records, rates, favorite, certified):
+def _ranked_election(records, rates, favorite, certified, decision_paths=None):
     from v7_patterns import PERIOD
     from v7_triad import in_band
     ft = rates['home_ft'] + rates['away_ft']
@@ -1410,7 +1420,7 @@ def _ranked_election(records, rates, favorite, certified):
     active = []
     primary = None
     for role in SIGNAL_ROLES:
-        choices = strict_slot_choices(role,records,rates,favorite)
+        choices = strict_slot_choices(role,records,rates,favorite,decision_paths)
         nested = role == 'recommended_alternative' and primary == GOAL['over25_ft']
         eligible = []
         for rank,key,event in choices:
@@ -1454,6 +1464,9 @@ def _ranked_election(records, rates, favorite, certified):
                 return _unfavorable_price(event, records[key], records), group
             priced.sort(key=priority)
         rank, key, event = (priced or eligible or [((2,), None, None)])[0]
+        if key is None and decision_paths:
+            yield role,rank,None,None,'Nessuna convergenza',False
+            continue
         if (role == 'high_odds_shot' and priced and event in (RESULTS['1'], RESULTS['2'])
                 and records[key]['odd'] > 7.50):
             replacements = []
@@ -1475,7 +1488,7 @@ def _ranked_election(records, rates, favorite, certified):
             rank, key, event = min(replacements, key=lambda choice: choice[2] != GG)
         pt = bool(event and json.loads(event)['period'] == 'ht')
         reason = None
-        if ft < 2.40 or pt and ht < 1.05:
+        if (ft < 2.40 or pt and ht < 1.05) and event != UNDER25_FT:
             # A local PT slowdown cannot justify an Under alongside a goal signal.
             if ft >= 2.40:
                 yield role,rank,None,None,'Ritmo PT contenuto',False
@@ -1498,8 +1511,8 @@ def _ranked_election(records, rates, favorite, certified):
         yield role,rank,key,event,reason,not finite(row.get('odd'))
 
 
-def linear_election(records, rates, favorite, certified):
-    picks = list(_ranked_election(records, rates, favorite, certified))
+def linear_election(records, rates, favorite, certified, decision_paths=None):
+    picks = list(_ranked_election(records, rates, favorite, certified, decision_paths))
     goals = any(event and (json.loads(event)['side'] in ('over','yes') or
                            json.loads(event)['kind']=='halves_total')
                 for _,_,_,event,_,_ in picks)
@@ -1532,6 +1545,22 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         row['pattern_id'], row['factors_triggered'] = pattern(spec,rates,{**f,
             'opposite_ev':row.get('opposite_ev'),'opposite_conflict_flag':row.get('opposite_conflict_flag')},favorite)
         row['tier'] = 'BLU'
+        row['confirmation'] = confirmation(spec,row,source,as_of,kickoff)
+    field_path = build_field_verdict(assessment.get('profiles') or {})
+    market_path = classify_market(records)
+    field_path['captured_at'] = utc(as_of)
+    market_path['captured_at'] = utc(as_of)
+    decision_paths = {'version': 'V7_TWO_TRACK_FIELD_MARKET_20261207_V1',
+        'field': field_path, 'market': market_path,
+        'alignment': decision_alignment(field_path, market_path)}
+    for key, row in records.items():
+        spec = json.loads(row.get('price_upgrade_control_market') or key)
+        row['decision_spec'] = spec
+        row['field_verdict'] = field_path.get('verdict')
+        row['market_verdict'] = market_path.get('verdict')
+        row['vs_market_pp'] = 100*(row['calibrated']-row['fair']) if finite(row.get('fair')) else None
+        row['two_track_convergent'] = any(candidate_allowed(role, row.get('price_upgrade_control_market') or key,
+            row, field_path, market_path) for role in SIGNAL_ROLES)
     key = GOAL['over35_ft']
     certified = set()
     if key in records:
@@ -1540,7 +1569,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         if certify(row,sources[row['source_market_id']],history,not finite(row['odd']))['tier'] in ('GOLD','PLATINUM'):
             certified.add(key)
     triad = {}
-    for role,rank,key,event,reason,estimate in linear_election(records,rates,favorite,certified):
+    for role,rank,key,event,reason,estimate in linear_election(records,rates,favorite,certified,decision_paths):
         if key is None:
             triad[role] = dict(tier='NO_BET', playable=False, badge=BADGES['NO_BET'],
                 market_id=None, source_market_id=None, odd=None, ev=None, quote_state='no_offer',
@@ -1576,7 +1605,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
                     selection_policy=dict(id=POLICY), badge=BADGES[tier])
         triad[role] = pick
     return triad, {name:triad[role] if role in triad and triad[role]['tier'] in ('GOLD','PLATINUM') else None
-                   for role,name in SIGNAL_ROLES.items()}
+                   for role,name in SIGNAL_ROLES.items()}, decision_paths
 
 
 def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, commitments=None,
@@ -1724,6 +1753,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                                           quote=records[leg]['quote']) for leg in legs]
 
     price_upgrades = upgrade_equivalent_prices(records, sources, as_of, meta['kickoff'])
+    decision_paths = None
 
     rome = ZoneInfo('Europe/Rome')
     days_ahead = (kickoff.astimezone(rome).date()-at.astimezone(rome).date()).days
@@ -1735,7 +1765,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
     if empirical:
         from v7_learning import pattern_table
         from v7_triad import favorite_price
-        triad, signals = elect_strict(records, sources, assessment, calibrated, favorite_price(fair_rows),
+        triad, signals, decision_paths = elect_strict(records, sources, assessment, calibrated, favorite_price(fair_rows),
                                pattern_table(as_of),as_of,meta['kickoff'])
         signals.update(observations=observed_patterns)
         for key, name, reason in ((GOAL['over25_ft'],'radar_conversione','gg_pt_sale_over25_ft_scende'),
@@ -1792,6 +1822,10 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                    captured_at=utc(at), kickoff=utc(kickoff), statistics_at=utc(statistics_at),
                    statistics=stats, raw_rates=raw, market_projection=projected, rates=calibrated,
                    goal_structure=goal_structure(calibrated),
+                   field_verdict=(decision_paths or {}).get('field', {}).get('verdict'),
+                   market_verdict=(decision_paths or {}).get('market', {}).get('verdict'),
+                   decision_alignment=(decision_paths or {}).get('alignment'),
+                   decision_paths=decision_paths,
                    sensitivity=dict(matrix['v7_sensitivity']),
                    weight=weight if projected else 0., calibration=calibration or 'baseline',
                    fair_inputs=dict(totals={p: {str(k): v for k, v in lines.items()} for p, lines in totals.items()},

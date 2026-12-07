@@ -32,22 +32,19 @@ class EmpiricalTriad(unittest.TestCase):
             model['matrix']['v7']=snap
             self.assertEqual(snap['weight'],.8)
             self.assertEqual(len(snap['triad']),3)
-            self.assertEqual(snap['triad']['most_probable']['odd'],1.65)
+            self.assertEqual(snap['field_verdict'],'DATI_INSUFFICIENTI')
+            self.assertTrue(all(pick['tier']=='NO_BET' and pick['market_id'] is None
+                                and pick['no_bet_reason']=='Nessuna convergenza'
+                                for pick in snap['triad'].values()))
             from refresh_opportunities import selection_coverage
             board={'matches':[dict(fixture=meta,multimarket=model)]}
             counts=selection_coverage(board,self.at)['counts']
-            self.assertEqual(counts['most_probable_quoted'],1)
-            self.assertEqual(counts['most_probable_forbidden_st'],0)
-            self.assertEqual(snap['triad']['recommended_alternative']['quote_state'],'no_offer')
-            for role,pick in snap['triad'].items():
-                self.assertEqual(pick['tier'],'BLU' if role=='most_probable' else 'NO_BET')
-                if pick['playable']:
-                    self.assertIn(len(pick['choice_explanation']['factors_triggered']),(2,3))
-                if role!='most_probable':
-                    self.assertEqual(pick['fallback_level'],3)
-                    self.assertIsNone(pick['odd'])
+            self.assertEqual(counts.get('most_probable_quoted',0),0)
+            self.assertEqual(counts.get('most_probable_forbidden_st',0),0)
             rows=project_match(dict(fixture=meta,multimarket=model),stamp(self.at))
-            self.assertEqual({r['roles'][0] for r in rows if r['roles']},snap['triad'].keys())
+            role_rows=[r for r in rows if r['roles']]
+            self.assertTrue(all(r['kind']=='no_offer' and r['tier']=='NO_BET' for r in role_rows))
+            self.assertEqual({r['roles'][0] for r in role_rows},set(snap['triad']))
 
     def test_single_btts_partition_or_under_alone_anchors_the_market(self):
         for spec in (specification('btts','ft','yes'),specification('total','sh','under',1.5)):

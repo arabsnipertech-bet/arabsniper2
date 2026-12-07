@@ -13,7 +13,7 @@ class PublishedFeed:
     def __init__(self):
         self.calls = []
         self.match = {'fixture': {'fixture_id': 12, 'kickoff': '2026-10-28T19:00:00Z', 'match': 'Synthetic fixture'},
-            'gold_scope': {'allowed': True}, 'multimarket': {'model_id': 'lateral-matrix-v5.0', 'matrix': {
+            'gold_scope': {'allowed': True}, 'multimarket': {'model_id': 'lateral-matrix-v5.0', 'captured_at': '2026-10-28T10:00:00Z', 'matrix': {
                 'rows': [{'id': 'goal', 'spec': {'kind': 'total', 'period': 'ft', 'side': 'over', 'line': 2.5},
                     'opportunity': {'eligible': False, 'rank': None}, 'statistical_pct': 43, 'odd': 2.5}]}}}
         self.data = {'date': '2026-10-28', 'matches': [self.match], 'generated_at': '2026-10-28T10:00:00Z', 'gold_scope': {'policy_id': 'published'}}
@@ -41,6 +41,28 @@ class PublishedGoldExport(unittest.TestCase):
         self.assertEqual(len(result['sources']), 5)
         self.assertEqual(result['sources']['arab_quote_day1.json']['date'], '2026-10-28')
         self.assertEqual(result['sources']['arab_quote_day1.json']['matches'], 1)
+
+    def test_duplicate_fixture_uses_latest_actual_prematch_snapshot(self):
+        source = PublishedFeed()
+        old = deepcopy(source.match)
+        old['multimarket']['captured_at'] = '2026-10-28T08:00:00Z'
+        latest = deepcopy(source.match)
+        latest['multimarket']['captured_at'] = '2026-10-28T12:00:00Z'
+        wrong = deepcopy(source.match)
+        wrong['fixture']['fixture_id'] = 13
+        wrong['fixture']['kickoff'] = '2026-10-29T01:00:00Z'
+        class DuplicateFeed(PublishedFeed):
+            def get_object(self, Bucket, Key):
+                self.calls.append(Key)
+                data = {'date': '2026-10-28', 'matches': [old] if Key.endswith('day1.json') else
+                        [latest, wrong] if Key.endswith('day2.json') else []}
+                return {'Body': io.BytesIO(json.dumps(data).encode())}
+        result = collect_published(DuplicateFeed(), 'test', '2026-10-28', '2026-10-28T13:00:00+01:00')
+        rows = result['payload']['matches']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['fixture']['fixture_id'], 12)
+        self.assertEqual(rows[0]['multimarket']['captured_at'], '2026-10-28T12:00:00Z')
+        self.assertEqual(rows[0]['source_feed'], 'arab_quote_day2.json')
 
     def test_rome_date_and_invalid_dates(self):
         source = PublishedFeed()

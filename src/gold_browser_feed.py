@@ -11,6 +11,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from gold_triad_history import earlier_versions, keep_visible_days, observe_day
+from fixture_snapshots import deduplicate_day
 
 FORMAT = 'arabsniper-gold-pages-v1'
 PAGE_BYTES = 8 * 1024 * 1024
@@ -121,6 +122,7 @@ def project(value, upload, page_bytes=PAGE_BYTES, *, triad_history=None):
     for key in ('previous_day', 'current_day_archive'):
         if isinstance(result.get(key), dict):
             result[key] = project(result[key], upload, page_bytes, triad_history=triad_history)
+    matches = deduplicate_day(value['matches'], value.get('date')) if value.get('date') else list(value['matches'])
     pages, pending, size = [], [], 2
 
     def flush():
@@ -131,7 +133,7 @@ def project(value, upload, page_bytes=PAGE_BYTES, *, triad_history=None):
         pages.append({**upload_part(raw, upload), 'count': len(pending)})
         pending, size = [], 2
 
-    for match in sorted(value['matches'], key=inactive_without_analysis):
+    for match in sorted(matches, key=inactive_without_analysis):
         previous = earlier_versions(match, triad_history) if triad_history else {}
         if previous:
             match = {**match, TRIAD_HISTORY: previous}
@@ -141,7 +143,7 @@ def project(value, upload, page_bytes=PAGE_BYTES, *, triad_history=None):
         pending.append(raw)
         size += len(raw) + 1
     flush()
-    result.update(_gold_storage=FORMAT, pages=pages, match_count=len(value['matches']), matches=[])
+    result.update(_gold_storage=FORMAT, pages=pages, match_count=len(matches), matches=[])
     return result
 
 
