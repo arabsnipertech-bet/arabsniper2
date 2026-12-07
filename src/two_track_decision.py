@@ -121,7 +121,7 @@ def classify_market(records):
     over25 = _one(records, 'total', 'ft', 'over', 2.5)
     over15pt = _one(records, 'total', 'ht', 'over', 1.5)
     ggpt = _one(records, 'btts', 'ht', 'yes')
-    ggft = _one(records, 'btts', 'ft', 'yes)
+    ggft = _one(records, 'btts', 'ft', 'yes')
     under25 = _one(records, 'total', 'ft', 'under', 2.5)
     closure_rows = [row for row in (over25, ggft, over15pt) if _rising_without_confirmation(row)]
     favorite_down_or_short = (finite(favorite.get('delta_pct')) and favorite['delta_pct'] < 0
