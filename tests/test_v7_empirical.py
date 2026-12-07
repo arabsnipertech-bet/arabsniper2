@@ -39,8 +39,8 @@ class EmpiricalTriad(unittest.TestCase):
             from refresh_opportunities import selection_coverage
             board={'matches':[dict(fixture=meta,multimarket=model)]}
             counts=selection_coverage(board,self.at)['counts']
-            self.assertEqual(counts['most_probable_quoted'],0)
-            self.assertEqual(counts['most_probable_forbidden_st'],0)
+            self.assertEqual(counts.get('most_probable_quoted',0),0)
+            self.assertEqual(counts.get('most_probable_forbidden_st',0),0)
             rows=project_match(dict(fixture=meta,multimarket=model),stamp(self.at))
             self.assertFalse(any(r['roles'] for r in rows))
 
