@@ -7,12 +7,13 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from adaptive_calibration import WINDOW
 from audit_storage import open_verified_json
 from lateral_matrix import settle_spec
 from multimarket_model import stamp
 from v7_archive import ROME, WEIGHT_BENCHMARKS, checked_score
 from v7_decision import fingerprint
-from v7_learning import MIN_GAIN, MIN_TEST_DAYS, MIN_TEST_FIXTURES, MIN_TRAIN_DAYS, MIN_TRAIN_FIXTURES
+from v7_learning import MIN_GAIN, MIN_TEST_DAYS, MIN_TEST_FIXTURES, MIN_TRAIN_DAYS, MIN_TRAIN_FIXTURES, day_roi
 from v7_probability import BASE_WEIGHT, MEASUREMENT_PROTOCOL, blend_rates, finite, score_model
 
 
@@ -47,8 +48,10 @@ def score_fixture(fixture, day, split, as_of):
     captured, kickoff, observed = (stamp(fixture.get(k)) for k in ('captured_at', 'kickoff', 'observed_at'))
     if (fixture.get('status') != 'settled' or fixture.get('kickoff_conflict') or not fixture.get('forecast_sha256')
             or not captured or not kickoff or not observed or not captured < kickoff < observed <= as_of
-            or kickoff.astimezone(ROME).date() != day or (day < split.date() and observed >= split)):
+            or kickoff.astimezone(ROME).date() != day):
         return None, 'ineligible_result_or_time'
+    if day < split.date() and observed >= split:
+        return None, 'training_result_known_after_split'
     trace = fixture.get('measurement') or {}
     models_and_weight = frozen_models(trace, captured)
     if not models_and_weight:
@@ -99,12 +102,25 @@ def compare(by_fixture, boundary):
     train, test = summarize(before), summarize(later)
     report = dict(train=train, validation=test, candidate=None, criteria_met=False,
                   reason='insufficient_disjoint_samples')
+    # Pair losses within each match and resample whole dates with the existing
+    # day-level interval. Positive values mean less error than the current mix.
+    report['validation_gain_vs_current'] = {}
+    base = str(BASE_WEIGHT)
+    for w in WEIGHTS:
+        if w == BASE_WEIGHT:
+            continue
+        comparison = {}
+        for index, metric in enumerate(('brier', 'log_loss')):
+            distribution = day_roi(dict(date=d, roi=scores[base][index]-scores[str(w)][index])
+                                   for d, _, scores in later)
+            comparison[metric] = dict(gain=distribution['roi'], interval=distribution.get('bootstrap_days_95'))
+        report['validation_gain_vs_current'][str(w)] = comparison
     if (train['days'] < MIN_TRAIN_DAYS or train['fixtures'] < MIN_TRAIN_FIXTURES
             or test['days'] < MIN_TEST_DAYS or test['fixtures'] < MIN_TEST_FIXTURES):
         return report
     winner = min(WEIGHTS, key=lambda w: (train['scores'][str(w)]['log_loss'],
                                          train['scores'][str(w)]['brier'], abs(w-BASE_WEIGHT)))
-    base, candidate = str(BASE_WEIGHT), str(winner)
+    candidate = str(winner)
     days = sorted({r[0] for r in later})
     daily = {day: summarize([r for r in later if r[0] == day])['scores'] for day in days}
     consistently_better = sum(s[candidate]['log_loss'] <= s[base]['log_loss'] for s in daily.values())
@@ -122,11 +138,13 @@ def main():
     from gold_storage import client, previous_manifest, restore_subset
     now = datetime.now(timezone.utc)
     end = now.astimezone(ROME).date() - timedelta(days=1)
-    start = end - timedelta(days=MIN_TRAIN_DAYS + MIN_TEST_DAYS - 1)
+    # The eight usable training dates need not be consecutive. In particular,
+    # a night settlement recorded after the split cannot enter training.
+    start = end - timedelta(days=WINDOW - 1)
     split = datetime.combine(end - timedelta(days=MIN_TEST_DAYS - 1), time(), ROME)
     storage, bucket = client(fast_restore=True), os.environ['R2_BUCKET']
     manifest = previous_manifest(storage, bucket)
-    rows, seen, repeated, archive_hashes = {}, set(), set(), {}
+    rows, kickoffs, repeated, conflicts, archive_hashes = {}, {}, set(), set(), {}
     counts = Counter()
     for offset in range((end-start).days + 1):
         day = start + timedelta(days=offset)
@@ -141,21 +159,25 @@ def main():
             with open_verified_json(root/path) as stream:
                 daily = Counter()
                 for fid, fixture in ijson.kvitems(stream, 'fixtures', use_float=True):
-                    if fid in seen:
+                    kickoff = stamp(fixture.get('kickoff'))
+                    if fid in kickoffs:
                         repeated.add(fid)
-                    seen.add(fid)
+                    if fixture.get('kickoff_conflict') or (kickoff and fid in kickoffs and kickoffs[fid] != kickoff):
+                        conflicts.add(fid)
+                    if kickoff:
+                        kickoffs[fid] = kickoff
                     row, reason = score_fixture(fixture, day, split, now)
                     daily[reason] += 1
                     if row:
                         rows[fid] = row
             counts.update(daily)
             print('WEIGHT_REVIEW_DAY', day, dict(daily), flush=True)
-    for fid in repeated:
+    for fid in conflicts:
         rows.pop(fid, None)
     report = compare(rows, split.date().isoformat())
     report.update(first_day=str(start), validation_from=str(split.date()), last_day=str(end),
                   cutoff=now.isoformat(), archive_hashes=archive_hashes,
-                  duplicate_fixture_ids=len(repeated), coverage=dict(counts),
+                  repeated_fixture_ids=len(repeated), conflicting_fixture_ids=len(conflicts), coverage=dict(counts),
                   weighting='equal_fixture_matched_binary_contracts', production_changes=False)
     print('V7_WEIGHT_REVIEW='+json.dumps(report, sort_keys=True, separators=(',', ':')), flush=True)
 

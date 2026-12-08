@@ -1,15 +1,18 @@
 import json
 import sys
 import unittest
+from contextlib import redirect_stdout
 from copy import deepcopy
 from datetime import date, datetime, timezone
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from v7_archive import ROME
 from v7_decision import GOAL, fingerprint
 from v7_probability import MEASUREMENT_PROTOCOL, blend_rates, probability_origins, score_model
-from v7_weight_review import WEIGHTS, compare, score_fixture, summarize
+from v7_weight_review import WEIGHTS, compare, main, score_fixture, summarize
 
 
 class FrozenWeightReviewTests(unittest.TestCase):
@@ -50,7 +53,8 @@ class FrozenWeightReviewTests(unittest.TestCase):
             self.assertIsNone(self.score({**self.fixture, **change})[0])
         past_split = datetime(2026, 12, 5, tzinfo=ROME)
         delayed = {**self.fixture, 'observed_at': '2026-12-05T05:10:00Z'}
-        self.assertIsNone(score_fixture(delayed, self.day, past_split, self.cutoff)[0])
+        self.assertEqual(score_fixture(delayed, self.day, past_split, self.cutoff),
+                         (None, 'training_result_known_after_split'))
         bad = deepcopy(self.fixture)
         bad['measurement']['markets'][self.key]['probability'] = .99
         self.assertEqual(self.score(bad)[1], 'archived_probability_mismatch')
@@ -72,6 +76,33 @@ class FrozenWeightReviewTests(unittest.TestCase):
         actual = compare(rows, '2026-11-09')
         self.assertEqual(actual['candidate'], .9)
         self.assertFalse(actual['criteria_met'])
+        self.assertLess(actual['validation_gain_vs_current']['0.9']['log_loss']['interval'][1], 0)
         first = ('2026-12-01', 10, {'0.8': (.2,.4)})
         second = ('2026-12-01', 1, {'0.8': (.4,.6)})
         self.assertAlmostEqual(summarize([first,second])['scores']['0.8']['brier'], .3)
+
+    def test_review_keeps_one_unchanged_kickoff_but_excludes_real_reschedules(self):
+        first = 'auditarchive/prematch_2026-12-04_v7.json'
+        next_day = 'auditarchive/prematch_2026-12-05_v7.json'
+        archives = {first: {'fixtures': {'same': self.fixture, 'moved': self.fixture}},
+                    next_day: {'fixtures': {'same': self.fixture, 'moved': {
+                        **self.fixture, 'kickoff': '2026-12-05T20:00:00Z'}}}}
+        def copy_day(storage, bucket, root, index, paths, **options):
+            path = root / paths[0]
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(archives[paths[0]]))
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 8, 12, tzinfo=timezone.utc)
+        capture = StringIO()
+        with patch('v7_weight_review.datetime', Clock), patch.dict('os.environ', R2_BUCKET='test'), \
+                patch('gold_storage.client'), patch('gold_storage.restore_subset', side_effect=copy_day), \
+                patch('gold_storage.previous_manifest', return_value={p:{'sha256':'a'*64} for p in archives}), \
+                redirect_stdout(capture):
+            main()
+        report = json.loads(capture.getvalue().split('V7_WEIGHT_REVIEW=')[1])
+        self.assertEqual((report['first_day'], report['validation_from']), ('2026-11-10', '2026-12-03'))
+        self.assertEqual((report['repeated_fixture_ids'], report['conflicting_fixture_ids']), (2,1))
+        self.assertEqual(report['validation']['fixtures'], 1)
+        self.assertFalse(report['criteria_met'])
