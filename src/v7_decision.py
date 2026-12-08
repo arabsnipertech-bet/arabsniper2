@@ -1969,6 +1969,20 @@ def _choice_reason(origin, field, market, decision):
     return 'Studio: quota in fascia, vantaggio sul fair non negativo e aggio entro l’8%.'
 
 
+def _prematch_field(assessment, as_of):
+    """Supply the sealed match samples alongside the compact statistics-first profiles."""
+    from statistics_first import history, period_rows
+    profiles = dict(assessment.get('profiles') or {})
+    histories = (assessment.get('inputs') or {}).get('histories') or {}
+    cutoff = assessment.get('statistics_as_of') or assessment.get('captured_at') or as_of
+    for side in ('home', 'away'):
+        profile = profiles.get(side) or {}
+        if ('rows' not in profile or 'ht_rows' not in profile) and histories.get(side):
+            rows = history(histories[side], cutoff)
+            profiles[side] = {**profile, 'rows': rows, 'ht_rows': period_rows(rows, 'ht')}
+    return build_field_verdict(profiles)
+
+
 def elect_strict(records, sources, assessment, rates, favorite, table, as_of, kickoff, preferences=None):
     from selected_qualification import premium_until
     from v7_patterns import POLICY, cell, pattern, relation
@@ -1992,7 +2006,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
             'opposite_ev':row.get('opposite_ev'),'opposite_conflict_flag':row.get('opposite_conflict_flag')},favorite)
         row['tier'] = 'BLU'
         row['confirmation'] = confirmation(spec,row,source,as_of,kickoff)
-    field_path = build_field_verdict(assessment.get('profiles') or {})
+    field_path = _prematch_field(assessment, as_of)
     market_path = classify_market(records)
     field_path['captured_at'] = utc(as_of)
     market_path['captured_at'] = utc(as_of)

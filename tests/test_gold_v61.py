@@ -201,7 +201,8 @@ class GoldV61(unittest.TestCase):
                 started=deepcopy(m);started['fixture'].update(fixture_id='started-'+str(i),kickoff=(start-timedelta(hours=1)).isoformat())
                 write_store(root/f'arab_quote_day{i}.json',{'date':kickoff.date().isoformat(),'matches':[m,started]})
             write_store(root/'arab_quote_state.json',state)
-            with patch('refresh_opportunities.datetime') as clock, patch('socket.socket',side_effect=AssertionError('No provider calls')):
+            with patch('refresh_opportunities.datetime') as clock, patch.dict('os.environ', {
+                    'ARAB_FAST_TWO_DAYS':'1', 'GITHUB_EVENT_NAME':'push'}), patch('socket.socket',side_effect=AssertionError('No provider calls')):
                 clock.now.return_value=start
                 main(root)
             for i in range(1,4):
@@ -244,6 +245,27 @@ class GoldV61(unittest.TestCase):
         step=next(part for part in workflow.split('      - name: ') if 'run: python src/refresh_opportunities.py\n' in part)
         self.assertIn("if: steps.fast_guard.outputs.run == 'true'",step)
         self.assertNotIn('steps.refresh.outputs.mode',step,'Every full Fast must also migrate days 3-5')
+
+    def test_release_seals_day_three_but_regular_fast_freezes_only_collected_dates(self):
+        from audit_journal import capture_policies
+        from audit_storage import read_store, write_store
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'data').mkdir()
+            dates = ['2026-12-08', '2026-12-09', '2026-12-10']
+            for i, day in enumerate(dates, 1):
+                fixture = {'fixture_id': str(i), 'kickoff': day+'T16:00:00Z', 'status_short': 'NS'}
+                write_store(root/'data'/f'arab_quote_day{i}.json', {'date': day, 'matches': [
+                    {'fixture': fixture, 'multimarket': {'model_id': 'example'}}]})
+            def captured_ids(paths):
+                return {record['fixture']['fixture_id'] for path in paths
+                        for record in read_store(path)['analysis_updates'].values()}
+            with patch.dict('os.environ', {'ARAB_FAST_TWO_DAYS': '1', 'GITHUB_EVENT_NAME': 'push'}):
+                release = capture_policies(root, dates[0]+'T08:00:00Z')
+                self.assertEqual(captured_ids(release), {'1', '2', '3'})
+            with patch.dict('os.environ', {'ARAB_FAST_TWO_DAYS': '1', 'GITHUB_EVENT_NAME': 'schedule'}):
+                regular = capture_policies(root, dates[0]+'T09:00:00Z', dates=set(dates[:2]))
+                self.assertEqual(captured_ids(regular), {'1', '2'})
 
 
 if __name__ == '__main__': unittest.main()

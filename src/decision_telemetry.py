@@ -128,9 +128,38 @@ def _check_contracts(picks, counts):
     counts['no_joint_win'] += impossible
 
 
-def collect_daily_counts(data_dir):
+def _count_by_match_state(match, picks, as_of, counts):
+    from v7_decision import TRACK_PAIR_POLICY
+    meta = match.get('fixture') or {}
+    kickoff = _kickoff(match)
+    if kickoff and kickoff > as_of and meta.get('status_short') in ('NS', 'TBD') and not meta.get('result'):
+        scope = 'prematch'
+    elif meta.get('result') or kickoff and kickoff <= as_of:
+        scope = 'started'
+    else:
+        scope = 'other'
+    checks = Counter()
+    _check_contracts(picks, checks)
+    counts.update(checks)
+    counts[scope] += 1
+    for key, value in checks.items():
+        counts[scope + '_' + key] += value
+    if scope == 'prematch' and picks:
+        v7 = ((match.get('multimarket') or {}).get('matrix') or {}).get('v7') or {}
+        paths = v7.get('decision_paths') or {}
+        counts['prematch_old_policy'] += paths.get('election_policy') != TRACK_PAIR_POLICY
+        counts['prematch_field_measured'] += (paths.get('field') or {}).get('lambda_ft') is not None
+    if not picks:
+        counts['no_triad'] += 1
+        counts[scope + '_no_triad'] += 1
+
+
+def collect_daily_counts(data_dir, *, as_of=None):
     """Read day feeds, retain each fixture's latest photo, count on actual Rome date."""
     data_dir = Path(data_dir)
+    at = _parse_time(as_of) if as_of else datetime.now(timezone.utc)
+    if at is None:
+        raise ValueError('Invalid Fast Scan observation time')
     selected = {}
     files = sorted(data_dir.glob('arab_quote_day*.json'))
     for file_index, path in enumerate(files):
@@ -159,7 +188,7 @@ def collect_daily_counts(data_dir):
         counts = daily.setdefault(day, Counter())
         counts['fixtures'] += 1
         picks = [pick for pick in _triad(match) if isinstance(pick, dict)]
-        _check_contracts(picks, counts)
+        _count_by_match_state(match, picks, at, counts)
         for pick in picks:
             tier = _tier(pick)
             if tier == 'GOLD':
@@ -192,12 +221,19 @@ def format_daily_count(day, counts):
         f"ALTRO={counts.get('ALTRO', 0)} "
         f"CHECKED={counts.get('checked', 0)} UNCHECKED={counts.get('unchecked', 0)} "
         f"OPPOSITE_1_2={counts.get('opposite_1_2', 0)} UNDER25_HIGH={counts.get('under25_high', 0)} "
-        f"UNDER35_FOUR={counts.get('under35_four', 0)} NO_JOINT_WIN={counts.get('no_joint_win', 0)}"
+        f"UNDER35_FOUR={counts.get('under35_four', 0)} NO_JOINT_WIN={counts.get('no_joint_win', 0)} "
+        f"PREMATCH={counts.get('prematch', 0)} PREMATCH_CHECKED={counts.get('prematch_checked', 0)} "
+        f"PREMATCH_NO_TRIAD={counts.get('prematch_no_triad', 0)} PREMATCH_OLD_POLICY={counts.get('prematch_old_policy', 0)} "
+        f"PREMATCH_FIELD_MEASURED={counts.get('prematch_field_measured', 0)} "
+        f"PREMATCH_NO_JOINT_WIN={counts.get('prematch_no_joint_win', 0)} "
+        f"STARTED={counts.get('started', 0)} STARTED_NO_JOINT_WIN={counts.get('started_no_joint_win', 0)} "
+        f"OTHER={counts.get('other', 0)} OTHER_NO_JOINT_WIN={counts.get('other_no_joint_win', 0)} "
+        f"NO_TRIAD={counts.get('no_triad', 0)}"
     )
 
 
-def print_daily_counts(data_dir, logger=print):
-    daily = collect_daily_counts(data_dir)
+def print_daily_counts(data_dir, logger=print, *, as_of=None):
+    daily = collect_daily_counts(data_dir, as_of=as_of)
     if not daily:
         logger('FAST_SELECTIONS unavailable: nessun feed giornaliero valido')
         return daily
@@ -206,9 +242,9 @@ def print_daily_counts(data_dir, logger=print):
     return daily
 
 
-def print_fast_selection_counts(data_dir, *, enabled, logger=print):
+def print_fast_selection_counts(data_dir, *, enabled, logger=print, as_of=None):
     """Emit Fast counts after the saved day feeds have been refreshed."""
     if not enabled:
         return {}
-    return print_daily_counts(data_dir, logger=logger)
+    return print_daily_counts(data_dir, logger=logger, as_of=as_of)
 

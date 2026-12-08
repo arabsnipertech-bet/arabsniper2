@@ -12,8 +12,8 @@ from v7_decision import (BOTH_GOALS, GG, GG_BOTH, GG_CARRY, GG_FT, GG_SH, GOAL,
                          NO_GOAL_FT, OVER_CARRY, RESULTS, UNDER15_FT, UNDER25_FT,
                          UNDER35_FT, SIGNAL_ROLES, TRACK_PAIR_POLICY, _hard_safety_reasons,
                          _origin_for_candidate, _studio_quality_allowed, _triad_certification,
-                         elect_two_track_slots, is_coherent_with_selected)
-from decision_telemetry import _check_contracts
+                         capture, elect_two_track_slots, is_coherent_with_selected)
+from decision_telemetry import _check_contracts, _count_by_match_state
 from lateral_matrix import market_id, specification
 from v7_learning import closed_track_pairs, validated_track_preferences
 from v7_patterns import cell
@@ -73,6 +73,34 @@ def selected(event_rows, *, field=None, market=None):
 
 
 class TwoTrackTriadRegressionTests(unittest.TestCase):
+    def test_field_reason_reaches_capture_from_real_statistics_first_snapshot_shape(self):
+        from statistics_first import statistical_analysis
+        from test_statistics_first import match
+        from test_v7 import row as priced_row
+        at, kickoff = '2026-12-08T08:00:00Z', '2026-12-08T15:00:00Z'
+        fixture = match()
+        fixture['fixture']['kickoff'] = kickoff
+        assessment = statistical_analysis(fixture, at)
+        self.assertNotIn('rows', assessment['profiles']['home'])
+        self.assertEqual(len(assessment['inputs']['histories']['home']), 8)
+        future = deepcopy(assessment['inputs']['histories']['home'][0])
+        future.update(fixture_id='later', kickoff=kickoff, research_ft={'scored': 0, 'conceded': 0})
+        assessment['inputs']['histories']['home'].append(future)
+        row = priced_row(json.loads(GOAL['over25_ft']), odd=1.80)
+        row.update(quote_observed_at=at, provider_updated_at=at)
+        assessment['matrix'] = {'rows': [row]}
+        def field(model):
+            return capture(deepcopy(model), fixture['fixture'], at)['decision_paths']['field']
+        path = field(assessment)
+        self.assertEqual((path['verdict'], path['lambda_ft'], path['lambda_pt'], path['lambda_st']),
+                         ('APERTA_EQUILIBRATA', 6., 2., 4.))
+        self.assertEqual(path['accreditation']['sample_counts']['home'], {'ft': 8, 'pt': 4})
+        self.assertEqual(path['accreditation']['grade'], 'FORTE')
+        row.update(odd=2.90, delta_pct=35)
+        self.assertEqual(field(assessment), path)
+        assessment['inputs']['histories']['away'] = []
+        self.assertIsNone(field(assessment).get('lambda_ft'))
+
     def test_viborg_sonderjyske_recommended_slot_uses_in_band_quote(self):
         rows = [
             quote(GOAL['over15_ht'], 2.20, probability=.48, edge=1.0),
@@ -479,6 +507,22 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
         audit(None)
         self.assertEqual((counts['checked'], counts['unchecked'], counts['no_joint_win']), (5, 1, 4))
         self.assertEqual((counts['opposite_1_2'], counts['under25_high'], counts['under35_four']), (1, 1, 1))
+
+    def test_started_incompatible_photos_are_separate_from_current_prematch_offers(self):
+        at = datetime(2026, 12, 8, 8, tzinfo=timezone.utc)
+        counts = Counter()
+        def count(kickoff, events, policy, status):
+            match = {'fixture': {'kickoff': kickoff, 'status_short': status}, 'multimarket': {'matrix': {'v7': {
+                'decision_paths': {'election_policy': policy, 'field': {'lambda_ft': 2.7}}}}}}
+            picks = [{'tier': 'BLU', 'market_id': event} if event else {'tier': 'NO_BET'} for event in events]
+            _count_by_match_state(match, picks, at, counts)
+        count('2026-12-08T03:00:00Z', (UNDER35_FT, GG_BOTH, None), 'legacy', 'FT')
+        count('2026-12-10T12:00:00Z', (GG_FT, RESULTS['1'], None), TRACK_PAIR_POLICY, 'NS')
+        count('2026-12-10T17:00:00Z', (), None, 'PST')
+        self.assertEqual((counts['checked'], counts['no_joint_win'], counts['started_no_joint_win']), (2,1,1))
+        self.assertEqual((counts['prematch_checked'], counts['prematch_no_joint_win'],
+                          counts['prematch_old_policy'], counts['prematch_field_measured']), (1,0,0,1))
+        self.assertEqual((counts['unchecked'], counts['other_no_triad']), (1,1))
 
 
 if __name__ == '__main__':

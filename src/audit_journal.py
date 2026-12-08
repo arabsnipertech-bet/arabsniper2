@@ -93,7 +93,11 @@ def capture_policies(root, observed_at=None, *, dates=None):
 
     journals, seen = defaultdict(policy_journal), set()
     import os
-    pattern = 'arab_quote_day[12].json' if os.getenv('ARAB_FAST_TWO_DAYS') == '1' else 'arab_quote_day[1-5].json'
+    pattern = 'arab_quote_day[1-5].json'
+    if os.getenv('ARAB_FAST_TWO_DAYS') == '1':
+        # A release refits the three saved boards. Ordinary scans freeze only collected dates.
+        release = dates is None and os.getenv('GITHUB_EVENT_NAME') == 'push'
+        pattern = 'arab_quote_day[1-3].json' if release else 'arab_quote_day[12].json'
     for day in sorted((root/'data').glob(pattern)):
         saved = read_store(day, {})
         if dates is not None and saved.get('date') not in dates:

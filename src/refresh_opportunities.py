@@ -71,13 +71,14 @@ def cached_refresh_safe(paths):
                    'src/v7_recent_selection.py', 'src/v7_over15_deficit.py', 'src/v7_confirmation.py',
                    'src/v7_movement_shadow.py','src/v7_shadow_metrics.py','src/decision_shadow.py',
                    'src/v7_learning.py','src/v7_archive.py','src/selection_studies.py','src/gold_explorer.py',
-                   'src/selected_qualification.py','src/quote_cache.py'}
+                   'src/selected_qualification.py','src/quote_cache.py','src/decision_telemetry.py'}
     # This migration changes the computed market universe, not the Poisson
     # kernel or source statistics; the dedicated tests require identical core probabilities.
     if 'src/market_scope.py' in paths: price_files.add('src/lateral_matrix.py')
     # A competition change needs a provider schedule fetch: repricing only the
     # old snapshot cannot recover fixtures previously excluded by the whitelist.
     auxiliary = {'.github/workflows/fast_scan.yml', '.github/workflows/night_scan.yml', '.github/workflows/policy_tests.yml',
+                 'src/audit_journal.py',
                  '.github/workflows/publisher-v71.yml',
                  'scripts/check-v7-empirical.py', 'scripts/check-v7-empirical-browser.cjs',
                  'scripts/v7-selection-reliability-preflight.py',
@@ -193,7 +194,8 @@ def main(directory='data'):
     refreshed, counters = {}, {}
     import os
     fast = os.getenv('ARAB_FAST_TWO_DAYS') == '1'
-    for path in sorted(directory.glob('arab_quote_day[1-2].json' if fast else 'arab_quote_day[1-3].json')):
+    retain_third = fast and os.getenv('GITHUB_EVENT_NAME') != 'push'
+    for path in sorted(directory.glob('arab_quote_day[1-2].json' if retain_third else 'arab_quote_day[1-3].json')):
         day = read_store(path)
         before_selection = selection_coverage(day, as_of)
         count = refresh_day(day, state, as_of)
@@ -272,7 +274,7 @@ def main(directory='data'):
     dashboard = read_store(dashboard_path)
     # Rebuild from the authoritative day files: no stale fallback day can leak
     # an excluded competition or an old recommendation into the dashboard.
-    if fast:
+    if retain_third:
         for saved in dashboard.get('days', [])[2:3]:
             if saved.get('date'):
                 refreshed.setdefault(saved['date'], saved)
@@ -296,7 +298,7 @@ def main(directory='data'):
     from decision_telemetry import print_fast_selection_counts
     print_fast_selection_counts(
         directory,
-        enabled=fast,
+        enabled=fast, as_of=as_of,
         logger=lambda message: print(message, flush=True),
     )
     print('Policy refresh complete: statistics, source timestamps and started forecasts preserved', flush=True)
