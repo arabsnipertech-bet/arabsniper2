@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from audit_storage import write_store
 from decision_telemetry import collect_daily_counts, format_daily_count, print_fast_selection_counts
+from v7_decision import GG, GOAL, UNDER25_FT
 
 
 def fixture(identifier, kickoff, captured, picks):
@@ -71,10 +72,13 @@ class DecisionTelemetryTests(unittest.TestCase):
             })
             latest = fixture('101', '2026-12-07T21:30:00Z', '2026-12-07T11:00:00Z', {
                 'primary': {'tier': 'BLU', 'decision_origin': 'CONVERGENZA_AB',
-                            'decision_basis': 'CONVERGENZA'},
-                'recommended': {'tier': 'BLU', 'decision_basis': 'PREVALENZA_MERCATO'},
-                'shot': {'tier': 'BLU', 'decision_origin': 'STUDIO', 'decision_basis': 'STUDIO'},
+                            'decision_basis': 'CONVERGENZA', 'market_id': UNDER25_FT},
+                'recommended': {'tier': 'BLU', 'decision_basis': 'PREVALENZA_MERCATO',
+                                'market_id': GOAL['over15_ht']},
+                'shot': {'tier': 'BLU', 'decision_origin': 'STUDIO', 'decision_basis': 'STUDIO',
+                         'market_id': GG},
             })
+            latest['fixture']['status_short'] = 'NS'
             next_rome_day = fixture('202', '2026-12-07T23:30:00Z', '2026-12-07T12:00:00Z', {
                 'primary': {'tier': 'PLATINUM'},
             })
@@ -85,7 +89,7 @@ class DecisionTelemetryTests(unittest.TestCase):
                 'date': '2026-12-07', 'matches': [latest]
             }), encoding='utf-8')
 
-            result = collect_daily_counts(root)
+            result = collect_daily_counts(root, as_of='2026-12-07T12:30:00Z')
             day7, day8 = result['2026-12-07'], result['2026-12-08']
             self.assertEqual(day7['fixtures'], 1)
             self.assertEqual(day7['BLU'], 3)
@@ -98,6 +102,10 @@ class DecisionTelemetryTests(unittest.TestCase):
             self.assertEqual(day8['PLATINUM'], 1)
             self.assertIn('BLU_PREVALENZA_CAMPO=0', format_daily_count('2026-12-07', day7))
             self.assertIn('BLU_STUDIO=1', format_daily_count('2026-12-07', day7))
+            for market in ('UNDER25_FT', 'OVER15_PT', 'GG_PT'):
+                self.assertIn(f'PREMATCH_{market}=1', format_daily_count('2026-12-07', day7))
+            started = collect_daily_counts(root, as_of='2026-12-07T22:00:00Z')['2026-12-07']
+            self.assertIn('PREMATCH_UNDER25_FT=0', format_daily_count('2026-12-07', started))
 
 
 if __name__ == '__main__':
