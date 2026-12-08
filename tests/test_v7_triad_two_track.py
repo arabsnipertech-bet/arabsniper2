@@ -428,6 +428,47 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
         self.assertEqual(elect_two_track_slots(dict(rows[:1]), {}, 1.90, context)
                          ['recommended_alternative']['reason'], 'Mercato già proposto')
 
+    def test_benevento_padova_goal_closure_allows_the_documented_away_price(self):
+        context = paths('GARA_CHIUSA', lambda_ft=2.142857, lambda_pt=1.166667,
+                        market_verdict='RIALZO_CHIUSURA', neutral=False, favorite_odd=1.55)
+        context['field']['field_winner'] = '2'
+        context['market']['favorite']['delta_pct'] = 100 * (1.55 / 1.48 - 1)
+        rows = dict([quote(UNDER25_FT, 2.08, probability=.47778071, edge=2.5149, margin=6.2165),
+                     quote(RESULTS['1'], 1.55, rise=4.72973, edge=-2.1316),
+                     quote(RESULTS['2'], 6.42, probability=.17530238, edge=2.9666, margin=6.9534,
+                           rise=100 * (6.42 / 6.61 - 1)),
+                     quote(GG, 5.0, probability=.17871896, edge=-1.0908),
+                     quote(GOAL['over15_ht'], 2.75, rise=7.8431),
+                     quote(GOAL['over25_ft'], 1.85, rise=6.3218)])
+        rows[RESULTS['2']]['confirmation'].update(direction='down', value_qualified=True)
+        picks = elect_two_track_slots(rows, {}, 1.55, context)
+        self.assertEqual((picks['most_probable']['event'], picks['most_probable']['origin']),
+                         (UNDER25_FT, 'CONVERGENZA_AB'))
+        self.assertIsNone(picks['recommended_alternative']['event'])
+        shot = picks['high_odds_shot']
+        self.assertEqual((shot['event'], shot['origin']), (RESULTS['2'], 'STUDIO'))
+        self.assertEqual(shot['decision']['reason'], 'calo_esito_documentato_in_gara_chiusa')
+
+    def test_closed_game_needs_its_own_result_evidence_in_both_orientations(self):
+        for favorite, opponent in [('1', '2'), ('2', '1')]:
+            for verdict, drift, direction, qualified, expected in (
+                    ('RIALZO_CHIUSURA', 4.0, 'down', True, True),
+                    ('RIALZO_CHIUSURA', 3.99, 'down', True, False),
+                    ('RIALZO_CHIUSURA', -5.0, 'down', True, False),
+                    ('RIALZO_CHIUSURA', None, 'down', True, False),
+                    ('RIALZO_CHIUSURA', 5.0, 'stable', True, False),
+                    ('RIALZO_CHIUSURA', 5.0, 'down', False, False),
+                    ('DOMINIO_SENSO_UNICO', 5.0, 'down', True, False)):
+                with self.subTest(favorite=favorite, verdict=verdict, drift=drift,
+                                  direction=direction, qualified=qualified):
+                    context = paths('GARA_CHIUSA', market_verdict=verdict, neutral=False,
+                                    winner=favorite, favorite_odd=1.55)
+                    context['market']['favorite']['delta_pct'] = drift
+                    key, row = quote(RESULTS[opponent], 6.42, probability=.18)
+                    row['confirmation'].update(direction=direction, value_qualified=qualified)
+                    picks = elect_two_track_slots({key: row}, {}, 1.55, context)
+                    self.assertEqual(picks['high_odds_shot']['event'], key if expected else None)
+
     def test_medium_divergence_uses_only_the_validated_paired_path(self):
         context = paths('DOMINIO_FAVORITA', market_verdict='CONFERMA_GOL', neutral=False)
         context['market']['accreditation']['grade'] = 'MEDIO'

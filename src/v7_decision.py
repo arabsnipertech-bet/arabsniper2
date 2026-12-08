@@ -600,6 +600,17 @@ def _studio_quality_allowed(event, row):
     return event not in {GG_SH, GOAL['over15_sh'], GOAL['over25_sh']}
 
 
+def _documented_underdog_in_closure(event, row, market):
+    """A move against the favorite can coexist with a closing goal total."""
+    favorite = market.get('favorite') or {}
+    opposing_win = {'1': RESULTS['2'], '2': RESULTS['1']}.get(favorite.get('side'))
+    confirmation = row.get('confirmation') or {}
+    return (market.get('verdict') == 'RIALZO_CHIUSURA'
+            and (market.get('accreditation') or {}).get('grade') == 'FORTE'
+            and event == opposing_win and _rising_at_least_four(favorite)
+            and confirmation.get('direction') == 'down' and confirmation.get('value_qualified') is True)
+
+
 def _market_coherent(role, event, row, market):
     try:
         spec = json.loads(event) if isinstance(event, str) else event
@@ -670,8 +681,9 @@ def _origin_for_candidate(role, event, row, field, market):
         decision = {**decision, 'decision_basis': 'PREVALENZA_CAMPO',
                     'reason': 'coerente_con_struttura_campo'}
         return 'PREVALENZA_CAMPO', decision
-    return 'STUDIO', {'allowed': True, 'decision_basis': 'STUDIO',
-                      'reason': 'copertura_studio',
+    reason = ('calo_esito_documentato_in_gara_chiusa' if _documented_underdog_in_closure(event, row, market)
+              else 'copertura_studio')
+    return 'STUDIO', {'allowed': True, 'decision_basis': 'STUDIO', 'reason': reason,
                       'field_accreditation': decision.get('field_accreditation'),
                       'market_accreditation': decision.get('market_accreditation')}
 
@@ -746,7 +758,7 @@ def is_coherent_with_selected(candidate, selected_picks):
     return not higher or compatible(candidate_id, *higher)
 
 
-def _fits_strong_market(event, market):
+def _fits_strong_market(event, row, market):
     """Broader scenario compatibility does not grant market accreditation."""
     verdict = market.get('verdict')
     if (market.get('accreditation') or {}).get('grade') != 'FORTE' or verdict not in ACTIVE_MARKET_VERDICTS:
@@ -760,7 +772,8 @@ def _fits_strong_market(event, market):
         return event in (GG, GG_FT, GOAL['over15_ht'], GG_CARRY, GG_BOTH)
     sign = _result_sign(spec)
     if sign:
-        return sign == (market.get('favorite') or {}).get('side')
+        return (sign == (market.get('favorite') or {}).get('side')
+                or _documented_underdog_in_closure(event, row, market))
     if verdict == 'RIALZO_CHIUSURA':
         return (kind, side) in (('total', 'under'), ('btts', 'no'))
     # Favorite dominance with the FT Over holding, without requiring the underdog to score.
@@ -851,7 +864,7 @@ def elect_two_track_slots(records, rates, favorite, decision_paths, *, preferenc
                                   origin=None, decision={})
             continue
         safe = [(key, event, row) for key, event, row in safe
-                if is_coherent_with_selected(event, selected.values()) and _fits_strong_market(event, market)]
+                if is_coherent_with_selected(event, selected.values()) and _fits_strong_market(event, row, market)]
         if not safe:
             selected[role] = dict(key=None, event=None, reason='Nessun mercato coerente',
                                   origin=None, decision={'coherence_blocked': True})
@@ -1966,6 +1979,8 @@ def _choice_reason(origin, field, market, decision):
         return f'Segnale di mercato: {b}.'
     if origin == 'PREVALENZA_CAMPO':
         return f'Scenario statistico: {a}, con mercato stabile.'
+    if decision.get('reason') == 'calo_esito_documentato_in_gara_chiusa':
+        return 'La quota della sfavorita è in calo e supera la verifica di valore V7. La vittoria è compatibile con pochi gol.'
     if (market.get('accreditation') or {}).get('grade') == 'FORTE':
         return f'Studio coerente con {b}. Vantaggio sul fair non negativo e aggio entro l’8%.'
     return 'Studio: quota in fascia, vantaggio sul fair non negativo e aggio entro l’8%.'
