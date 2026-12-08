@@ -1,27 +1,37 @@
 import json
 import sys
 import unittest
+from collections import Counter
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from v7_decision import (BOTH_GOALS, GG, GG_BOTH, GG_CARRY, GG_FT, GG_SH, GOAL,
-                         OVER_CARRY, RESULTS, UNDER25_FT, elect_two_track_slots,
-                         is_coherent_with_selected)
+                         NO_GOAL_FT, OVER_CARRY, RESULTS, UNDER15_FT, UNDER25_FT,
+                         UNDER35_FT, SIGNAL_ROLES, TRACK_PAIR_POLICY, _hard_safety_reasons,
+                         _origin_for_candidate, _studio_quality_allowed, _triad_certification,
+                         elect_two_track_slots, is_coherent_with_selected)
+from decision_telemetry import _check_contracts
 from lateral_matrix import market_id, specification
+from v7_learning import closed_track_pairs, validated_track_preferences
+from v7_patterns import cell
 
 
-def quote(event, odd, *, probability=.56, edge=2.0, rise=0.0, label=None):
+def quote(event, odd, *, probability=.56, edge=2.0, rise=0.0, label=None,
+          margin=4.0, oci=15.0, statistics=None):
     return market_id(json.loads(event)), {
         'odd': odd,
         'calibrated': probability,
+        'statistics': probability if statistics is None else statistics,
         'fair': probability - edge / 100,
         'vs_market_pp': edge,
         'ev': probability * odd - 1,
         'supported': True,
         'features': {
-            'margin_pct': 4.0,
-            'oci': 15.0,
+            'margin_pct': margin,
+            'oci': oci,
             'persistence': .2,
             'opening_delta_pct': rise,
             'net_delta_pct': rise,
@@ -103,7 +113,7 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
     def test_burgos_cadiz_rising_negative_1x_is_removed_when_alternative_exists(self):
         rising_one = quote(RESULTS['1'], 2.05, probability=.55, edge=-2.5, rise=6.8)
         rising_one[1]['first_odd'] = 1.92
-        rows = [rising_one, quote(GG_FT, 1.67, probability=.65, edge=-2.8)]
+        rows = [rising_one, quote(GG_FT, 1.67, probability=.65, edge=1.0)]
         context = paths(field_verdict='NEUTRA', lambda_ft=2.70, lambda_pt=1.25,
                         market_verdict='NEUTRA', neutral=False)
         pick = selected(rows, field=context['field'], market=context['market'])['most_probable']
@@ -207,6 +217,268 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
             with self.subTest(role=role):
                 self.assertIsNone(result[role]['key'])
                 self.assertEqual(result[role]['reason'], 'Nessun mercato coerente')
+
+    def test_blooming_rise_never_gets_market_prevalence_and_is_removed_in_every_role(self):
+        rising_one = quote(RESULTS['1'], 2.72, probability=.55, edge=1.0,
+                           rise=11.5, margin=8.4)
+        rising_one[1]['first_odd'] = 2.44
+        active = paths(field_verdict='NEUTRA', lambda_ft=3.33,
+                       market_verdict='RIALZO_CHIUSURA', neutral=False,
+                       favorite_odd=1.90, winner='1')
+        origin, _ = _origin_for_candidate('recommended_alternative', RESULTS['1'],
+                                          rising_one[1], active['field'], active['market'])
+        self.assertNotEqual(origin, 'PREVALENZA_MERCATO')
+        blooming = selected([quote(UNDER35_FT, 1.75), rising_one,
+                             quote(GG_BOTH, 9.40, edge=-3.6, margin=9.6)],
+                            field=active['field'], market=active['market'])
+        self.assertEqual(blooming['most_probable']['event'], UNDER35_FT)
+        self.assertEqual(blooming['recommended_alternative']['reason'], 'Bloccato da rialzo quota')
+        self.assertEqual(blooming['high_odds_shot']['reason'], 'Nessun mercato coerente')
+
+        rows = [
+            quote(RESULTS['1'], 1.90, probability=.55, edge=1.0, rise=11.5, margin=8.4),
+            quote(GG_FT, 1.67, probability=.60, edge=1.0),
+            quote(GOAL['over35_ft'], 2.21, probability=.43, edge=1.5, rise=11.5),
+            quote(GOAL['over15_ht'], 2.20, probability=.48, edge=1.0),
+            quote(RESULTS['2'], 4.20, probability=.25, edge=1.0, rise=6.8),
+            quote(GOAL['over25_ht'], 5.00, probability=.24, edge=1.0),
+        ]
+        context = paths(field_verdict='APERTA_EQUILIBRATA', lambda_ft=3.33,
+                        market_verdict='CONFERMA_GOL', neutral=False,
+                        favorite_odd=1.90, winner='1')
+        result = selected(rows, field=context['field'], market=context['market'])
+        self.assertEqual(result['most_probable']['event'], GG_FT)
+        self.assertEqual(result['recommended_alternative']['event'], GOAL['over15_ht'])
+        self.assertEqual(result['high_odds_shot']['event'], GOAL['over25_ht'])
+        self.assertTrue(all(pick['row']['features']['delta_pct'] < 4 for pick in result.values()))
+        for role, odd in zip(SIGNAL_ROLES, (1.80, 2.72, 4.20)):
+            for name in ('delta_pct', 'opening_delta_pct'):
+                with self.subTest(role=role, movement=name):
+                    one = quote(RESULTS['1'], odd)
+                    one[1][name] = 4.0
+                    pick = selected([one], field=active['field'], market=active['market'])[role]
+                    self.assertEqual(pick['reason'], 'Bloccato da rialzo quota')
+
+    def test_under35_blocks_high_rhythm_markets_and_reverse_high_scenarios_block_unders(self):
+        under35_conflicts = (GOAL['over35_ft'], GG_BOTH, GOAL['over25_ht'], GOAL['over25_sh'])
+        for candidate in under35_conflicts:
+            with self.subTest(superior='under35', candidate=candidate):
+                self.assertFalse(is_coherent_with_selected(candidate, [UNDER35_FT]))
+        for superior in (GOAL['over35_ft'], GG_BOTH):
+            for candidate in (UNDER35_FT, UNDER25_FT, UNDER15_FT, NO_GOAL_FT):
+                with self.subTest(superior=superior, candidate=candidate):
+                    self.assertFalse(is_coherent_with_selected(candidate, [superior]))
+        rows = [
+            quote(UNDER35_FT, 1.90, probability=.55, edge=1.5),
+            quote(GOAL['over35_ft'], 2.20, probability=.43, edge=1.0),
+            quote(GOAL['over25_ht'], 5.00, probability=.24, edge=1.0),
+            quote(GOAL['over25_sh'], 5.00, probability=.24, edge=1.0),
+            quote(GG_BOTH, 5.00, probability=.24, edge=1.0),
+        ]
+        context = paths(field_verdict='GARA_CHIUSA', lambda_ft=3.33,
+                        market_verdict='NEUTRA', neutral=True)
+        result = selected(rows, field=context['field'], market=context['market'])
+        self.assertEqual(result['most_probable']['event'], UNDER35_FT)
+        for role in ('recommended_alternative', 'high_odds_shot'):
+            with self.subTest(role=role):
+                self.assertIsNone(result[role]['key'])
+                self.assertEqual(result[role]['reason'], 'Nessun mercato coerente')
+
+    def test_superfavorite_blocks_all_gg_periods_and_gg_combinations(self):
+        rows = [
+            quote(GG_FT, 1.67, probability=.60, edge=1.0),
+            quote(GG_SH, 2.20, probability=.45, edge=1.0),
+            quote(GG, 4.00, probability=.25, edge=1.0),
+            quote(GG_BOTH, 4.50, probability=.24, edge=1.0),
+            quote(GG_CARRY, 4.50, probability=.24, edge=1.0),
+        ]
+        context = paths(lambda_ft=4.31, weaker=1.10, favorite_odd=1.14,
+                        market_verdict='NEUTRA', neutral=True)
+        result = selected(rows, field=context['field'], market=context['market'])
+        for role in ('most_probable', 'recommended_alternative', 'high_odds_shot'):
+            with self.subTest(role=role):
+                self.assertIsNone(result[role]['key'])
+                self.assertEqual(result[role]['reason'], 'Bloccato da paletti di sicurezza')
+        for role in SIGNAL_ROLES:
+            for event in (GG, GG_FT, GG_SH, GG_BOTH, GG_CARRY):
+                with self.subTest(role=role, event=event):
+                    market = {**context['market'], 'favorite': {'odd': 1.35},
+                              'verdict': 'SOVRAPREZZO_CONTRARIAN'}
+                    self.assertIn('gg_favorita_quota_fino_a_1_35', _hard_safety_reasons(
+                        role, event, quote(event, 4.20, oci=-60)[1], context['field'], market))
+        # A complete current 1X2 book may supply the favorite when the classified selection is partial.
+        partial = paths(lambda_ft=4.31, weaker=1.10, favorite_odd=1.85)
+        self.assertIsNone(elect_two_track_slots(dict(rows), {}, 1.14, partial)['most_probable']['key'])
+
+    def test_studio_requires_nonnegative_edge_low_margin_and_non_second_half_market(self):
+        neutral = paths(field_verdict='NEUTRA', market_verdict='NEUTRA', neutral=True)
+        cases = (
+            (quote(GOAL['over15_ht'], 2.20, edge=-3.6), 'recommended_alternative'),
+            (quote(GOAL['over15_ht'], 2.20, edge=1.0, margin=8.01), 'recommended_alternative'),
+            (quote(GG_BOTH, 9.40, edge=-3.6, margin=9.6), 'high_odds_shot'),
+            (quote(GG_SH, 2.20, edge=1.0), 'recommended_alternative'),
+        )
+        for row, role in cases:
+            with self.subTest(event=row[0], role=role, edge=row[1]['vs_market_pp'],
+                              margin=row[1]['features']['margin_pct']):
+                result = selected([row], field=neutral['field'], market=neutral['market'])
+                pick = result[role]
+                self.assertIsNone(pick['key'])
+                self.assertEqual(pick['reason'],
+                                 'Nessun candidato Studio conforme ai paletti di qualità')
+
+        self.assertFalse(_studio_quality_allowed(GG_SH, quote(GG_SH, 2.2)[1]))
+        self.assertFalse(_studio_quality_allowed(GOAL['over15_sh'], quote(GOAL['over15_sh'], 2.2)[1]))
+        self.assertFalse(_studio_quality_allowed(GOAL['over25_sh'], quote(GOAL['over25_sh'], 5.0)[1]))
+
+        active = paths(field_verdict='NEUTRA', market_verdict='CONFERMA_GOL', neutral=False)
+        market_backed_st = selected([quote(GOAL['over25_sh'], 5.0, edge=1.0)],
+                                    field=active['field'], market=active['market'])['high_odds_shot']
+        self.assertEqual(market_backed_st['event'], GOAL['over25_sh'])
+        self.assertEqual(market_backed_st['origin'], 'PREVALENZA_MERCATO')
+
+    def test_rising_filter_allows_only_explicit_oci_contrarian_gg_pt_niche(self):
+        niche = quote(GG, 4.20, probability=.25, edge=1.0, rise=6.0, oci=-50.1)
+        context = paths(field_verdict='NEUTRA', market_verdict='SOVRAPREZZO_CONTRARIAN',
+                        neutral=False, favorite_odd=1.70)
+        result = selected([niche], field=context['field'], market=context['market'])
+        pick = result['high_odds_shot']
+        self.assertEqual(pick['event'], GG)
+        self.assertNotEqual(pick['origin'], 'PREVALENZA_MERCATO')
+
+        not_niche = quote(GG, 4.20, probability=.25, edge=1.0, rise=6.0, oci=-49.9)
+        blocked = selected([not_niche], field=context['field'], market=context['market'])['high_odds_shot']
+        self.assertIsNone(blocked['key'])
+        self.assertEqual(blocked['reason'], 'Bloccato da rialzo quota')
+        niche[1]['features']['oci_state'] = 'historical'
+        self.assertIsNone(selected([niche], field=context['field'], market=context['market'])['high_odds_shot']['key'])
+
+    def test_whole_slip_must_share_a_winning_score_including_half_time(self):
+        half_under = market_id(specification('total', 'ht', 'under', 1.5))
+        for first, second in ((half_under, GG), (GG, half_under)):
+            self.assertFalse(is_coherent_with_selected(json.loads(second), [first]))
+        for last, first, second in ((RESULTS['1'], UNDER25_FT, GG_FT),
+                                    (GG_FT, RESULTS['1'], UNDER25_FT),
+                                    (UNDER25_FT, GG_FT, RESULTS['1'])):
+            self.assertTrue(is_coherent_with_selected(last, [first]))
+            self.assertTrue(is_coherent_with_selected(last, [second]))
+            self.assertFalse(is_coherent_with_selected(last, [first, second]))
+        self.assertTrue(is_coherent_with_selected(RESULTS['x'], [UNDER25_FT, GG_FT]))
+
+    def test_strong_market_keeps_a_distinct_in_line_companion(self):
+        context = paths('DOMINIO_FAVORITA', market_verdict='RIALZO_CHIUSURA', neutral=False)
+        rows = [quote(RESULTS['1'], 1.90), quote(UNDER25_FT, 2.30),
+                quote(GOAL['over25_ft'], 2.40, edge=5), quote(GOAL['over25_ht'], 5.0)]
+        picks = elect_two_track_slots(dict(rows), {}, 1.90, context)
+        self.assertEqual(picks['most_probable']['event'], RESULTS['1'])
+        self.assertEqual(picks['recommended_alternative']['event'], UNDER25_FT)
+        self.assertEqual(picks['high_odds_shot']['reason'], 'Nessun mercato coerente')
+        self.assertEqual(elect_two_track_slots(dict(rows[:1]), {}, 1.90, context)
+                         ['recommended_alternative']['reason'], 'Mercato già proposto')
+
+    def test_medium_divergence_uses_only_the_validated_paired_path(self):
+        context = paths('DOMINIO_FAVORITA', market_verdict='CONFERMA_GOL', neutral=False)
+        context['market']['accreditation']['grade'] = 'MEDIO'
+        rows = dict([quote(RESULTS['1'], 1.80, statistics=.64), quote(GG_FT, 1.75)])
+        def primary(preferences=None):
+            return elect_two_track_slots(rows, {}, 1.75, context, preferences=preferences)['most_probable']
+        baseline = primary()
+        self.assertEqual(baseline['origin'], 'PREVALENZA_MERCATO')
+        self.assertEqual(baseline['track_pair']['campo'], {'market_id': RESULTS['1'], 'odd': 1.80})
+        self.assertEqual(baseline['track_pair']['mercato'], {'market_id': GG_FT, 'odd': 1.75})
+        group = baseline['track_pair']['group']
+        known = {group: {'winner': 'campo', 'validation_n': 80}}
+        self.assertEqual((primary(known)['event'], primary(known)['origin']), (RESULTS['1'], 'PREVALENZA_CAMPO'))
+        context['market']['accreditation']['grade'] = 'FORTE'
+        self.assertEqual(primary(known)['event'], GG_FT)
+        self.assertIsNone(primary(known)['track_pair'])
+
+    def test_field_order_uses_independent_statistical_probability(self):
+        rows = [quote(GG_FT, 1.70, probability=.55, edge=1.0, statistics=.66),
+                quote(GOAL['over25_ft'], 1.75, probability=.62, edge=5.0, statistics=.54)]
+        pick = selected(rows)['most_probable']
+        self.assertEqual((pick['origin'], pick['event']), ('PREVALENZA_CAMPO', GG_FT))
+
+    def test_certified_premium_is_retained_and_precedes_other_convergence(self):
+        source = dict(bookmaker_id=1, odd=4., selected_margin_pct=5., selected_market_fair_pct=100/(4*1.05))
+        row = dict(odd=4., statistics=.35, fair=.24, ev=.10, vs_market_pp=2.,
+                   features=dict(margin_pct=5., without_peak_pct=88., bookmakers_count=2,
+                                 oci_state='neutral', oci=0, persistence=.5, paired_books=2, reversal=False))
+        history = cell(25, 10, 100.)
+        def grade():
+            return _triad_certification(row, source, history, 'CONVERGENZA_AB', {'decision_basis': 'CONVERGENZA'})['tier']
+        self.assertEqual(grade(), 'PLATINUM')
+        row['features']['reversal'] = True
+        self.assertEqual(grade(), 'GOLD')
+        row['ev'] = -.0001
+        self.assertEqual(grade(), 'BLU')
+        context = paths('APERTA_EQUILIBRATA', market_verdict='CONFERMA_GOL', neutral=False)
+        records = dict([quote(GG_FT, 1.85, probability=.60, edge=3),
+                        quote(GOAL['over25_ft'], 1.80, probability=.58, edge=1)])
+        def evidence(key, event, record, origin, decision):
+            return {'tier': 'PLATINUM' if event == GOAL['over25_ft'] else 'BLU'}
+        pick = elect_two_track_slots(records, {}, 1.85, context, certify_candidate=evidence)['most_probable']
+        self.assertEqual((pick['origin'], pick['event'], pick['proof']['tier']),
+                         ('CONVERGENZA_AB', GOAL['over25_ft'], 'PLATINUM'))
+
+    def test_archive_requires_two_verified_executable_prices_and_sealed_decision(self):
+        role = 'most_probable'
+        logged = '2026-12-01T10:00:00Z'
+        group = role + '|DOMINIO_FAVORITA|CONFERMA_GOL'
+        pair = dict(policy=TRACK_PAIR_POLICY, group=group, campo={'market_id': RESULTS['1'], 'odd': 2.05},
+                    mercato={'market_id': GG_FT, 'odd': 1.80})
+        explanation = dict(role=role, field_verdict='DOMINIO_FAVORITA', market_verdict='CONFERMA_GOL', track_pair=pair)
+        fixture = dict(captured_at=logged, kickoff='2026-12-01T12:00:00Z', observed_at='2026-12-01T15:00:00Z',
+                       status='settled', forecast_sha256='a'*64, outcomes={RESULTS['1']: dict(win=1, loss=0),
+                       GG_FT: dict(win=0, loss=1)}, measurement={'markets': {arm['market_id']: {
+                           'odd': arm['odd'], 'quote_usable': True} for arm in (pair['campo'], pair['mercato'])}},
+                       triad={role: dict(captured_at=logged, forecast_sha256='a'*64, choice_explanation=explanation)})
+        def settle(data):
+            return list(closed_track_pairs({'date': '2026-12-01', 'fixtures': {'32': data}},
+                                           datetime(2026, 12, 2, tzinfo=timezone.utc)))
+        self.assertEqual(len(settle(fixture)), 1)
+        self.assertAlmostEqual(settle(fixture)[0]['campo'], 1.05)
+        self.assertEqual(settle(fixture)[0]['mercato'], -1)
+        for target, key, value in ((('triad', role), 'forecast_sha256', 'other'),
+                                   (('measurement', 'markets', GG_FT), 'odd', 1.79),
+                                   (('measurement', 'markets', RESULTS['1']), 'quote_usable', False),
+                                   (('outcomes', GG_FT), 'win', .5),
+                                   ((), 'observed_at', '2026-12-03T10:00:00Z'),
+                                   ((), 'kickoff_conflict', True)):
+            copy = deepcopy(fixture)
+            parent = copy
+            for part in target:
+                parent = parent[part]
+            parent[key] = value
+            self.assertFalse(settle(copy))
+
+    def test_learning_requires_positive_paired_returns_on_later_independent_days(self):
+        start = datetime(2026, 11, 1, 21, tzinfo=timezone.utc)
+        rows = [dict(fid=f'{day}-{game}', group='group', date=(start + timedelta(days=day)).date().isoformat(),
+                     observed=start + timedelta(days=day), campo=.25, mercato=-.1)
+                for day in range(13) for game in range(13 if day < 8 else 16)]
+        result = validated_track_preferences(rows + rows, set())['group']
+        self.assertEqual((result['winner'], result['train_n'], result['validation_n']), ('campo', 104, 80))
+        self.assertEqual(validated_track_preferences(rows, {rows[-1]['fid']}), {})
+        self.assertEqual(validated_track_preferences([{**r, 'campo': -.2} if r['date'] >= '2026-11-09'
+                                                      else r for r in rows], set()), {})
+        for r in rows[:13]:
+            r['observed'] = start + timedelta(days=12)
+        self.assertEqual(validated_track_preferences(rows, set()), {})
+
+    def test_telemetry_measures_actual_contracts_and_missing_slips(self):
+        counts = Counter()
+        def audit(*events):
+            _check_contracts([{'tier': 'BLU', 'market_id': event} if event else {'tier': 'NO_BET'}
+                              for event in events], counts)
+        audit(RESULTS['1'], RESULTS['2'], None)
+        audit(UNDER25_FT, GOAL['over25_ht'], None)
+        audit(UNDER35_FT, GG_BOTH, None)
+        audit(GG_FT, UNDER25_FT, RESULTS['1'])
+        audit(GG_FT, UNDER25_FT, RESULTS['x'])
+        audit(None)
+        self.assertEqual((counts['checked'], counts['unchecked'], counts['no_joint_win']), (5, 1, 4))
+        self.assertEqual((counts['opposite_1_2'], counts['under25_high'], counts['under35_four']), (1, 1, 1))
 
 
 if __name__ == '__main__':

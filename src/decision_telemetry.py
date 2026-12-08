@@ -99,6 +99,35 @@ def _basis(pick):
     return origin or pick.get('decision_basis') or explanation.get('decision_basis')
 
 
+def _check_contracts(picks, counts):
+    """Audit the published contracts independently of their ranking, once per fixture."""
+    from v7_decision import (GG_BOTH, GOAL, UNDER25_CONFLICTS, UNDER25_FT, UNDER35_FT,
+                             _coherence_spec, _result_sign, compatible, market_id)
+    if len(picks) != 3:
+        counts['unchecked'] += 1
+        return
+    contracts, signs = set(), set()
+    for pick in picks:
+        if _tier(pick) == 'NO_BET':
+            continue
+        spec = _coherence_spec(pick)
+        if spec is None or _tier(pick) not in ('BLU', 'GOLD', 'PLATINUM'):
+            counts['unchecked'] += 1
+            return
+        contracts.add(market_id(spec))
+        signs.add(_result_sign(spec))
+    try:
+        impossible = bool(contracts) and not compatible(*sorted(contracts))
+    except (ValueError, KeyError, TypeError):
+        counts['unchecked'] += 1
+        return
+    counts['checked'] += 1
+    counts['opposite_1_2'] += {'1', '2'} <= signs
+    counts['under25_high'] += UNDER25_FT in contracts and bool(contracts & UNDER25_CONFLICTS)
+    counts['under35_four'] += UNDER35_FT in contracts and bool(contracts & {GOAL['over35_ft'], GG_BOTH})
+    counts['no_joint_win'] += impossible
+
+
 def collect_daily_counts(data_dir):
     """Read day feeds, retain each fixture's latest photo, count on actual Rome date."""
     data_dir = Path(data_dir)
@@ -130,6 +159,7 @@ def collect_daily_counts(data_dir):
         counts = daily.setdefault(day, Counter())
         counts['fixtures'] += 1
         picks = [pick for pick in _triad(match) if isinstance(pick, dict)]
+        _check_contracts(picks, counts)
         for pick in picks:
             tier = _tier(pick)
             if tier == 'GOLD':
@@ -159,7 +189,10 @@ def format_daily_count(day, counts):
         f"BLU_STUDIO={counts.get('BLU_STUDIO', 0)} "
         f"BLU_NON_CLASSIFICATA={counts.get('BLU_NON_CLASSIFICATA', 0)} "
         f"NO_BET={counts.get('NO_BET', 0)} PLATINUM={counts.get('PLATINUM', 0)} "
-        f"ALTRO={counts.get('ALTRO', 0)}"
+        f"ALTRO={counts.get('ALTRO', 0)} "
+        f"CHECKED={counts.get('checked', 0)} UNCHECKED={counts.get('unchecked', 0)} "
+        f"OPPOSITE_1_2={counts.get('opposite_1_2', 0)} UNDER25_HIGH={counts.get('under25_high', 0)} "
+        f"UNDER35_FOUR={counts.get('under35_four', 0)} NO_JOINT_WIN={counts.get('no_joint_win', 0)}"
     )
 
 

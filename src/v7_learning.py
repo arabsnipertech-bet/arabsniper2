@@ -12,6 +12,7 @@ from audit_storage import read_store, write_store
 from lateral_matrix import settle_spec
 from multimarket_model import stamp
 from v7_archive import ABLATIONS, ROME, WEIGHTS, day_path
+from v7_decision import SIGNAL_ROLES, TRACK_PAIR_POLICY
 from v7_patterns import POLICY as PATTERN_POLICY, active as empirical_active, cell, macro_id, pattern, proposal_key
 from v7_probability import BASE_WEIGHT, MAX_WEIGHT, MIN_WEIGHT, VERSION, finite, utc
 
@@ -305,6 +306,90 @@ def pattern_table(as_of, root=ROOT):
     return _seed_table(day)
 
 
+def track_preferences(as_of, root=ROOT):
+    """Only use a current completed nightly comparison available at capture time."""
+    at = stamp(as_of)
+    path = Path(root) / STATE
+    if not at or not path.is_file():
+        return {}
+    stat = path.stat()
+    state = _state(path, stat.st_mtime_ns, stat.st_size)
+    trained = stamp(state.get('trained_at'))
+    if (state.get('version') != VERSION or state.get('track_pair_policy') != TRACK_PAIR_POLICY
+            or not trained or trained > at or at - trained > timedelta(days=2)):
+        return {}
+    return state.get('track_preferences') or {}
+
+
+def closed_track_pairs(data, cutoff):
+    """Settle both candidates from the same sealed, priced prematch decision."""
+    for fid, fixture in data.get('fixtures', {}).items():
+        captured, kickoff, observed = (stamp(fixture.get(k)) for k in ('captured_at', 'kickoff', 'observed_at'))
+        if (fixture.get('status') != 'settled' or fixture.get('kickoff_conflict')
+                or not captured or not kickoff or not observed or not captured < kickoff < observed <= cutoff
+                or str(kickoff.astimezone(ROME).date()) != data.get('date')):
+            continue
+        prices = (fixture.get('measurement') or {}).get('markets') or {}
+        outcomes = fixture.get('outcomes') or {}
+        for role, pick in (fixture.get('triad') or {}).items():
+            if not pick or role not in SIGNAL_ROLES or not fixture.get('forecast_sha256'):
+                continue
+            e = pick.get('choice_explanation') or {}
+            pair = e.get('track_pair') or {}
+            if (pair.get('policy') != TRACK_PAIR_POLICY or stamp(pick.get('captured_at')) != captured
+                    or pick.get('forecast_sha256') != fixture['forecast_sha256']
+                    or e.get('role') != role
+                    or pair.get('group') != '|'.join((role, str(e.get('field_verdict')), str(e.get('market_verdict'))))):
+                continue
+            pnl = {}
+            keys = set()
+            for name in ('campo', 'mercato'):
+                arm = pair.get(name) or {}
+                key, odd = arm.get('market_id'), arm.get('odd')
+                audit, outcome = prices.get(key) or {}, outcomes.get(key) or {}
+                win = outcome.get('win')
+                if (key in keys or not finite(odd) or odd <= 1 or audit.get('odd') != odd
+                        or audit.get('quote_usable') is not True or win not in (0, 1)
+                        or outcome.get('loss') != 1 - win):
+                    break
+                pnl[name] = win * odd - 1
+                keys.add(key)
+            if len(pnl) == 2:
+                yield dict(fid=str(fid), group=pair['group'], date=data['date'], observed=observed, **pnl)
+
+
+def validated_track_preferences(rows, conflicts):
+    """Learn a direction on older days and validate its paired return on subsequent days."""
+    groups = defaultdict(dict)
+    for row in rows:
+        if row['fid'] not in conflicts:
+            groups[row['group']][row['fid']] = row
+    preferences = {}
+    for group, by_fixture in groups.items():
+        dates = sorted({r['date'] for r in by_fixture.values()})
+        if len(dates) < MIN_TRAIN_DAYS + MIN_TEST_DAYS:
+            continue
+        boundary = dates[-MIN_TEST_DAYS]
+        split = datetime.combine(date.fromisoformat(boundary), time(), ROME)
+        train = [r for r in by_fixture.values() if r['date'] < boundary and r['observed'] < split]
+        test = [r for r in by_fixture.values() if r['date'] >= boundary]
+        if (len(train) < MIN_TRAIN_FIXTURES or len({r['date'] for r in train}) < MIN_TRAIN_DAYS
+                or len(test) < MIN_TEST_FIXTURES):
+            continue
+        returns = {name: sum(r[name] for r in train) for name in ('campo', 'mercato')}
+        winner = max(returns, key=returns.get)
+        other = 'campo' if winner == 'mercato' else 'mercato'
+        if returns[winner] <= max(0, returns[other]):
+            continue
+        advantage = day_roi([dict(date=r['date'], roi=r[winner]-r[other]) for r in test])
+        roi = sum(r[winner] for r in test) / len(test)
+        if roi > 0 and advantage['bootstrap_days_95'][0] > 0:
+            preferences[group] = dict(winner=winner, train_n=len(train), validation_n=len(test),
+                validation_from=boundary, validation_to=dates[-1], roi=roi,
+                paired_roi_delta=advantage['roi'], paired_delta_interval=advantage['bootstrap_days_95'])
+    return preferences
+
+
 def historical_picks(fixture):
     """Bootstrap older sealed evidence only when both election and price match."""
     if 'pattern_proposals' in fixture:
@@ -397,6 +482,7 @@ def run(root, cutoff):
     rows, days, anomalies, previous = [], {}, {}, active_weight(cutoff, root)[0]
     fixture_kickoffs = defaultdict(set)
     shadow_archives = []
+    track_pairs = []
     daily_patterns = {}
     for offset in range(1, WINDOW + 1):
         day = today - timedelta(days=offset)
@@ -417,6 +503,7 @@ def run(root, cutoff):
         rows.extend(data['samples'])
         if empirical_active(cutoff):
             daily_patterns[str(day)] = clean_pattern_day(data,cutoff)
+            track_pairs.extend(closed_track_pairs(data, cutoff))
         for fid, fixture in data.get('fixtures', {}).items():
             captured, kickoff = (stamp(fixture.get(k)) for k in ('captured_at','kickoff'))
             seen=stamp(fixture.get('observed_at')) or stamp(data.get('generated_at'))
@@ -433,7 +520,9 @@ def run(root, cutoff):
         cohorts = clean_pattern_days(daily_patterns,conflicts)
         cohorts = {d:v for d,v in cohorts.items() if 0 < (today-date.fromisoformat(d)).days <= WINDOW}
         state.update(weight=BASE_WEIGHT,status='fixed_80_20',pattern_policy=PATTERN_POLICY,
-                     pattern_days=cohorts,patterns=summarize_patterns(cohorts,today))
+                     pattern_days=cohorts,patterns=summarize_patterns(cohorts,today),
+                     track_pair_policy=TRACK_PAIR_POLICY,
+                     track_preferences=validated_track_preferences(track_pairs, conflicts))
         learned.update(applied=False,weight=BASE_WEIGHT,status='fixed_80_20',shadow_candidate=learned['candidate'])
     report = dict(version=VERSION, date=str(today), window_days=WINDOW, half_life_days=HALF_LIFE,
                   state=state, checked_days=days, anomalies=anomalies, verified_fixtures=len({r['fixture_id'] for r in settled}),

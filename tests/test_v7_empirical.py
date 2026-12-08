@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from pathlib import Path
 import sys
 import unittest
@@ -28,6 +29,12 @@ class EmpiricalTriad(unittest.TestCase):
                        selected_market_fair_pct=100/(1.65*1.05),bookmakers_count=1)
             model['matrix']['rows']=[row]
             meta=dict(META,kickoff=start)
+            rejected=capture(deepcopy(model),meta,self.at,commitments={})
+            self.assertLess(rejected['markets'][row['id']]['vs_market_pp'],0)
+            self.assertEqual(rejected['triad']['most_probable']['tier'],'NO_BET')
+            self.assertIn('Studio',rejected['triad']['most_probable']['no_bet_reason'])
+            # Same sparse quote with stronger team rates legitimately reaches Explorer as Studio.
+            model['rates']={**model['rates'],'home_ft':1.65,'away_ft':1.65}
             snap=capture(model,meta,self.at,commitments={})
             model['matrix']['v7']=snap
             self.assertEqual(snap['weight'],.8)
