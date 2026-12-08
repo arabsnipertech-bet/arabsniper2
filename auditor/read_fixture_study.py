@@ -1,125 +1,104 @@
-"""Verify the three identified Gold snapshots before their 18:45 kickoffs."""
+"""Read the archived prematch pairs for the matches raised in Gold's review."""
+
 from contextlib import closing
 from datetime import datetime, timezone
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zoneinfo import ZoneInfo
 
 import ijson
 
-from gold_storage import client, previous_manifest, restore_subset
 from audit_storage import open_verified_json
+from gold_storage import client, previous_manifest, restore_subset
 from multimarket_model import stamp
 from published_gold_export import encrypt_report
 from v7_archive import valid_snapshot
+from v7_decision import GG, GG_FT, GOAL, RESULTS, UNDER25_FT
 
 
-DAY = "2026-12-08"
-KICKOFF = stamp("2026-12-08T17:45:00+00:00")
-FIXTURES = {"1551903": ("VVV", ("RKC", "Waalwijk"))}
-MARKET_FIELDS = (
-    "label", "odd", "statistics", "calibrated", "fair", "ev", "ev_low", "vs_market_pp",
-    "quote", "features", "confirmation", "supported", "quote_state",
-    "price_upgrade_control_market", "price_replaced_by", "opposite_conflict_flag",
-    "policy_exclusions", "edge_exclusions", "decision_bases", "two_track_convergent",
-)
-PICK_FIELDS = (
-    "market_id", "label", "odd", "tier", "horizon", "probability", "no_bet_reason",
-    "decision_origin", "choice_explanation", "selection_timing",
-)
+DAY = '2026-12-08'
+ROME = ZoneInfo('Europe/Rome')
+CASES = {
+    'Benevento': ('Benevento', ('Padova',)),
+    'Amarante': ('Amarante', ('AVS', 'AFS')),
+    'Ascoli': ('Ascoli', ('Juve Stabia',)),
+    'Viking': ('Viking', ('Feyenoord',)),
+    'Villarreal': ('Villarreal', ('Sabah',)),
+    'VVV': ('VVV', ('Waalwijk', 'RKC')),
+    'Vicenza': ('Vicenza', ('Mantova',)),
+    'Carrarese': ('Carrarese', ('Pisa',)),
+}
+MARKETS = {GG, GG_FT, GOAL['over15_ht'], GOAL['over25_ft'], UNDER25_FT, *RESULTS.values()}
+FIELDS = ('label', 'odd', 'statistics', 'calibrated', 'fair', 'quote', 'supported', 'quote_state')
 
 
-def fixture_id(match):
-    fixture = match.get("fixture") or {}
-    fid = str(fixture.get("fixture_id"))
-    names = FIXTURES.get(fid)
-    if (names and stamp(fixture.get("kickoff")) == KICKOFF
-            and names[0].casefold() in str(fixture.get("home", "")).casefold()
-            and any(name.casefold() in str(fixture.get("away", "")).casefold() for name in names[1])):
-        return fid
-    return None
-
-
-def inspect(match, published_at=None):
-    fixture = match["fixture"]
-    v7 = (((match.get("multimarket") or {}).get("matrix") or {}).get("v7") or {})
-    capture = v7.get("captured_at")
-    valid = valid_snapshot(v7, fixture, published_at or capture)
-    result = {
-        "fixture": {key: fixture.get(key) for key in ("fixture_id", "home", "away", "league", "kickoff")},
-        "verified": valid,
-        "captured_at": capture,
-        "published_at": published_at,
+def load_case(item, source, cases):
+    fixture = item.get('fixture') or {}
+    kickoff = stamp(fixture.get('kickoff'))
+    if not kickoff or kickoff >= datetime.now(timezone.utc) or kickoff.astimezone(ROME).date().isoformat() != DAY:
+        return
+    case = next((name for name, (home, away) in CASES.items()
+                 if home.casefold() in str(fixture.get('home')).casefold() and
+                 any(team.casefold() in str(fixture.get('away')).casefold() for team in away)), None)
+    if case is None:
+        return
+    matrix = (item.get('multimarket') or {}).get('matrix') or {}
+    snapshot = matrix.get('v7') or {}
+    observed = item.get('captured_at') if source == 'journal' else snapshot.get('captured_at')
+    if not valid_snapshot(snapshot, fixture, observed):
+        return
+    captured = stamp(snapshot['captured_at'])
+    if case in cases and captured <= stamp(cases[case]['captured_at']):
+        return
+    measurement = (snapshot.get('measurement') or {}).get('markets') or {}
+    cases[case] = {
+        'source': source, 'captured_at': snapshot['captured_at'], 'published_at': observed,
+        'snapshot_sha256': snapshot['sha256'],
+        'fixture': {k: fixture.get(k) for k in ('fixture_id', 'kickoff', 'home', 'away', 'league')},
+        'field': (snapshot.get('decision_paths') or {}).get('field'),
+        'market': (snapshot.get('decision_paths') or {}).get('market'),
+        'statistics': snapshot.get('statistics'),
+        'offers': {key: {**{field: row.get(field) for field in FIELDS},
+                         'partitions': (measurement.get(key) or {}).get('partitions'),
+                         'recent_flow': (measurement.get(key) or {}).get('flow_fields')}
+                   for key, row in (snapshot.get('markets') or {}).items() if key in MARKETS and row.get('odd')},
+        'picks': {role: {k: row.get(k) for k in ('label', 'odd', 'tier', 'decision_origin', 'no_bet_reason')}
+                  for role, row in (snapshot.get('triad') or {}).items() if row},
     }
-    if valid:
-        result.update(
-            sha256=v7.get("sha256"),
-            paths=v7.get("decision_paths"),
-            statistics=v7.get("statistics"),
-            rates=v7.get("rates"),
-            markets={event: {key: row.get(key) for key in MARKET_FIELDS}
-                     for event, row in (v7.get("markets") or {}).items() if row.get("odd") is not None},
-            triad={role: {key: pick.get(key) for key in PICK_FIELDS}
-                   for role, pick in (v7.get("triad") or {}).items() if pick},
-        )
-    return result
 
 
-def select_entries(root, storage, bucket):
-    board = root / "day.json"
-    response = storage.get_object(Bucket=bucket, Key="arab_quote_day1.json")
-    with closing(response["Body"]) as src, board.open("wb") as target:
-        for block in iter(lambda: src.read(2**20), b""):
-            target.write(block)
-    entries = {fid: {} for fid in FIXTURES}
-    candidates = []
-    for label, section in (("current", "matches"), ("frozen", "current_day_archive.matches")):
-        with board.open("rb") as stream:
-            for match in ijson.items(stream, section + ".item", use_float=True):
-                meta = match.get("fixture") or {}
-                if str(meta.get("fixture_id")) in FIXTURES or (
-                        "vvv" in str(meta.get("home", "")).casefold() and
-                        any(s in str(meta.get("away", "")).casefold() for s in ("rkc", "waalwijk"))):
-                    candidates.append({key: meta.get(key) for key in
-                                       ("fixture_id", "home", "away", "kickoff", "league", "status_short")})
-                fid = fixture_id(match)
-                if fid:
-                    entries[fid][label] = inspect(match)
-    missing = {fid for fid, records in entries.items() if not any(r["verified"] for r in records.values())}
-    if missing:
+def review(root):
+    storage, bucket = client(fast_restore=True), os.environ['R2_BUCKET']
+    board = root / 'published.json'
+    response = storage.get_object(Bucket=bucket, Key='arab_quote_day1.json')
+    with closing(response['Body']) as stream, board.open('wb') as out:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            out.write(block)
+    cases = {}
+    for label, path in (('frozen', 'current_day_archive.matches'), ('current', 'matches')):
+        with board.open('rb') as stream:
+            for item in ijson.items(stream, path + '.item', use_float=True):
+                load_case(item, label, cases)
+    if len(cases) < len(CASES):
         index = previous_manifest(storage, bucket)
-        path = f"auditordata/prematch_{DAY}.json"
-        if path in index:
-            restore_subset(storage, bucket, root, index, [path], fast_restore=True)
-            with open_verified_json(root / path) as stream:
-                for _, match in ijson.kvitems(stream, "analysis_updates", use_float=True):
-                    fid = fixture_id(match)
-                    if fid not in missing or not match.get("publication_snapshot") or match.get("retrospective"):
-                        continue
-                    candidate = inspect(match, match.get("captured_at"))
-                    prior = entries[fid].get("journal")
-                    if candidate["verified"] and (not prior or
-                            stamp(candidate["published_at"]) > stamp(prior["published_at"])):
-                        entries[fid]["journal"] = candidate
-    return entries, response["LastModified"].isoformat(), candidates
+        name = f'auditordata/prematch_{DAY}.json'
+        if name in index:
+            restore_subset(storage, bucket, root, index, [name], fast_restore=True)
+            with open_verified_json(root / name) as stream:
+                for _, item in ijson.kvitems(stream, 'analysis_updates', use_float=True):
+                    if item.get('publication_snapshot') and not item.get('retrospective'):
+                        load_case(item, 'journal', cases)
+    return {'cases': cases, 'missing': sorted(CASES.keys() - cases.keys()),
+            'board_modified': response['LastModified'].isoformat(), 'provider_calls': 0, 'checkpoint_writes': 0}
 
 
-def main():
-    if datetime.now(timezone.utc) <= KICKOFF:
-        raise SystemExit("The requested fixtures are still prematch")
-    storage, bucket = client(fast_restore=True), os.environ["R2_BUCKET"]
+if __name__ == '__main__':
     with TemporaryDirectory() as work:
-        entries, modified, candidates = select_entries(Path(work), storage, bucket)
-    report = {"entries": entries, "published_board_modified": modified,
-              "provider_calls": 0, "checkpoint_writes": 0, "candidates": candidates}
-    destination = Path("encrypted-review/private-fixture.enc.json")
-    encrypt_report(report, Path(__file__).with_name("fixture-study-receiver.pem"), destination)
-    encrypted = destination.read_text()
-    for offset in range(0, len(encrypted), 900):
-        print("SEALED_VVV", offset // 900, encrypted[offset:offset+900])
-    print("Verified prematch fixtures", sum(any(r["verified"] for r in items.values()) for items in entries.values()),
-          "of", len(FIXTURES))
-
-
-if __name__ == "__main__":
-    main()
+        report = review(Path(work))
+    output = Path('encrypted-review/private-fixture.enc.json')
+    encrypt_report(report, Path(__file__).with_name('fixture-study-receiver.pem'), output)
+    payload = output.read_text()
+    for start in range(0, len(payload), 900):
+        print('SEALED_CASES', start // 900, payload[start:start+900])
+    print('Verified prematch cases:', len(report['cases']), '/', len(CASES))
