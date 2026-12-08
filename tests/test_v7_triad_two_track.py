@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from v7_decision import (BOTH_GOALS, GG, GG_BOTH, GG_CARRY, GG_FT, GG_SH, GOAL,
-                         NO_GOAL_FT, OVER_CARRY, RESULTS, UNDER15_FT, UNDER25_FT,
+                         NO_GOAL_FT, OVER_CARRY, RESULTS, UNDER15_FT, UNDER15_PT, UNDER25_FT,
                          UNDER35_FT, SIGNAL_ROLES, TRACK_PAIR_POLICY, _hard_safety_reasons,
                          _choice_reason, _origin_for_candidate, _studio_quality_allowed, _triad_certification,
                          capture, elect_two_track_slots, is_coherent_with_selected)
@@ -29,6 +29,8 @@ def quote(event, odd, *, probability=.56, edge=2.0, rise=0.0, label=None,
         'vs_market_pp': edge,
         'ev': probability * odd - 1,
         'supported': True,
+        'quote': {'bookmaker_id': '4', 'provider_updated_at': '2026-12-08T07:55:00Z',
+                  'quote_observed_at': '2026-12-08T07:56:00Z'},
         'features': {
             'margin_pct': margin,
             'oci': oci,
@@ -60,6 +62,8 @@ def paths(field_verdict='APERTA_EQUILIBRATA', *, lambda_ft=2.70, lambda_pt=1.40,
         'verdict': market_verdict,
         'neutral_stable': neutral,
         'favorite': {'side': winner, 'odd': favorite_odd},
+        'captured_at': '2026-12-08T08:00:00Z',
+        'kickoff': '2026-12-08T10:00:00Z',
         'accreditation': {'grade': 'NEUTRO' if market_verdict == 'NEUTRA' else 'FORTE', 'score': 0},
     }
     return {'field': field, 'market': market}
@@ -443,7 +447,7 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
         rows[RESULTS['2']]['confirmation'].update(direction='down', value_qualified=True)
         picks = elect_two_track_slots(rows, {}, 1.55, context)
         self.assertEqual((picks['most_probable']['event'], picks['most_probable']['origin']),
-                         (UNDER25_FT, 'CONVERGENZA_AB'))
+                         (UNDER25_FT, 'PREVALENZA_MERCATO'))
         self.assertIsNone(picks['recommended_alternative']['event'])
         shot = picks['high_odds_shot']
         self.assertEqual((shot['event'], shot['origin']), (RESULTS['2'], 'STUDIO'))
@@ -487,6 +491,43 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
                 pick = selected([under, (key, unusable)], **ctx)['most_probable']
                 self.assertIsNone(pick['key'])
 
+    def test_closed_under_needs_a_current_quote_even_with_positive_ev(self):
+        ctx = paths('GARA_CHIUSA', market_verdict='RIALZO_CHIUSURA', neutral=False)
+        key, under = quote(UNDER25_FT, 2.05, probability=.52, statistics=.49, rise=-2.)
+        over = quote(GOAL['over25_ft'], 2.05, rise=15.82)
+        fallback = quote(UNDER15_PT, 1.50, probability=.71)
+        expired_fallback = (fallback[0], {**fallback[1], 'quote': None})
+        for observed_quote in (
+            None,
+            {**under['quote'], 'bookmaker_id': '8', 'provider_updated_at': '2026-12-06T19:00:00Z'},
+            {**under['quote'], 'provider_updated_at': '2026-12-08T06:59:59Z'},
+            {**under['quote'], 'quote_observed_at': '2026-12-08T08:00:01Z'},
+        ):
+            with self.subTest(quote=observed_quote):
+                result = selected([(key, {**under, 'quote': observed_quote}), over, expired_fallback], **ctx)
+                self.assertIsNone(result['most_probable']['event'])
+                self.assertEqual(result['most_probable']['reason'], 'Quota di chiusura da aggiornare')
+        result = selected([(key, {**under, 'quote': None}), over, fallback], **ctx)
+        self.assertEqual(result['most_probable']['event'], UNDER15_PT)
+
+    def test_opposite_closure_proof_needs_the_same_book_and_update(self):
+        ctx = paths('GARA_CHIUSA', market_verdict='RIALZO_CHIUSURA', neutral=False)
+        under = quote(UNDER25_FT, 2.05, statistics=.51)
+        key, over = quote(GOAL['over25_ft'], 2.05, rise=6.)
+        for different in ({'bookmaker_id': '8'}, {'provider_updated_at': '2026-12-08T07:54:00Z'}):
+            with self.subTest(different=different):
+                separate = {**over, 'quote': {**over['quote'], **different}}
+                result = selected([under, (key, separate)], **ctx)['most_probable']
+                self.assertEqual(result['event'], UNDER25_FT)
+                self.assertEqual(result['origin'], 'STUDIO')
+        aligned = selected([under, (key, over)], **ctx)['most_probable']
+        self.assertEqual((aligned['event'], aligned['origin']), (UNDER25_FT, 'CONVERGENZA_AB'))
+        self.assertEqual(aligned['decision']['under25_evidence'], 'rialzo_over25_ft')
+        under_key, under_row = under
+        without_field_value = selected([(under_key, {**under_row, 'statistics': .47}), (key, over)],
+                                       **ctx)['most_probable']
+        self.assertEqual(without_field_value['origin'], 'PREVALENZA_MERCATO')
+
     def test_first_half_study_needs_its_own_price_statistics_and_current_oci(self):
         ctx = paths('NEUTRA', market_verdict='RIALZO_CHIUSURA', neutral=False)
         for event, price, role in ((GG, 5., 'high_odds_shot'), (GOAL['over15_ht'], 2.75, 'recommended_alternative')):
@@ -501,6 +542,7 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
                 self.assertIn('primo tempo', _choice_reason('STUDIO', **ctx, decision=study['decision']))
                 for changed in ({'statistics': 1/price}, {'statistics': None}, {'supported': False},
                                 {'opposite_conflict_flag': True},
+                                {'quote': {**row['quote'], 'provider_updated_at': '2026-12-08T06:59:59Z'}},
                                 {'confirmation': {'opening_delta_pct': None}},
                                 {'features': {**row['features'], 'delta_pct': .1}},
                                 {'features': {**row['features'], 'oci_state': 'historical'}},
@@ -510,6 +552,9 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
                     self.assertIsNone(elect({**row, **changed})['key'], changed)
                 if event == GG:
                     self.assertIsNone(elect(row, [quote(GOAL['over15_ht'], 2.75, rise=5.)])['key'])
+                    opposite_key, opposite = quote(GOAL['over15_ht'], 2.75, rise=5.)
+                    opposite['quote']['provider_updated_at'] = '2026-12-08T06:59:59Z'
+                    self.assertEqual(elect(row, [(opposite_key, opposite)])['key'], GG)
 
     def test_documented_gg_pt_still_needs_one_joint_winning_score(self):
         ctx = paths('GARA_CHIUSA', market_verdict='RIALZO_CHIUSURA', neutral=False)
