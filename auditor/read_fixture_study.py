@@ -16,11 +16,7 @@ from v7_archive import valid_snapshot
 
 DAY = "2026-12-08"
 KICKOFF = stamp("2026-12-08T17:45:00+00:00")
-FIXTURES = {
-    "1551903": ("VVV", "RKC"),
-    "1635744": ("Viking", "Feyenoord"),
-    "1635749": ("Villarreal", "Sabah"),
-}
+FIXTURES = {"1551903": ("VVV", ("RKC", "Waalwijk"))}
 MARKET_FIELDS = (
     "label", "odd", "statistics", "calibrated", "fair", "ev", "ev_low", "vs_market_pp",
     "quote", "features", "confirmation", "supported", "quote_state",
@@ -38,8 +34,8 @@ def fixture_id(match):
     fid = str(fixture.get("fixture_id"))
     names = FIXTURES.get(fid)
     if (names and stamp(fixture.get("kickoff")) == KICKOFF
-            and all(name.casefold() in str(fixture.get(side, "")).casefold()
-                    for side, name in zip(("home", "away"), names))):
+            and names[0].casefold() in str(fixture.get("home", "")).casefold()
+            and any(name.casefold() in str(fixture.get("away", "")).casefold() for name in names[1])):
         return fid
     return None
 
@@ -76,9 +72,16 @@ def select_entries(root, storage, bucket):
         for block in iter(lambda: src.read(2**20), b""):
             target.write(block)
     entries = {fid: {} for fid in FIXTURES}
+    candidates = []
     for label, section in (("current", "matches"), ("frozen", "current_day_archive.matches")):
         with board.open("rb") as stream:
             for match in ijson.items(stream, section + ".item", use_float=True):
+                meta = match.get("fixture") or {}
+                if str(meta.get("fixture_id")) in FIXTURES or (
+                        "vvv" in str(meta.get("home", "")).casefold() and
+                        any(s in str(meta.get("away", "")).casefold() for s in ("rkc", "waalwijk"))):
+                    candidates.append({key: meta.get(key) for key in
+                                       ("fixture_id", "home", "away", "kickoff", "league", "status_short")})
                 fid = fixture_id(match)
                 if fid:
                     entries[fid][label] = inspect(match)
@@ -98,7 +101,7 @@ def select_entries(root, storage, bucket):
                     if candidate["verified"] and (not prior or
                             stamp(candidate["published_at"]) > stamp(prior["published_at"])):
                         entries[fid]["journal"] = candidate
-    return entries, response["LastModified"].isoformat()
+    return entries, response["LastModified"].isoformat(), candidates
 
 
 def main():
@@ -106,14 +109,14 @@ def main():
         raise SystemExit("The requested fixtures are still prematch")
     storage, bucket = client(fast_restore=True), os.environ["R2_BUCKET"]
     with TemporaryDirectory() as work:
-        entries, modified = select_entries(Path(work), storage, bucket)
+        entries, modified, candidates = select_entries(Path(work), storage, bucket)
     report = {"entries": entries, "published_board_modified": modified,
-              "provider_calls": 0, "checkpoint_writes": 0}
+              "provider_calls": 0, "checkpoint_writes": 0, "candidates": candidates}
     destination = Path("encrypted-review/private-fixture.enc.json")
     encrypt_report(report, Path(__file__).with_name("fixture-study-receiver.pem"), destination)
     encrypted = destination.read_text()
     for offset in range(0, len(encrypted), 900):
-        print("SEALED_EVENING", offset // 900, encrypted[offset:offset+900])
+        print("SEALED_VVV", offset // 900, encrypted[offset:offset+900])
     print("Verified prematch fixtures", sum(any(r["verified"] for r in items.values()) for items in entries.values()),
           "of", len(FIXTURES))
 
