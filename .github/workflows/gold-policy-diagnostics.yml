@@ -1,4 +1,4 @@
-name: Private single-fixture study (read only)
+name: Gold closure coverage (read only)
 on:
   push:
     branches: [study/private-fixture-ascoli-20261208]
@@ -28,7 +28,7 @@ jobs:
           python-version: '3.11'
       - name: Install existing audit dependencies
         run: python -m pip install 'boto3>=1.42,<2' 'requests>=2.32,<3' ijson==3.6.0 cryptography
-      - name: Read and seal only the requested started fixture
+      - name: Replay saved prematch boards and report aggregate counts
         env:
           PYTHONPATH: src
         run: python auditor/read_fixture_study.py
