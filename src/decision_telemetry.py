@@ -101,7 +101,7 @@ def _basis(pick):
 
 def _check_contracts(picks, counts):
     """Audit the published contracts independently of their ranking, once per fixture."""
-    from v7_decision import (GG_BOTH, GOAL, UNDER25_CONFLICTS, UNDER25_FT, UNDER35_FT,
+    from v7_decision import (GG, GG_BOTH, GOAL, UNDER25_CONFLICTS, UNDER25_FT, UNDER35_FT,
                              _coherence_spec, _result_sign, compatible, market_id)
     if len(picks) != 3:
         counts['unchecked'] += 1
@@ -126,6 +126,9 @@ def _check_contracts(picks, counts):
     counts['under25_high'] += UNDER25_FT in contracts and bool(contracts & UNDER25_CONFLICTS)
     counts['under35_four'] += UNDER35_FT in contracts and bool(contracts & {GOAL['over35_ft'], GG_BOTH})
     counts['no_joint_win'] += impossible
+    counts['under25_ft'] += UNDER25_FT in contracts
+    counts['over15_pt'] += GOAL['over15_ht'] in contracts
+    counts['gg_pt'] += GG in contracts
 
 
 def _count_by_match_state(match, picks, as_of, counts):
@@ -226,6 +229,9 @@ def format_daily_count(day, counts):
         f"PREMATCH_NO_TRIAD={counts.get('prematch_no_triad', 0)} PREMATCH_OLD_POLICY={counts.get('prematch_old_policy', 0)} "
         f"PREMATCH_FIELD_MEASURED={counts.get('prematch_field_measured', 0)} "
         f"PREMATCH_NO_JOINT_WIN={counts.get('prematch_no_joint_win', 0)} "
+        f"PREMATCH_UNDER25_FT={counts.get('prematch_under25_ft', 0)} "
+        f"PREMATCH_OVER15_PT={counts.get('prematch_over15_pt', 0)} "
+        f"PREMATCH_GG_PT={counts.get('prematch_gg_pt', 0)} "
         f"STARTED={counts.get('started', 0)} STARTED_NO_JOINT_WIN={counts.get('started_no_joint_win', 0)} "
         f"OTHER={counts.get('other', 0)} OTHER_NO_JOINT_WIN={counts.get('other_no_joint_win', 0)} "
         f"NO_TRIAD={counts.get('no_triad', 0)}"

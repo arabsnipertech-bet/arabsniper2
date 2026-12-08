@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from v7_decision import (BOTH_GOALS, GG, GG_BOTH, GG_CARRY, GG_FT, GG_SH, GOAL,
                          NO_GOAL_FT, OVER_CARRY, RESULTS, UNDER15_FT, UNDER25_FT,
                          UNDER35_FT, SIGNAL_ROLES, TRACK_PAIR_POLICY, _hard_safety_reasons,
-                         _origin_for_candidate, _studio_quality_allowed, _triad_certification,
+                         _choice_reason, _origin_for_candidate, _studio_quality_allowed, _triad_certification,
                          capture, elect_two_track_slots, is_coherent_with_selected)
 from decision_telemetry import _check_contracts, _count_by_match_state
 from lateral_matrix import market_id, specification
@@ -448,6 +448,78 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
         shot = picks['high_odds_shot']
         self.assertEqual((shot['event'], shot['origin']), (RESULTS['2'], 'STUDIO'))
         self.assertEqual(shot['decision']['reason'], 'calo_esito_documentato_in_gara_chiusa')
+
+    def test_amarante_price_needs_evidence_on_the_ft_total(self):
+        # The screenshot documents the two prices and probabilities, not the Under trajectory.
+        # Test each possible trajectory against the same quoted contract, without using the result.
+        ctx = paths('NEUTRA', lambda_ft=2.59, market_verdict='RIALZO_CHIUSURA',
+                    neutral=False, favorite_odd=1.96)
+        home = quote(RESULTS['1'], 1.96, probability=.50, edge=1.3, margin=4.9, rise=-2.0)
+        halfrise = quote(GOAL['over15_ht'], 2.80, rise=5.0)
+        def election(under_move, over_move, probability=.521):
+            return selected([home, halfrise,
+                             quote(UNDER25_FT, 1.85, probability=probability, edge=.8,
+                                   margin=5.3, rise=under_move),
+                             quote(GOAL['over25_ft'], 1.99, rise=over_move)], **ctx)
+        for under_move, over_move in ((0., 0.), (None, 0.), (.5, 5.)):
+            with self.subTest(under=under_move, over=over_move):
+                picks = election(under_move, over_move)
+                self.assertEqual(picks['most_probable']['event'], RESULTS['1'])
+                self.assertNotIn(UNDER25_FT, [pick['event'] for pick in picks.values()])
+        for under_move, over_move, reason in ((-1., 0., 'calo_under25_ft'),
+                                               (0., 5., 'rialzo_over25_ft')):
+            with self.subTest(reason=reason):
+                under = next(p for p in election(under_move, over_move).values() if p['event'] == UNDER25_FT)
+                self.assertEqual(under['origin'], 'PREVALENZA_MERCATO')
+                self.assertEqual(under['decision']['under25_evidence'], reason)
+                self.assertIn('2,5 FT', _choice_reason(under['origin'], **ctx, decision=under['decision']))
+        valuable = election(0., 0., probability=.56)['recommended_alternative']
+        self.assertEqual((valuable['event'], valuable['origin']), (UNDER25_FT, 'STUDIO'))
+        self.assertEqual(valuable['decision']['reason'], 'chiusura_non_confermata_sulla_linea_ft')
+
+    def test_replaced_or_unpriced_opposite_cannot_accredit_the_under(self):
+        ctx = paths('GARA_CHIUSA', market_verdict='RIALZO_CHIUSURA', neutral=False)
+        under = quote(UNDER25_FT, 1.85, probability=.52, edge=1.5)
+        key, opposite = quote(GOAL['over25_ft'], 1.99, rise=6.)
+        for unusable in ({**opposite, 'odd': None}, {**opposite, 'price_replaced_by': 'other'},
+                         {**opposite, 'confirmation': {'opening_delta_pct': 6., 'value_qualified': True}}):
+            with self.subTest(odd=unusable['odd'], replaced=unusable.get('price_replaced_by')):
+                pick = selected([under, (key, unusable)], **ctx)['most_probable']
+                self.assertIsNone(pick['key'])
+
+    def test_first_half_study_needs_its_own_price_statistics_and_current_oci(self):
+        ctx = paths('NEUTRA', market_verdict='RIALZO_CHIUSURA', neutral=False)
+        for event, price, role in ((GG, 5., 'high_odds_shot'), (GOAL['over15_ht'], 2.75, 'recommended_alternative')):
+            with self.subTest(event=event):
+                key, row = quote(event, price, statistics=1/price+.02, rise=-3.)
+                row['features']['oci_state'] = 'current'
+                def elect(item, extra=()):
+                    return selected([(key, item), *extra], **ctx)[role]
+                study = elect(row)
+                self.assertEqual((study['event'], study['origin']), (key, 'STUDIO'))
+                self.assertEqual(study['decision']['reason'], 'calo_primo_tempo_documentato')
+                self.assertIn('primo tempo', _choice_reason('STUDIO', **ctx, decision=study['decision']))
+                for changed in ({'statistics': 1/price}, {'statistics': None}, {'supported': False},
+                                {'opposite_conflict_flag': True},
+                                {'confirmation': {'opening_delta_pct': None}},
+                                {'features': {**row['features'], 'delta_pct': .1}},
+                                {'features': {**row['features'], 'oci_state': 'historical'}},
+                                {'features': {**row['features'], 'oci': 50.}},
+                                {'features': {**row['features'], 'margin_pct': 8.01}},
+                                {'vs_market_pp': -.01}):
+                    self.assertIsNone(elect({**row, **changed})['key'], changed)
+                if event == GG:
+                    self.assertIsNone(elect(row, [quote(GOAL['over15_ht'], 2.75, rise=5.)])['key'])
+
+    def test_documented_gg_pt_still_needs_one_joint_winning_score(self):
+        ctx = paths('GARA_CHIUSA', market_verdict='RIALZO_CHIUSURA', neutral=False)
+        gg = quote(GG, 5., statistics=.25, rise=-3.)
+        gg[1]['features']['oci_state'] = 'current'
+        picks = selected([quote(UNDER25_FT, 1.80, probability=.58, rise=-3.),
+                          quote(RESULTS['1'], 2.20, rise=-2.), gg], **ctx)
+        self.assertEqual(picks['most_probable']['event'], UNDER25_FT)
+        self.assertEqual(picks['recommended_alternative']['event'], RESULTS['1'])
+        self.assertEqual(picks['high_odds_shot']['reason'], 'Nessun mercato coerente')
 
     def test_closed_game_needs_its_own_result_evidence_in_both_orientations(self):
         for favorite, opponent in [('1', '2'), ('2', '1')]:

@@ -30,7 +30,8 @@ from v7_confirmation import confirmation, oci_context
 from selected_qualification import (POLICY_ID as SELECTED_BADGE_POLICY, evaluate_selected,
                                     current_pick)
 from two_track_decision import (alignment as decision_alignment, build_field_verdict, classify_market,
-                                candidate_allowed, candidate_decision, RULES_VERSION)
+                                candidate_allowed, candidate_decision, RULES_VERSION,
+                                _delta_values, _healthy, _rising_without_confirmation, _stable_or_down)
 
 GOAL = {
     name: market_id(specification('total', period, 'over', line))
@@ -514,7 +515,7 @@ ACTIVE_MARKET_VERDICTS = {
 STRUCTURAL_FIELD_VERDICTS = {
     'APERTA_EQUILIBRATA', 'RITMO_PT_ALTO', 'DOMINIO_FAVORITA', 'GARA_CHIUSA',
 }
-TRACK_PAIR_POLICY = 'V7_TRIAD_PAIRED_PATHS_20261208_V1'
+TRACK_PAIR_POLICY = 'V7_TRIAD_PAIRED_PATHS_20261208_V2'
 
 
 def _role_in_band(role, event, odd):
@@ -611,6 +612,55 @@ def _documented_underdog_in_closure(event, row, market):
             and confirmation.get('direction') == 'down' and confirmation.get('value_qualified') is True)
 
 
+def _with_closure_sources(market, records):
+    """Keep the priced contracts behind the match-level closing signal."""
+    if market.get('verdict') != 'RIALZO_CHIUSURA' or 'closure_sources' in market:
+        return market
+    sources = set()
+    for key, row in records.items():
+        event = row.get('price_upgrade_control_market') or key
+        if (event in (GOAL['over25_ft'], GG_FT, GOAL['over15_ht'])
+                and not row.get('price_replaced_by') and finite(row.get('odd'))
+                and row['odd'] > 1 and _rising_without_confirmation(row)):
+            sources.add(event)
+    return {**market, 'closure_sources': sorted(sources)}
+
+
+def _own_price_falling(row):
+    opening = (row.get('confirmation') or {}).get('opening_delta_pct')
+    return finite(opening) and opening < 0 and _stable_or_down(row)
+
+
+def _under25_market_evidence(row, market):
+    if _own_price_falling(row):
+        return 'calo_under25_ft'
+    if GOAL['over25_ft'] in market.get('closure_sources', ()) and not any(v > 0 for v in _delta_values(row)):
+        return 'rialzo_over25_ft'
+    return None
+
+
+def _documented_first_half_in_closure(event, row, market):
+    """A closed FT outlook can still allow a separately evidenced first-half study."""
+    if (event not in (GG, GOAL['over15_ht']) or market.get('verdict') != 'RIALZO_CHIUSURA'
+            or GOAL['over15_ht'] in market.get('closure_sources', ())):
+        return False
+    stats, odd = row.get('statistics'), row.get('odd')
+    return (row.get('supported') is True and finite(stats) and 0 < stats <= 1
+            and finite(odd) and odd > 1 and stats * odd > 1
+            and not row.get('opposite_conflict_flag')
+            and _own_price_falling(row) and _healthy(row)
+            and (row.get('features') or {}).get('oci_state') in ('current', 'neutral'))
+
+
+def _line_decision(role, event, row, field, market):
+    decision = candidate_decision(role, event, row, field, market)
+    if (event == UNDER25_FT and market.get('verdict') == 'RIALZO_CHIUSURA'
+            and not _under25_market_evidence(row, market)):
+        return {**decision, 'allowed': False, 'decision_basis': 'NO_BET',
+                'reason': 'chiusura_non_confermata_sulla_linea_ft'}
+    return decision
+
+
 def _market_coherent(role, event, row, market):
     try:
         spec = json.loads(event) if isinstance(event, str) else event
@@ -621,7 +671,7 @@ def _market_coherent(role, event, row, market):
     favorite = (market.get('favorite') or {}).get('side')
     if verdict == 'RIALZO_CHIUSURA':
         return (kind == 'result' and period == 'ft' and side == favorite
-                or kind == 'total' and period == 'ft' and side == 'under' and line == 2.5)
+                or event == UNDER25_FT and bool(_under25_market_evidence(row, market)))
     if verdict == 'DOMINIO_SENSO_UNICO':
         return (kind == 'result' and period == 'ft' and side == favorite
                 or kind == 'total' and period == 'ft' and side == 'over' and line == 2.5
@@ -662,7 +712,9 @@ def _field_coherent(role, event, row, field):
 
 
 def _origin_for_candidate(role, event, row, field, market):
-    decision = candidate_decision(role, event, row, field, market)
+    decision = _line_decision(role, event, row, field, market)
+    if event == UNDER25_FT and market.get('verdict') == 'RIALZO_CHIUSURA':
+        decision['under25_evidence'] = _under25_market_evidence(row, market)
     basis = decision.get('decision_basis')
     market_support = _market_coherent(role, event, row, market)
     if decision.get('allowed') is True and basis == 'CONVERGENZA' and market_support:
@@ -681,8 +733,13 @@ def _origin_for_candidate(role, event, row, field, market):
         decision = {**decision, 'decision_basis': 'PREVALENZA_CAMPO',
                     'reason': 'coerente_con_struttura_campo'}
         return 'PREVALENZA_CAMPO', decision
-    reason = ('calo_esito_documentato_in_gara_chiusa' if _documented_underdog_in_closure(event, row, market)
-              else 'copertura_studio')
+    reason = 'copertura_studio'
+    if _documented_underdog_in_closure(event, row, market):
+        reason = 'calo_esito_documentato_in_gara_chiusa'
+    elif _documented_first_half_in_closure(event, row, market):
+        reason = 'calo_primo_tempo_documentato'
+    elif decision.get('reason') == 'chiusura_non_confermata_sulla_linea_ft':
+        reason = decision['reason']
     return 'STUDIO', {'allowed': True, 'decision_basis': 'STUDIO', 'reason': reason,
                       'field_accreditation': decision.get('field_accreditation'),
                       'market_accreditation': decision.get('market_accreditation')}
@@ -775,7 +832,8 @@ def _fits_strong_market(event, row, market):
         return (sign == (market.get('favorite') or {}).get('side')
                 or _documented_underdog_in_closure(event, row, market))
     if verdict == 'RIALZO_CHIUSURA':
-        return (kind, side) in (('total', 'under'), ('btts', 'no'))
+        return ((kind, side) in (('total', 'under'), ('btts', 'no'))
+                or _documented_first_half_in_closure(event, row, market))
     # Favorite dominance with the FT Over holding, without requiring the underdog to score.
     return (kind, side) in (('total', 'over'), ('btts', 'no')) or event in (BOTH_GOALS, OVER_CARRY)
 
@@ -822,7 +880,8 @@ def _track_pair(role, candidates, field, market):
 
 def elect_two_track_slots(records, rates, favorite, decision_paths, *, preferences=None, certify_candidate=None):
     """Fix the roles in order, ranking only distinct, compatible executable contracts."""
-    field, market = decision_paths['field'], decision_paths['market']
+    field = decision_paths['field']
+    market = _with_closure_sources(decision_paths['market'], records)
     current_prices = [v for v in (favorite, (market.get('favorite') or {}).get('odd')) if finite(v) and v > 1]
     guard_market = {**market, 'favorite': {'odd': min(current_prices)}} if current_prices else market
     selected, used = {}, set()
@@ -880,8 +939,12 @@ def elect_two_track_slots(records, rates, favorite, decision_paths, *, preferenc
                 origin = 'PREVALENZA_CAMPO' if winner == 'campo' else 'PREVALENZA_MERCATO'
                 decision = {**decision, 'allowed': True, 'decision_basis': origin,
                             'reason': 'confronto_storico_appaiato', 'track_history': history}
-            if origin == 'STUDIO' and not _studio_quality_allowed(event, row):
-                continue
+            if origin == 'STUDIO':
+                if not _studio_quality_allowed(event, row):
+                    continue
+                if (decision['reason'] == 'chiusura_non_confermata_sulla_linea_ft'
+                        and not (finite(row.get('ev')) and row['ev'] > 0)):
+                    continue
             edge, ev, probability = row.get('vs_market_pp'), row.get('ev'), row.get('calibrated')
             stats, fair = row.get('statistics'), row.get('fair')
             if origin == 'CONVERGENZA_AB':
@@ -1967,6 +2030,11 @@ def _choice_reason(origin, field, market, decision):
     def title(verdict):
         return verdict.replace('_', ' ').lower()
     a, b = title(field['verdict']), title(market['verdict'])
+    evidence = decision.get('under25_evidence')
+    if evidence and origin in ('CONVERGENZA_AB', 'PREVALENZA_MERCATO') and not decision.get('track_history'):
+        reason = ('La quota dell’Under 2,5 FT è in calo.' if evidence == 'calo_under25_ft'
+                  else 'L’Over 2,5 FT è in rialzo senza conferma sulla stessa linea gol.')
+        return reason + (' Anche il Campo indica gara chiusa.' if origin == 'CONVERGENZA_AB' else '')
     if origin == 'CONVERGENZA_AB':
         if decision.get('reason') == 'convergenza_sulla_linea_secondo_tempo':
             return 'La statistica del secondo tempo sostiene la quota. Il mercato conferma i gol e la linea ST è stabile o in calo.'
@@ -1981,6 +2049,10 @@ def _choice_reason(origin, field, market, decision):
         return f'Scenario statistico: {a}, con mercato stabile.'
     if decision.get('reason') == 'calo_esito_documentato_in_gara_chiusa':
         return 'La quota della sfavorita è in calo e supera la verifica di valore V7. La vittoria è compatibile con pochi gol.'
+    if decision.get('reason') == 'calo_primo_tempo_documentato':
+        return 'La quota del primo tempo è in calo. La probabilità statistica del periodo supera la soglia richiesta dalla quota.'
+    if decision.get('reason') == 'chiusura_non_confermata_sulla_linea_ft':
+        return 'Studio con valore atteso positivo alla quota offerta e riscontri incompleti sulla linea 2,5 FT.'
     if (market.get('accreditation') or {}).get('grade') == 'FORTE':
         return f'Studio coerente con {b}. Vantaggio sul fair non negativo e aggio entro l’8%.'
     return 'Studio: quota in fascia, vantaggio sul fair non negativo e aggio entro l’8%.'
@@ -2024,7 +2096,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         row['tier'] = 'BLU'
         row['confirmation'] = confirmation(spec,row,source,as_of,kickoff)
     field_path = _prematch_field(assessment, as_of)
-    market_path = classify_market(records)
+    market_path = _with_closure_sources(classify_market(records), records)
     field_path['captured_at'] = utc(as_of)
     market_path['captured_at'] = utc(as_of)
     decision_paths = {'version': RULES_VERSION, 'election_policy': TRACK_PAIR_POLICY,
@@ -2039,8 +2111,8 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         row['decision_alignment'] = decision_paths['alignment']
         row['field_accreditation'] = field_path.get('accreditation')
         row['market_accreditation'] = market_path.get('accreditation')
-        decisions = [candidate_decision(role, row.get('price_upgrade_control_market') or key,
-                                        row, field_path, market_path)
+        decisions = [_line_decision(role, row.get('price_upgrade_control_market') or key,
+                                    row, field_path, market_path)
                      for role in SIGNAL_ROLES]
         row['two_track_convergent'] = any(result.get('allowed') is True
                                           and result.get('decision_basis') == 'CONVERGENZA'
