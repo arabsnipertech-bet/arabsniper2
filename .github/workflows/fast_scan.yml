@@ -57,6 +57,7 @@ on:
       - 'src/market_scope.py'
       - 'src/proposal_stability.py'
       - 'src/v7_decision.py'
+      - 'src/two_track_decision.py'
       - 'src/decision_telemetry.py'
   schedule:
     # Every 90 minutes, 06:00-22:30 Europe/Rome.

@@ -2,7 +2,7 @@
 import json
 from math import isfinite
 
-RULES_VERSION = 'V7_TWO_TRACK_ACCREDITATION_20261207_V2'
+RULES_VERSION = 'V7_TWO_TRACK_ACCREDITATION_20261208_V3'
 NO_DATA = 'DATI_INSUFFICIENTI'
 
 
@@ -421,9 +421,6 @@ def candidate_decision(role, event, row, field, market):
     margin, oci = features.get('margin_pct'), features.get('oci')
     if not finite(margin) or not 0 <= margin <= 8:
         return {'allowed': False, 'decision_basis': 'NO_BET', 'reason': 'aggio_fuori_soglia'}
-    # ST markets are never used as an automatic replacement for a missing FT/PT signal.
-    if period == 'sh':
-        return {'allowed': False, 'decision_basis': 'NO_BET', 'reason': 'mercato_secondo_tempo_escluso'}
     weak = field.get('weaker_side_lambda')
     favorite = market.get('favorite') or {}
     weak_favorite = (finite(favorite.get('odd')) and favorite['odd'] <= 1.45
@@ -466,7 +463,19 @@ def candidate_decision(role, event, row, field, market):
     field_support = _supports_field(role, spec, row, field, edge, market)
     market_support = _supports_market(role, spec, row, field, market, edge)
 
-    if role == 'high_odds_shot':
+    if period == 'sh':
+        # A match-wide goal signal alone does not accredit a second-half price.
+        gg = kind == 'btts' and side == 'yes'
+        st_goal = gg or (kind == 'total' and side == 'over' and line in (1.5, 2.5))
+        st_history = (row.get('history_support') or {}).get('periods') or {}
+        probability = row.get('statistics')
+        allowed = (st_goal and basis == 'CONVERGENZA' and market.get('verdict') == 'CONFERMA_GOL'
+                   and not (gg and finite(favorite.get('odd')) and favorite['odd'] <= 1.35)
+                   and row.get('supported') is True and st_history.get('sh') == 'supported'
+                   and finite(field.get('lambda_st')) and field['lambda_st'] > 0
+                   and finite(probability) and 0 < probability <= 1 and probability * row['odd'] >= 1
+                   and _healthy(row) and _stable_or_down(row))
+    elif role == 'high_odds_shot':
         if kind == 'result' and period == 'ft' and side in ('1', '2'):
             allowed = (3.00 <= row['odd'] <= 7.50 and row.get('supported') is True
                        and finite(edge) and edge >= 0 and field.get('field_winner') == side
@@ -500,6 +509,8 @@ def candidate_decision(role, event, row, field, market):
             if basis == 'PREVALENZA_MERCATO' else field_support and market_support
 
     reason = 'supporto_' + basis.lower() if allowed else 'mercato_non_coerente_con_il_binario_accreditato'
+    if period == 'sh' and allowed:
+        reason = 'convergenza_sulla_linea_secondo_tempo'
     return {'allowed': bool(allowed), 'decision_basis': basis if allowed else 'NO_BET',
             'reason': reason, 'field_accreditation': field_grade,
             'market_accreditation': market_grade, 'concordant_paths': aligned}

@@ -71,14 +71,15 @@ def cached_refresh_safe(paths):
                    'src/v7_recent_selection.py', 'src/v7_over15_deficit.py', 'src/v7_confirmation.py',
                    'src/v7_movement_shadow.py','src/v7_shadow_metrics.py','src/decision_shadow.py',
                    'src/v7_learning.py','src/v7_archive.py','src/selection_studies.py','src/gold_explorer.py',
-                   'src/selected_qualification.py','src/quote_cache.py','src/decision_telemetry.py'}
+                   'src/selected_qualification.py','src/quote_cache.py','src/decision_telemetry.py',
+                   'src/two_track_decision.py'}
     # This migration changes the computed market universe, not the Poisson
     # kernel or source statistics; the dedicated tests require identical core probabilities.
     if 'src/market_scope.py' in paths: price_files.add('src/lateral_matrix.py')
     # A competition change needs a provider schedule fetch: repricing only the
     # old snapshot cannot recover fixtures previously excluded by the whitelist.
     auxiliary = {'.github/workflows/fast_scan.yml', '.github/workflows/night_scan.yml', '.github/workflows/policy_tests.yml',
-                 'src/audit_journal.py',
+                 'src/audit_journal.py', 'src/v7_weight_review.py', '.github/workflows/v7-weight-review.yml',
                  '.github/workflows/publisher-v71.yml',
                  'scripts/check-v7-empirical.py', 'scripts/check-v7-empirical-browser.cjs',
                  'scripts/v7-selection-reliability-preflight.py',

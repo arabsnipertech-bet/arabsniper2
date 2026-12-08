@@ -365,6 +365,30 @@ class TwoTrackTriadRegressionTests(unittest.TestCase):
         self.assertEqual(market_backed_st['event'], GOAL['over25_sh'])
         self.assertEqual(market_backed_st['origin'], 'PREVALENZA_MERCATO')
 
+    def test_second_half_convergence_requires_both_tracks_on_the_quoted_line(self):
+        context = paths(market_verdict='CONFERMA_GOL', neutral=False)
+        context['field']['lambda_st'] = 1.65
+        for event, odd, role in ((GG_SH, 2.30, 'recommended_alternative'),
+                                 (GOAL['over15_sh'], 1.86, 'most_probable'),
+                                 (GOAL['over25_sh'], 4.20, 'high_odds_shot')):
+            with self.subTest(event=event):
+                key, row = quote(event, odd, statistics=.55)
+                row['history_support'] = {'periods': {'ft':'supported', 'ht':'supported', 'sh':'supported'}}
+                def elect(record, ctx=context):
+                    return selected([(key, record)], **ctx)[role]
+                result = elect(row)
+                self.assertEqual(result['origin'], 'CONVERGENZA_AB')
+                self.assertEqual(result['decision']['reason'], 'convergenza_sulla_linea_secondo_tempo')
+                for changed in ({'statistics': None}, {'statistics': 1/odd-.01},
+                                {'history_support': {'periods': {'ft':'supported', 'sh':'limited'}}},
+                                {'supported': False}, {'features': {**row['features'], 'oci': None}},
+                                {'features': {**row['features'], 'delta_pct': 1.0}}):
+                    self.assertNotEqual(elect({**row, **changed})['origin'], 'CONVERGENZA_AB')
+                self.assertNotEqual(elect(row, {**context, 'field': {**context['field'], 'lambda_st': None}})['origin'],
+                                    'CONVERGENZA_AB')
+                self.assertIsNone(elect({**row, 'vs_market_pp': -.1, 'fair': row['calibrated']+.001})['key'])
+                self.assertIsNone(elect({**row, 'features': {**row['features'], 'delta_pct': 4.0}})['key'])
+
     def test_rising_filter_allows_only_explicit_oci_contrarian_gg_pt_niche(self):
         niche = quote(GG, 4.20, probability=.25, edge=1.0, rise=6.0, oci=-50.1)
         context = paths(field_verdict='NEUTRA', market_verdict='SOVRAPREZZO_CONTRARIAN',

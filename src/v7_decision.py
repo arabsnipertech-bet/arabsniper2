@@ -1955,6 +1955,8 @@ def _choice_reason(origin, field, market, decision):
         return verdict.replace('_', ' ').lower()
     a, b = title(field['verdict']), title(market['verdict'])
     if origin == 'CONVERGENZA_AB':
+        if decision.get('reason') == 'convergenza_sulla_linea_secondo_tempo':
+            return 'La statistica del secondo tempo sostiene la quota. Il mercato conferma i gol e la linea ST è stabile o in calo.'
         return f'Campo: {a}. Mercato: {b}.'
     history = decision.get('track_history')
     if history:
