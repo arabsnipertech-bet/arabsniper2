@@ -2072,6 +2072,7 @@ def _choice_reason(origin, field, market, decision):
         support = tracks['field']['state']
         quote_note = {'confirmed': 'La probabilità fair aumenta sulla stessa linea e sullo stesso operatore.',
                       'stable': 'Il fair della linea è stabile negli aggiornamenti confrontabili.',
+                      'volatile': 'Il movimento della linea ha cambiato direzione.',
                       'reference': 'La quota e il fair appartengono allo stesso operatore.'}
         field_note = {'price': 'Il Campo supera la soglia di pareggio della quota.',
                       'fair': 'Il Campo sostiene il fair. La quota resta sotto la soglia di convenienza del Campo.',

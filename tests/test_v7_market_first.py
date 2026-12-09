@@ -109,3 +109,43 @@ class MarketFirstTriad(unittest.TestCase):
         offer(record, GG_FT, 1.65, .71, before=1.80)
         offer(record, GOAL['over15_ht'], 1.65, .68, stats=.63)
         self.assertEqual(choose(record)['most_probable']['event'], GOAL['over15_ht'])
+
+    def test_exact_book_partition_is_a_study_when_campo_is_unavailable(self):
+        record = publication(markets=())
+        row, source = offer(record, GOAL['over15_ht'], 2.10, .45)
+        row['supported'] = False
+        pick = next(c for c in choose(record).values() if c['event'])
+        self.assertEqual(pick['origin'], 'STUDIO')
+        self.assertIsNone(pick['decision']['independent_tracks']['field']['probability'])
+        source.pop('audit_partitions')
+        self.assertTrue(all(c['event'] is None for c in choose(record).values()))
+
+    def test_high_agio_only_survives_when_independent_campo_covers_price(self):
+        record = publication(markets=())
+        row, source = offer(record, GG, 4.0, .28, stats=.32)
+        p = (1 / source['odd']) / 1.1
+        row['fair'] = p
+        source.update(selected_margin_pct=10., selected_market_fair_pct=100*p)
+        pick = choose(record)['high_odds_shot']
+        self.assertEqual(pick['origin'], 'PREVALENZA_CAMPO')
+        row['statistics'] = .23
+        self.assertIsNone(choose(record)['high_odds_shot']['event'])
+
+    def test_verified_recent_window_precedes_the_old_opening(self):
+        record = publication(markets=())
+        row, source = offer(record, GOAL['over15_ht'], 2.08, .51, before=1.90, stats=.53)
+        q0, q1, margin = 2.20, source['odd'], source['selected_margin_pct']
+        source['selected_movement'] = {'observed_from': '2026-12-11T12:46:00+01:00',
+            'observed_to': source['quote_observed_at'], 'reversal': False,
+            'price_reference': {'basis': 'same_book_complete_partition', 'bookmaker_id': source['bookmaker_id'],
+                                'odd_from': q0, 'odd_to': q1, 'margin_from_pct': margin, 'margin_to_pct': margin,
+                                'fair_from': 1/q0/(1+margin/100), 'fair_to': row['fair']}}
+        accepted = next(c for c in choose(record).values() if c['event'])
+        track = accepted['decision']['independent_tracks']['market']
+        self.assertGreater(track['movement_pp'], .5)
+        self.assertLess(track['opening_movement_pp'], -.5)
+        self.assertEqual(accepted['origin'], 'CONVERGENZA_AB')
+        source['selected_movement']['reversal'] = True
+        self.assertEqual(next(c for c in choose(record).values() if c['event'])['origin'], 'PREVALENZA_CAMPO')
+        row['statistics'] = .45
+        self.assertTrue(all(c['event'] is None for c in choose(record).values()))
