@@ -65,6 +65,13 @@ class CachedReleaseGraph(unittest.TestCase):
         self.merge('src/v7_decision.py')
         self.assertTrue(self.workflow_cached())
 
+    def test_gold_studio_reserve_release_uses_only_saved_inputs(self):
+        paths = ['src/refresh_opportunities.py', 'src/gold_triad_reserves.py', 'src/gold_storage.py',
+                 'src/v7_shortlist.py', 'src/gold_shortlist_publication.py', 'src/gold_shortlist_shadow.py',
+                 '.github/workflows/fast_scan.yml', 'scripts/gold-shortlist-online.py', 'web/gold-dashboard-live.html']
+        self.assertTrue(cached_refresh_safe(paths))
+        self.assertFalse(cached_refresh_safe([*paths, 'src/odds_collection.py']))
+
     def test_merged_provider_change_still_requires_collection(self):
         self.merge('src/odds_collection.py')
         self.assertFalse(self.workflow_cached())

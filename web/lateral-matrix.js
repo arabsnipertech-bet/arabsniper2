@@ -211,7 +211,15 @@
  const REASONS={market:'mercato escluso',probability:'stima bassa',price:'quota fuori range',stale:'quota da aggiornare',history:'storico insufficiente',ht_history:'meno di 4 PT per squadra',adapter:'quota da verificare',margin:'aggio oltre limite',edge:'criterio di valore non raggiunto',sensitivity:'criterio prudente non raggiunto',coherence:'stime incoerenti'};
  Object.assign(REASONS,{yield_floor:'quota sotto il minimo previsto',oci_negative:'OCI < −20',odds_rising:'salita quota >2%',suspicious_divergence:'divergenza non confermata',margin_missing:'aggio assente',ht_oci:'OCI PT < +15',structural_missing:'statistiche mancanti',isolated_peak:'media senza ultima <80%',ht_symmetry:'PT asimmetrici',ht_expected:'gol attesi PT bassi',ht_frequency:'frequenza PT <75%',v7_quote_unusable:'quota prematch non verificabile',v7_unavailable:'stima V7 non disponibile'});
  const allowedMatch=m=>m.gold_scope?.allowed===true&&competition.allows(m.gold_scope.policy_id,m.fixture?.country,m.fixture?.league);
- const scopePayload=p=>({...p,matches:(p.matches||[]).filter(allowedMatch),gold_scope:{...(p.gold_scope||{}),ready:acceptedScope(p.gold_scope?.policy_id)}});
+ function scopePayload(p){
+  const report=p._gold_triad_reserves;
+  const fixtures=report?.protocol==='gold-triad-reserves-v1'&&report.date===p.date?report.fixtures:null;
+  const matches=(p.matches||[]).filter(allowedMatch).map(match=>{
+   const slots=fixtures?.[String(match.fixture?.fixture_id)];
+   return slots?{...match,_gold_studio_reserves:{asOf:report.as_of,slots}}:match;
+  });
+  return {...p,matches,gold_scope:{...(p.gold_scope||{}),ready:acceptedScope(p.gold_scope?.policy_id)}};
+ }
  function goalMarket(r){
   const s=r.spec||{};
   if(s.extra!=null)return null;
@@ -1560,6 +1568,24 @@
   return null;
  }
 
+ function studioReserve(match,view,role,commitment){
+  const report=match?._gold_studio_reserves,reserve=report?.slots?.[role];
+  if(!reserve||commitment||reserve.forecast_sha256!==view.v7?.sha256)return '';
+  const now=Date.now(),kickoff=Date.parse(match.fixture?.kickoff),asOf=Date.parse(report.asOf),at=Date.parse(reserve.updated_at);
+  if(!(kickoff===Date.parse(reserve.kickoff)&&at<=asOf&&asOf<=now&&now<kickoff&&
+       now-at<=(kickoff-now<=10800000?3600000:21600000)))return '';
+  const gap=qualifications?.marketGap(role,reserve.model_probability,100*reserve.market_probability,reserve.odd)||'';
+  const evidence=reserve.support==='same_contract'?
+   'Fair della linea '+signed(reserve.fair_move_pp)+' punti':'Scenario di mercato verificato';
+  const price=reserve.price_supported?'Scenario prudente sopra il pareggio':
+   reserve.model_probability<=reserve.break_even?'Stima V7 sotto o al pareggio':'Margine prudente o Campo insufficiente';
+  return '<aside class="mx-studio-reserve" data-studio-reserve="'+esc(role)+'"><small>Riserva Studio · sperimentale</small>'+
+   '<div class="mx-triad-market"><b>'+esc(reserve.label)+'</b><strong>'+num(reserve.odd,2)+'</strong></div>'+
+   '<small>'+esc(reserve.bookmaker)+' · quota rilevata '+triadTime(reserve.updated_at)+'</small>'+
+   '<div class="mx-triad-meta"><span>P V7 '+v7Estimate(reserve.model_probability)+'</span>'+gap+'</div>'+
+   '<small>'+evidence+' · '+price+' · pareggio '+v7Estimate(reserve.break_even)+' · storico '+num(reserve.historical_n,0)+'</small></aside>';
+ }
+
  function triadPanel(view,compact=false,match=null){
   const saved=view.v7?.triad;
   const commitments=view.v7?.triad_commitments||view.commitments||{};
@@ -1590,6 +1616,7 @@
     if(compact&&!tierMatches(state.category,filterTier))return '';
     if(tier==='NO_BET'&&(!p||savedPick?.quote_state==='no_offer')){
      return '<li data-v7-slot="'+role+'" data-level="NO_BET"><div class="mx-triad-heading"><span>'+title+'</span>'+levelBadge('no_bet',BADGES.no_bet)+'</div><small>'+esc(savedPick?.no_bet_reason||'Prezzo sfavorevole')+'</small>'+
+      (compact&&savedPick?.quote_state==='no_offer'?studioReserve(match,view,role,commitment):'')+
       (compact&&match?alternativeChips(match,view,role,official):'')+'</li>';
     }
     const recordedOdd=p?.expired?saved?.[role]?.odd:null;

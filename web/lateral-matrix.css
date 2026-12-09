@@ -313,6 +313,9 @@ body[data-gold-design] .mx-card.mx-compact h3{font-size:21px;margin-bottom:0}
 .mx-level[data-tier=blu]{background:#2563EB;color:#FFFFFF;border-color:#60A5FA}
 .mx-triad,.mx-v7-panel .mx-triad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
 .mx-triad-compact{margin:0 14px 12px}
+.mx-studio-reserve{display:grid;gap:4px;padding:8px 10px;margin:6px 0;border:1px solid #516579;border-radius:8px;background:#23374c33;overflow-wrap:anywhere;min-width:0}
+.mx-studio-reserve>small:first-child{color:#a7d3ee;font-weight:700}
+.mx-studio-reserve strong{font-variant-numeric:tabular-nums}
 .mx-triad li[data-v7-slot]{display:grid;gap:5px;align-content:start;min-width:0;padding:8px 10px;border-radius:7px;overflow-wrap:anywhere}
 .mx-triad li[data-v7-slot=most_probable]{border-left:3px solid #10B981;background:rgba(16,185,129,.10)}
 .mx-triad li[data-v7-slot=recommended_alternative]{border-left:3px solid #F59E0B;background:rgba(245,158,11,.10)}
@@ -473,6 +476,7 @@ body.cockpit[data-gold-ui] .mx-compact-triad>.mx-triad-compact>li[data-v7-slot]{
 }
 body.cockpit[data-gold-ui] .mx-compact-triad>.mx-triad-compact>li[data-v7-slot]:last-child{border-bottom:0}
 body.cockpit[data-gold-ui] .mx-compact-triad .mx-alternative-row{grid-column:1/-1;grid-row:auto}
+body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1}
 @media(max-width:950px){
  body.cockpit[data-gold-ui] .mx-compact-triad>.mx-triad-compact>li[data-v7-slot]{
   grid-template-columns:minmax(95px,1fr) 56px minmax(95px,1fr) 54px minmax(65px,.7fr);gap:4px 7px

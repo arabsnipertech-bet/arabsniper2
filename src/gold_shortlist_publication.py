@@ -11,6 +11,7 @@ from audit_journal import DATED_PREFIX, journal_fields
 from audit_storage import read_store
 from gold_browser_feed import encoded
 from gold_storage import read_checkpoint_object, restore_subset
+from gold_triad_reserves import browser_report, build_report
 from v7_archive import ROME
 from v7_shortlist import (PROTOCOL, REASONS, historical_samples, read_publications,
                           shortlist_from_history, stamp, utc)
@@ -52,7 +53,7 @@ def recent_history(storage, bucket, index, now):
     return samples
 
 
-def reports_for_publication(storage, bucket, root, index, visible, now, *, shadow_reports=None):
+def reports_for_publication(storage, bucket, root, index, visible, now, *, shadow_reports=None, reserves=None):
     latest = {}
     for path in sorted((root/'data').glob(f'{DATED_PREFIX}*_policies.json')):
         fields = journal_fields(path)
@@ -71,7 +72,8 @@ def reports_for_publication(storage, bucket, root, index, visible, now, *, shado
     historic = recent_history(storage, bucket, index, now)
     web_reports = {}
     for day in sorted(latest):
-        report = shortlist_from_history(records, historic, now, date.fromisoformat(day))
+        day_date = date.fromisoformat(day)
+        report = shortlist_from_history(records, historic, now, day_date)
         if shadow_reports is not None:
             shadow_reports[day] = report
         web_reports[day] = {key: report[key] for key in ('protocol', 'status', 'as_of', 'date',
@@ -82,4 +84,12 @@ def reports_for_publication(storage, bucket, root, index, visible, now, *, shado
         web_reports[day]['exclusions'] = [
             {'reason': REASONS[code], 'count': count} for code, count in report['excluded_by_reason'].items()
         ]
+        if reserves is not None:
+            try:
+                reserve = build_report(records, historic, now, day_date)
+                reserves[day] = browser_report(reserve)
+                if shadow_reports is not None:
+                    shadow_reports['reserve:'+day] = reserve
+            except Exception as error:
+                print('Gold Studio reserves deferred: '+type(error).__name__, flush=True)
     return web_reports

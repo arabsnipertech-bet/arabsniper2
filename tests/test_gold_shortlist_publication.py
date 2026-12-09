@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from test_gold_shortlist_shadow import ShadowStore
+from test_gold_triad_reserves import reserve_publication
 from test_v7_shortlist import DAY, NOW, history, publication
 from audit_journal import journal_path
 from audit_storage import write_store
@@ -28,15 +29,17 @@ class GoldShortlistPublication(unittest.TestCase):
             active = publication('visible')
             invisible = publication('outside-gold')
             unrelated = publication('prior-version')
+            reserve = reserve_publication()
             board = {'date': str(DAY), 'matches': [
                 {**active, 'gold_scope': {'allowed': True}}, {**invisible, 'gold_scope': {'allowed': False}},
+                {**reserve, 'gold_scope': {'allowed': True}},
             ]}
             write_store(root/'data'/GOLD[0], board)
             publish(storage, 'test', root)
             self.assertNotIn(CATALOG_FIELD, self.catalog_day(storage))
 
             path = journal_path(root/'data', 'policies', now, str(DAY))
-            write_store(path, {'analysis_updates': {'a': active, 'b': invisible, 'c': unrelated}})
+            write_store(path, {'analysis_updates': {'a': active, 'b': invisible, 'c': unrelated, 'd': reserve}})
             publish(storage, 'test', root)
             empty = self.catalog_day(storage)[CATALOG_FIELD]
             self.assertEqual(empty['proposals'], [])
@@ -59,6 +62,14 @@ class GoldShortlistPublication(unittest.TestCase):
             self.assertIn('_gold_shadow_receipt', catalog)
             self.assertEqual(catalog['_gold_shadow']['pending']['n'], 1)
             self.assertGreater(catalog['_gold_shadow']['observations'], 1)
+            reserves = catalog['_gold_triad_reserves_by_day'][str(DAY)]
+            self.assertEqual(self.catalog_day(storage)['_gold_triad_reserves'], reserves)
+            self.assertEqual(reserves['selected'], 3)
+            raw = json.loads(storage.objects[GOLD[0]])
+            self.assertNotIn('_gold_triad_reserves', raw)
+            self.assertEqual(catalog['_gold_shadow']['reserves']['pending']['n'], 3)
+            original = next(row for row in raw['matches'] if row['fixture']['fixture_id'] == 'reserve')
+            self.assertEqual(original['multimarket']['matrix']['v7']['triad']['most_probable']['tier'], 'NO_BET')
 
             cache = storage.objects[HISTORY_CACHE]
             index = previous_manifest(storage, 'test')

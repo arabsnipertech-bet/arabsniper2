@@ -68,6 +68,21 @@ const checkpoint = (stage, details = {}) => console.log('GOLD_SHORTLIST_CHECK '+
         proposals:report.proposals, pending:report.pending.n, closed:report.closed.n, clv_n:report.clv.n,
         matched_n:report.matched.n, excluded_matched_n:report.excluded_matched.n});
     }
+    if (session.verify_reserves) {
+      const report = catalog._gold_triad_reserves_by_day?.[today];
+      assert.equal(report?.protocol, 'gold-triad-reserves-v1');
+      assert(Date.parse(report.as_of) >= Date.parse(session.release_after), 'Reserve report precedes release');
+      assert.match(report.sha256, /^[a-f0-9]{64}$/);
+      const banner = page.locator('#goldReserves');
+      await banner.waitFor({state:'visible', timeout:95000});
+      assert.equal(await banner.getAttribute('data-report-hash'), report.sha256);
+      assert.equal(await banner.getAttribute('data-count'), String(report.selected));
+      assert.match(await banner.innerText(), report.selected ? /Riserve Studio/ : /Nessuna riserva coerente/);
+      assert(catalog._gold_shadow?.reserves, 'Missing reserve tracking');
+      checkpoint('studio_reserves_received_and_rendered', {as_of:report.as_of, sha256:report.sha256,
+        selected:report.selected, prudent:report.prudent, fixtures:Object.keys(report.fixtures).length,
+        shadow_observations:catalog._gold_shadow.reserves.observations});
+    }
     for (const width of [1440, 390]) {
       await page.setViewportSize({width,height:960});
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));

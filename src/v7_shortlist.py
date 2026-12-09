@@ -230,7 +230,7 @@ def field_evidence(v7):
             'opponent_strength': 'unavailable', 'opponent_strength_adjusted': False}
 
 
-def publication_fingerprint(record, snapshot):
+def publication_fingerprint(record, snapshot, *, all_markets=False):
     """Compare only prematch evidence used by the report when publications tie."""
     matrix = record['multimarket']['matrix']
     targets = {market.get('source_market_id') for key, market in (snapshot.get('markets') or {}).items()
@@ -240,13 +240,14 @@ def publication_fingerprint(record, snapshot):
               'quote_executable', 'quote_observed_at', 'provider_updated_at', 'selected_margin_pct',
               'selected_market_fair_pct', 'probability_model', 'prematch_stable', 'selected_movement',
               'paired_books', 'agreeing_books', 'persistence')
-    source_rows = [{key: row.get(key) for key in fields} for row in matrix.get('rows', []) if row['id'] in targets]
+    source_rows = [{key: row.get(key) for key in fields} for row in matrix.get('rows', [])
+                   if all_markets or row['id'] in targets]
     return fingerprint({'forecast': snapshot['sha256'], 'fixture': record['fixture'],
                         'sources': sorted(fingerprint(row) for row in source_rows),
                         'observations': record.get('v7_quote_evidence')})
 
 
-def forecast_candidates(records, now, day):
+def forecast_candidates(records, now, day, *, all_markets=False):
     eligible, kickoffs = defaultdict(list), defaultdict(set)
     for record in records:
         if not record.get('publication_snapshot') or record.get('retrospective'):
@@ -267,7 +268,8 @@ def forecast_candidates(records, now, day):
         at, captured = max((a, c) for a, c, _, _ in group)
         newest = [(r, s) for a, c, r, s in group if (a, c) == (at, captured)]
         record, snapshot = newest[0]
-        if len(kickoffs[fid]) != 1 or (len(newest) > 1 and len({publication_fingerprint(r, s) for r, s in newest}) != 1):
+        if len(kickoffs[fid]) != 1 or (len(newest) > 1 and len({publication_fingerprint(r, s, all_markets=all_markets)
+                                                            for r, s in newest}) != 1):
             reason = 'ambiguous_kickoff' if len(kickoffs[fid]) != 1 else 'conflicting_publications'
             match = min((r['fixture'].get('match') or '' for r, _ in newest))
             yield None, None, {'fixture_id': fid, 'match': match, 'reason': reason}

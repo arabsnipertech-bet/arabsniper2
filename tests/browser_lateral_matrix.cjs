@@ -645,10 +645,17 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    }finally{await check.close();}
   }
   const unavailable=structuredClone(activePayload);
-  for(const role of Object.keys(unavailable.matches[0].multimarket.matrix.v7.triad)){
-   unavailable.matches[0].multimarket.matrix.v7.triad[role]={tier:'NO_BET',market_id:null,playable:false,
+  const prematch=unavailable.matches[0], savedV7=prematch.multimarket.matrix.v7;
+  for(const role of Object.keys(savedV7.triad)){
+   savedV7.triad[role]={tier:'NO_BET',market_id:null,playable:false,
     quote_state:'no_offer',no_bet_reason:'Nessuna quota in fascia'};
   }
+  savedV7.sha256='a'.repeat(64);
+  const reserve={forecast_sha256:savedV7.sha256,kickoff:prematch.fixture.kickoff,label:'Over 1,5 PT',odd:2.05,
+   bookmaker:'Operatore <b>di prova</b>',updated_at:savedV7.captured_at,model_probability:.48,market_probability:.47,
+   break_even:1/2.05,prudent_edge_pp:-1.6,support:'same_contract',fair_move_pp:1.2,price_supported:false,historical_n:12};
+  unavailable._gold_triad_reserves={protocol:'gold-triad-reserves-v1',date:unavailable.date,as_of:savedV7.captured_at,
+   fixtures:{[prematch.fixture.fixture_id]:{recommended_alternative:reserve}}};
   for(const width of [390,1280]){
    const noOfferPage=await matrixPage(browser,unavailable,{viewport:{width,height:844}});
    try{
@@ -659,6 +666,18 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
      assert.match(await slot.innerText(),/Nessuna quota in fascia/);
      assert.doesNotMatch(await slot.innerText(),/Quota da aggiornare|In attesa di una singola/);
     }
+    const shown=slots.locator('[data-studio-reserve]');
+    assert.equal(await shown.count(),1);
+    assert(await shown.getByText('Riserva Studio · sperimentale').isVisible());
+    assert.match(await shown.innerText(),/Operatore <b>di prova<\/b>/);
+    assert.match(await shown.innerText(),/Stima V7 sotto o al pareggio/);
+    assert(await noOfferPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await noOfferPage.evaluate(fid=>{
+     const saved=currentPayload._gold_triad_reserves.fixtures[fid].recommended_alternative;
+     saved.forecast_sha256='b'.repeat(64);
+     renderMatchResearch(currentPayload);
+    },prematch.fixture.fixture_id);
+    assert.equal(await shown.count(),0,'A stale forecast reference cannot populate the refreshed day');
    }finally{await noOfferPage.close();}
   }
   const historyPayload=structuredClone(activePayload),historyMatch=historyPayload.matches[0];
