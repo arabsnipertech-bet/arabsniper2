@@ -55,7 +55,7 @@ def quote_evidence(source, snapshot):
     cutoff = stamp(snapshot['captured_at'])
     if stamp(source.get('kickoff')) != stamp(snapshot['kickoff']):
         return None
-    groups = {}
+    groups, intermediate = {}, {}
     for name, points in source.get('groups', {}).items():
         samples = []
         for point in points:
@@ -73,9 +73,22 @@ def quote_evidence(source, snapshot):
             # observed price and latest observation for each source per scan.
             samples.sort(key=lambda p: p['at'])
             groups[name] = samples if len(samples) < 2 else [samples[0], samples[-1]]
+            # Keep one extra observed provider point for the markets in the
+            # weekend study. Re-reading a cached price is not a new update.
+            if any(part in name for part in ('|result|ft|', '|total|ht|', '|total|ft|',
+                                             '|asian_total|ht|', '|asian_total|ft|', '|btts|ht|', '|btts|ft|')):
+                distinct = {}
+                for sample in samples:
+                    when = sample['provider_at']
+                    if when and when <= sample['at'] and sample['complete'] is True and sample['executable'] is True:
+                        distinct.setdefault(when, sample)
+                if len(distinct) >= 3:
+                    intermediate[name] = distinct[sorted(distinct)[-2]]
     if not groups:
         return None
     evidence = dict(source='matrix_quotes', captured_at=snapshot['captured_at'], groups=groups)
+    if intermediate:
+        evidence['intermediate'] = intermediate
     return {**evidence, 'sha256': fingerprint(evidence)}
 
 
