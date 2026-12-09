@@ -7,7 +7,7 @@ from v7_probability import finite, movement_relation, price_identity, price_usab
 from v7_patterns import POLICY, cell, certify, pattern, relation
 
 
-MARKET_FIRST_POLICY = 'V7_TRIAD_MARKET_FIRST_20261209_V1'
+MARKET_FIRST_POLICY = 'V7_TRIAD_MARKET_FIRST_20261209_V2'
 MARKET_FIRST_FROM = stamp('2026-12-09T12:00:00+01:00')
 FAIR_MOVE_PP = .5
 
@@ -46,7 +46,7 @@ def goal_balance_blocked(role, event, row, field, market):
 def market_track(source, row, as_of, kickoff):
     """Use the executable operator's own fair price and comparable updates."""
     if (not price_usable(source, as_of, kickoff) or not price_identity(source)
-            or source['odd'] != row.get('odd') or source['selected_margin_pct'] > 8
+            or source['odd'] != row.get('odd')
             or not finite(row.get('fair')) or not isclose(row['fair'], source['selected_market_fair_pct'] / 100,
                                                          abs_tol=1e-8)):
         return None
@@ -54,8 +54,9 @@ def market_track(source, row, as_of, kickoff):
     from v7_shortlist import current_partition, observed_partition
 
     leg = movement_relation(source, as_of)
-    deltas = [leg['fair_delta_pp']] if leg['status'] == 'verified' else []
-    reversal = leg['status'] == 'verified' and (source.get('selected_movement') or {}).get('reversal') is True
+    updated = leg['fair_delta_pp'] if leg['status'] == 'verified' else None
+    reversal = updated is not None and (source.get('selected_movement') or {}).get('reversal') is True
+    earlier_delta, end = None, None
     part = source.get('audit_partitions') or {}
     spec = source.get('spec') or {}
     if part and spec:
@@ -64,14 +65,21 @@ def market_track(source, row, as_of, kickoff):
         end = current_partition(spec, source, {'partitions': part}, at, start)
         opening = observed_partition(part.get('opening') or {}, spec, at, start) if end else None
         if opening and stamp(opening['at']) < stamp(end['at']) and stamp(opening['seen_at']) <= stamp(end['seen_at']):
-            deltas.append(100 * (end['fair'] - opening['fair']))
-    negative = next((v for v in deltas if v <= -FAIR_MOVE_PP), None)
-    positive = next((v for v in deltas if v >= FAIR_MOVE_PP), None)
-    signal = ('opposed' if reversal or negative is not None else 'confirmed' if positive is not None else
-              'stable' if deltas else 'reference')
-    delta = negative if negative is not None else positive if positive is not None else deltas[0] if deltas else None
+            earlier_delta = 100 * (end['fair'] - opening['fair'])
+    # Prefer the verified movement window. The opening is a fallback, not a
+    # second veto on the quote after the market has changed direction.
+    delta = updated if updated is not None else earlier_delta
+    if delta is None:
+        signal = 'reference'
+    elif delta <= -FAIR_MOVE_PP:
+        signal = 'opposed'
+    elif reversal:
+        signal = 'volatile'
+    else:
+        signal = 'confirmed' if delta >= FAIR_MOVE_PP else 'stable'
     return {'state': signal, 'probability': row['fair'], 'movement_pp': delta,
-            'reversal': bool(reversal), 'bookmaker_id': source['bookmaker_id'],
+            'opening_movement_pp': earlier_delta, 'verified_partition': end is not None,
+            'margin_pct': source['selected_margin_pct'], 'reversal': bool(reversal), 'bookmaker_id': source['bookmaker_id'],
             'updated_at': source['provider_updated_at']}
 
 
@@ -106,7 +114,7 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         event = row.get('price_upgrade_control_market') or key
         probability, odd = row.get('calibrated'), row.get('odd')
         if (event not in priority or row.get('price_replaced_by')
-                or not finite(probability) or not 0 < probability <= 1 or row.get('opposite_conflict_flag')):
+                or not finite(probability) or not 0 < probability <= 1):
             continue
         roles = [role for role in SIGNAL_ROLES if market_first_band(role, event, odd)]
         if not roles:
@@ -118,13 +126,15 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         quotes_in_band.update(roles)
         campo = field_track(row, event, field, evidence['probability'])
         move, data = evidence['state'], campo['state']
-        if move == 'opposed' or data == 'opposed':
+        # opposite_conflict_flag is derived from blended V7 EV. It remains in
+        # certification and audit, outside the two independent selection tracks.
+        if move == 'opposed' or data == 'opposed' or ((move == 'volatile' or evidence['margin_pct'] > 8) and data != 'price'):
             continue
         if move == 'confirmed':
             origin = 'CONVERGENZA_AB' if data == 'price' else 'PREVALENZA_MERCATO'
         elif data == 'price':
             origin = 'PREVALENZA_CAMPO'
-        elif (data in ('fair', 'below_fair') or move == 'stable') and event not in (RESULTS['1'], RESULTS['2']):
+        elif (data in ('fair', 'below_fair') or move == 'stable' or evidence['verified_partition']) and event not in (RESULTS['1'], RESULTS['2']):
             origin = 'STUDIO'
         else:
             continue

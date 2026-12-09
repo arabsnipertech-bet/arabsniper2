@@ -91,7 +91,7 @@ def cached_refresh_safe(paths):
                  'src/audit_journal.py', 'src/v7_weight_review.py', '.github/workflows/v7-weight-review.yml',
                  'src/gold_storage.py', 'src/gold_shortlist_publication.py', 'src/v7_shortlist.py',
                  'src/gold_shortlist_shadow.py', 'src/gold_shadow_storage.py', 'src/gold_triad_reserves.py',
-                 'scripts/gold-shortlist-online.py',
+                 'scripts/gold-shortlist-online.py', 'scripts/check-gold-triad-coverage.py',
                  '.github/workflows/publisher-v71.yml',
                  'scripts/check-v7-empirical.py', 'scripts/check-v7-empirical-browser.cjs',
                  'scripts/v7-selection-reliability-preflight.py',

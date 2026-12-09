@@ -94,7 +94,7 @@ const checkpoint = (stage, details = {}) => console.log('GOLD_SHORTLIST_CHECK '+
               meta.result || v7?.status !== 'published') continue;
           counts.fixtures++;
           const paths = v7.decision_paths || {};
-          if (paths.election_policy !== 'V7_TRIAD_MARKET_FIRST_20261209_V1') counts.old_policy++;
+          if (paths.election_policy !== 'V7_TRIAD_MARKET_FIRST_20261209_V2') counts.old_policy++;
           const selected = roles.map(r => v7.triad?.[r]).filter(p => p?.market_id && p.tier !== 'NO_BET' && p.odd > 1);
           counts.full += selected.length === 3 ? 1 : 0;
           counts.priced += selected.length;
