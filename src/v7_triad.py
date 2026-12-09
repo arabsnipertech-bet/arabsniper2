@@ -114,7 +114,7 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         event = row.get('price_upgrade_control_market') or key
         probability, odd = row.get('calibrated'), row.get('odd')
         if (event not in priority or row.get('price_replaced_by')
-                or not finite(probability) or not 0 < probability <= 1 or row.get('opposite_conflict_flag')):
+                or not finite(probability) or not 0 < probability <= 1):
             continue
         roles = [role for role in SIGNAL_ROLES if market_first_band(role, event, odd)]
         if not roles:
@@ -126,6 +126,8 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         quotes_in_band.update(roles)
         campo = field_track(row, event, field, evidence['probability'])
         move, data = evidence['state'], campo['state']
+        # opposite_conflict_flag is derived from blended V7 EV. It remains in
+        # certification and audit, outside the two independent selection tracks.
         if move == 'opposed' or data == 'opposed' or ((move == 'volatile' or evidence['margin_pct'] > 8) and data != 'price'):
             continue
         if move == 'confirmed':

@@ -19,7 +19,7 @@ from v7_shortlist import (
     binary_market, current_partition, evaluate_offer, forecast_candidates, historical_groups,
     paired_move, probability, same_frozen_quote,
 )
-from v7_triad import field_track, goal_balance_blocked, goal_priorities, market_first_active, market_first_band
+from v7_triad import field_track, goal_balance_blocked, goal_priorities, market_first_active, market_first_band, market_track
 
 
 PROTOCOL = 'gold-triad-reserves-v1'
@@ -162,11 +162,19 @@ def studied_fixture(record, snapshot, history, now):
             continue
         row, odd = {**rows[event], 'vs_market_pp': 100 * (rows[event]['calibrated'] - end['fair'])}, end['odd']
         delta, leg = move.get('fair_change_pp'), (move.get('last_leg') or {}).get('fair_delta_pp')
-        if ((finite(delta) and delta <= -FAIR_MOVE_PP) or (finite(leg) and leg <= -FAIR_MOVE_PP)
-                or move.get('reversal') is True or row.get('opposite_conflict_flag')):
-            continue
-        if new_policy and field_track(row, event, field, end['fair'])['state'] == 'opposed':
-            continue
+        if new_policy:
+            track_source = source if source.get('audit_partitions') else {
+                **source, 'audit_partitions': (traces.get(event) or {}).get('partitions')}
+            track = market_track(track_source, row, at, kickoff)
+            if (not track or track['state'] in ('opposed', 'volatile')
+                    or field_track(row, event, field, end['fair'])['state'] == 'opposed'):
+                continue
+            direct = track['state'] == 'confirmed'
+        else:
+            if ((finite(delta) and delta <= -FAIR_MOVE_PP) or (finite(leg) and leg <= -FAIR_MOVE_PP)
+                    or move.get('reversal') is True or row.get('opposite_conflict_flag')):
+                continue
+            direct = finite(delta) and delta >= FAIR_MOVE_PP
         for role in holes:
             if not in_band(role, event, odd):
                 continue
@@ -180,7 +188,6 @@ def studied_fixture(record, snapshot, history, now):
                     or not _fits_strong_market(event, row, guard)
                     or (_rising_at_least_four(row) and not _rising_exception_allowed(role, event, row, guard))):
                 continue
-            direct = finite(delta) and delta >= FAIR_MOVE_PP
             if not direct and not (active and _market_coherent(role, event, row, market)):
                 continue
             pick = {'market_id': event, 'odd': odd, 'probability': row['calibrated'],

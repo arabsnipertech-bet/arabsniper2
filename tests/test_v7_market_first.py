@@ -81,6 +81,16 @@ class MarketFirstTriad(unittest.TestCase):
         source['quote_observed_at'] = '2026-12-11T13:35:00+01:00'
         self.assertTrue(all(c['event'] is None for c in choose(record).values()))
 
+    def test_blended_opposite_ev_cannot_veto_independent_positive_evidence(self):
+        record = publication(markets=())
+        first, _ = offer(record, GOAL['over15_ht'], 2.0, .45, before=2.15, stats=.57)
+        second, _ = offer(record, GG, 4.0, .19, before=4.4, stats=.29)
+        for row in (first, second):
+            row.update(opposite_conflict_flag=True, opposite_ev=.08, ev=-.12)
+        selected = [c for c in choose(record).values() if c['event']]
+        self.assertEqual([c['event'] for c in selected], [GOAL['over15_ht'], GG])
+        self.assertTrue(all(c['origin'] == 'CONVERGENZA_AB' for c in selected))
+
     def test_market_against_and_closure_against_ft_are_not_forced(self):
         record = publication(markets=())
         offer(record, GOAL['over15_ht'], 2.25, .56, before=1.90, stats=.60)

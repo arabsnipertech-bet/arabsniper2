@@ -51,7 +51,7 @@ def exclusions(event, rows, sources, paths, captured, kickoff):
             market = market_track(source, row, captured, kickoff)
             campo = field_track(row, event, paths['field'], row['fair'])
             if row.get('opposite_conflict_flag'):
-                yield 'mercato opposto in conflitto'
+                yield 'veto EV V7 del mercato opposto nella regola precedente'
             elif market is None or market['state'] == 'opposed':
                 yield 'movimento contrario o non verificato'
             elif campo['state'] == 'opposed':
