@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from test_gold_storage import Fake
+from test_gold_shortlist_shadow import ShadowStore
 from test_v7_shortlist import DAY, NOW, history, publication
 from audit_journal import journal_path
 from audit_storage import write_store
@@ -15,8 +15,9 @@ from v7_shortlist import PROTOCOL, stamp
 
 class GoldShortlistPublication(unittest.TestCase):
     def test_from_current_journal_to_private_catalog_and_cache(self):
-        storage = Fake()
+        storage = ShadowStore()
         now = stamp(NOW)
+        storage.when = now
         with TemporaryDirectory() as folder, patch('gold_storage.datetime') as clock:
             root = Path(folder)
             (root/'data').mkdir()
@@ -54,6 +55,10 @@ class GoldShortlistPublication(unittest.TestCase):
             self.assertNotIn(CATALOG_FIELD, json.loads(storage.objects[GOLD[0]]))
             self.assertNotIn('first_half_observations', result)
             self.assertNotIn('excluded', result)
+            catalog = json.loads(storage.objects['arab_quote_model_research.json'])
+            self.assertIn('_gold_shadow_receipt', catalog)
+            self.assertEqual(catalog['_gold_shadow']['pending']['n'], 1)
+            self.assertGreater(catalog['_gold_shadow']['observations'], 1)
 
             cache = storage.objects[HISTORY_CACHE]
             index = previous_manifest(storage, 'test')

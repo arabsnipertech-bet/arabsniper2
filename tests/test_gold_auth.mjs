@@ -90,7 +90,8 @@ test('Shortlist metadata uses only the authenticated, non-cacheable Gold catalog
  const s=setup();
  const catalog='/api/gold-data/arab_quote_model_research.json';
  const reads=[];
- const report={_gold_browser_days:{'arab_quote_day1.json':{_gold_shortlist:{protocol:'v7-weekend-shortlist-v1',proposals:[]}}}};
+ const report={_gold_browser_days:{'arab_quote_day1.json':{_gold_shortlist:{protocol:'v7-weekend-shortlist-v1',proposals:[]}}},
+  _gold_shadow:{protocol:'gold-shortlist-shadow-v1',observations:0}};
  s.env.GOLD_DATA.get=async name=>{reads.push(name);return {body:JSON.stringify(report)};};
  assert.equal((await s.call(catalog)).status,401);
  const session=await s.call('/api/auth/verify-code',await s.issue());
@@ -100,6 +101,7 @@ test('Shortlist metadata uses only the authenticated, non-cacheable Gold catalog
  assert.equal(authorized.headers.get('Cache-Control'),'private, no-store');
  assert.deepEqual(await authorized.json(),report);
  assert.equal((await s.call('/api/gold-data/auditarchive/prematch_2026-12-10_v7.json',null,cookie)).status,404);
+ assert.equal((await s.call('/api/gold-data/state/studies/gold-shortlist-shadow-v1/projection.json.gz',null,cookie)).status,404);
  s.disable();
  assert.equal((await s.call(catalog,null,cookie)).status,403);
  assert.deepEqual(reads,['arab_quote_model_research.json']);

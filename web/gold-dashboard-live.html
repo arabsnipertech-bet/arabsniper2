@@ -761,6 +761,8 @@
     .gold-shortlist h3 { margin: 0 0 6px; font-size: 1rem; }
     .gold-shortlist-choice { padding: 12px 0; border-top: 1px solid var(--border-soft); }
     .gold-shortlist-figures { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--text); font-size: .9rem; }
+    .gold-shadow-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+    .gold-shadow-models > article { padding: 10px; border: 1px solid var(--border-soft); border-radius: 8px; }
     </style>
 <link rel="stylesheet" href="/gold-explorer-qualification.css?v=f1e567c81cdf"></head>
 <body class="cockpit" data-gold-ui="2026-11" data-gold-design="matchroom-v6">
@@ -812,6 +814,10 @@
     <details id="goldShortlist" class="gold-shortlist" hidden>
       <summary id="goldShortlistTitle">Analisi storica sperimentale</summary>
       <div id="goldShortlistBody"></div>
+    </details>
+    <details id="goldShadow" class="gold-shortlist" hidden>
+      <summary>Shadow — risultati osservati</summary>
+      <div id="goldShadowBody"></div>
     </details>
 
     <div class="gold-workspace"><section id="matchResearch" class="ranking-section" aria-live="polite"></section><aside class="gold-reading"><span>IL METODO ARABSNIPER</span><h2>Il movimento è un indizio.<br>Il contesto fa la differenza.</h2><p>Confronta sempre quote, campioni osservati e gol attesi.</p><ol><li>Leggi prima quota osservata e quota attuale.</li><li>Controlla OCI e aggio.</li><li>Apri il cruscotto e confronta i mercati.</li></ol><details id="goldGuide"><summary>Come leggere i dati</summary><p><b>Gol attesi (λ)</b>: stima dei gol nel periodo.</p><p><b>Medie</b>: gol fatti e subiti nelle gare osservate.</p><p><b>Poisson</b>: trasforma i gol attesi in probabilità.</p><p><b>Fair mercato</b>: probabilità delle quote, tolto il margine dello stesso operatore.</p><p><b>OCI</b>: indice del movimento, su scala −100 / +100. Non è una probabilità.</p><p>Le partite osservate con la stella restano salvate per questa sessione. Un dato mancante non vale zero.</p></details></aside></div>
@@ -1399,7 +1405,8 @@
         if(archived?._gold_storage==='arabsniper-gold-pages-v1')archived=await loadJson(null,archived,signal,false);
         if (archived?.history_version === 'gold-history-v1' && archived.date === targetDate && Array.isArray(archived.matches)) {
           const matches=archived.matches.filter(m=>m._gold_history?.auditor_settled===true);
-          if(matches.length||!archived.matches.length)return {payload:{...archived,matches},file:'Archivio Auditor · '+targetDate,shifted:false};
+          if(matches.length||!archived.matches.length)return {
+            payload:{...archived,matches,_gold_shadow:catalog?._gold_shadow},file:'Archivio Auditor · '+targetDate,shifted:false};
         }
         const error = new Error('Archivio di ieri non ancora disponibile. Le analisi non vengono ricostruite dopo i risultati.');
         error.code = 'GOLD_DAY_PENDING';
@@ -1417,7 +1424,9 @@
             new Date(date).toISOString().slice(0, 10) !== date) {
           throw new Error('Data della giornata non valida. Ricarica i dati.');
         }
-        if (date === targetDate) return {payload, file, shifted: slot !== day};
+        if (date === targetDate) return {payload:{...payload,
+          _gold_shortlist:payload._gold_shortlist || catalog?._gold_shortlists?.[date],
+          _gold_shadow:catalog?._gold_shadow}, file, shifted: slot !== day};
         slot += (Date.parse(targetDate) - Date.parse(date)) / 86400000;
       }
       const error = new Error(`Dati del ${formatDateIt(targetDate)} non ancora pubblicati. Ricarica dopo la prossima scansione.`);
@@ -1432,6 +1441,7 @@
       panel.hidden = document.getElementById('app')?.classList?.contains('gold-access-locked') ||
         report?.protocol !== 'v7-weekend-shortlist-v1' || report.date !== payload?.date;
       if (panel.hidden) {
+        if (panel.dataset) delete panel.dataset.reportHash;
         body.innerHTML = '';
         return;
       }
@@ -1465,9 +1475,62 @@
         </article>`;
       }).join('');
       const reasons = report.exclusions.map(item => `<li>${escapeHtml(item.reason)} · ${n(item.count)}</li>`).join('');
+      panel.dataset.reportHash = report.sha256 || '';
       body.innerHTML = `<p>Fotografia prematch del ${time(report.as_of)} (ora italiana) · ${n(report.historical_fixtures)} gare storiche confrontabili. L’analisi è sperimentale e non garantisce risultati.</p>
+        ${report.sha256 ? `<p>Riferimento della fotografia <code>${escapeHtml(report.sha256.slice(0, 12))}</code></p>` : ''}
         ${choices || `<h3>Nessuna scelta qualificata</h3><p>${escapeHtml(report.empty_reason)}</p>`}
         ${reasons ? `<details><summary>Motivi delle esclusioni</summary><ul>${reasons}</ul></details>` : ''}`;
+    }
+
+    function renderGoldShadow(payload) {
+      const panel = document.getElementById('goldShadow');
+      const body = document.getElementById('goldShadowBody');
+      const report = payload?._gold_shadow;
+      panel.hidden = document.getElementById('app')?.classList?.contains('gold-access-locked') ||
+        report?.protocol !== 'gold-shortlist-shadow-v1';
+      if (panel.hidden) {
+        if (panel.dataset) delete panel.dataset.asOf;
+        body.innerHTML = '';
+        return;
+      }
+      const percent = new Intl.NumberFormat('it-IT', {style:'percent', maximumFractionDigits:2});
+      const number = new Intl.NumberFormat('it-IT', {maximumFractionDigits:4});
+      const time = new Intl.DateTimeFormat('it-IT', {timeZone:'Europe/Rome',dateStyle:'short',timeStyle:'short'});
+      const pct = value => Number.isFinite(value) ? percent.format(value) : 'n.d.';
+      const n = value => Number.isFinite(value) ? number.format(value) : 'n.d.';
+      const interval = value => Array.isArray(value) ? `${pct(value[0])} – ${pct(value[1])}` : 'n.d.';
+      const reasons = (counts, label) => {
+        const lines = Object.entries(counts).map(([reason, count]) => `<li>${escapeHtml(reason)} · ${n(count)}</li>`);
+        return lines.length ? `<details><summary>${label}</summary><ul>${lines.join('')}</ul></details>` : '';
+      };
+      const clustered = metric => `IC 95% per partita ${interval(metric.intervals.fixture_id.interval)} · per data ${interval(metric.intervals.date.interval)}`;
+      const models = (comparison, title) => {
+        const names = {campo:'Campo',fair:'Mercato fair',v7:'V7 ufficiale',experimental:'Variante sperimentale'};
+        if (!comparison.n) return `<p>${title} · evidenza insufficiente · 0 contratti abbinabili.</p>`;
+        const values = Object.entries(comparison.models).map(([name, model]) => {
+          const bands = model.calibration_bins.map(b => `<li>${pct(b.lower)}–${pct(b.upper)} · stima ${pct(b.probability)} · esiti ${pct(b.hit_rate)} · n ${n(b.n)}</li>`).join('');
+          const spread = values => Array.isArray(values) ? `${n(values[0])} – ${n(values[1])}` : 'n.d.';
+          return `<article><h3>${names[name]}</h3><p>Brier ${n(model.brier)} · log loss ${n(model.log_loss)}</p>
+            <p>Delta Brier vs fair ${n(model.brier_delta)} · IC 95% per partita ${spread(model.bootstrap?.clusters.fixture_id.intervals.brier_delta)} · per data ${spread(model.bootstrap?.clusters.date.intervals.brier_delta)}.</p>
+            ${bands ? `<details><summary>Calibrazione per fasce</summary><ul>${bands}</ul></details>` : ''}</article>`;
+        });
+        return `<details><summary>${title} · ${n(comparison.n)} contratti su ${n(comparison.fixtures)} partite${comparison.evidence === 'insufficient' ? ' · evidenza insufficiente' : ''}</summary>
+          <div class="gold-shadow-models">${values.join('')}</div></details>`;
+      };
+      panel.dataset.asOf = report.as_of;
+      const {pending, closed, hit_rate: hit, roi, clv} = report;
+      body.innerHTML = `<p>Rilevazione ${time.format(new Date(report.as_of))} (ora italiana) · ultimi ${n(report.window_days)} giorni. Analisi sperimentale a stake unitario virtuale.</p>
+        <p><b>${n(report.proposals)} proposte · ${n(report.fixtures)} partite uniche.</b> Registro ${n(report.observations)} osservazioni, incluse le esclusioni.</p>
+        <h3>Pendenti</h3><p>${n(pending.n)} proposte · ${n(pending.fixtures)} partite.</p>
+        ${reasons(pending.reasons, 'Motivi degli esiti in attesa')}
+        <h3>Chiuse</h3><p>${n(closed.n)} proposte · ${n(closed.fixtures)} partite · ${n(closed.won)} vinte · ${n(closed.lost)} perse · ${n(closed.refunded)} rimborsate · ${n(closed.half_wins)} mezze vincite · ${n(closed.half_losses)} mezze perdite.${closed.evidence === 'insufficient' ? ' Evidenza insufficiente.' : ''}</p>
+        <p>Hit rate ${pct(hit.value)} su ${n(hit.n)} esiti binari · IC 95% ${interval(hit.interval)}.</p>
+        <p>ROI virtuale ${pct(roi.value)} su ${n(roi.n)} quote eseguibili · ${clustered(roi)}.</p>
+        <p>CLV ${pct(clv.value)} su ${n(clv.n)} confronti compatibili · ${clustered(clv)}.</p>
+        ${models(report.matched,'Confronto abbinato sulle proposte')}
+        ${models(report.excluded_matched,'Confronto abbinato sulle escluse')}
+        <p>${n(report.missing_quotes)} quote mancanti · ${n(report.stale_quotes)} quote stantie · ${n(report.incomparable)} movimenti non confrontabili.</p>
+        ${reasons(report.exclusions, 'Motivi delle esclusioni')}`;
     }
 
     async function loadCurrentDay(options = {}) {
@@ -1485,6 +1548,7 @@
       if (!preservePosition || currentPayload?.date !== targetDate) {
         currentPayload = null;
         renderGoldShortlist(null);
+        renderGoldShadow(null);
         currentMatches = [];
         filteredMatches = [];
         closeDetail();
@@ -1513,6 +1577,7 @@
         if(window.ArabMatrix)payload=window.ArabMatrix.scopePayload(payload);
         currentPayload = payload;
         renderGoldShortlist(payload);
+        renderGoldShadow(payload);
         if(day!==0)window.ArabLive?.poll();
         renderMarketRankings(payload);
         renderMatchResearch(payload);
@@ -1541,6 +1606,7 @@
         }
         currentPayload = null;
         renderGoldShortlist(null);
+        renderGoldShadow(null);
         currentMatches = [];
         filteredMatches = [];
         const pending = err.code === 'GOLD_DAY_PENDING';
@@ -2795,6 +2861,7 @@
     window.addEventListener('gold-access-expired',()=>{
       loadJson.pageCache?.clear();resetGoldCatalog();currentPayload=null;currentMatches=[];filteredMatches=[];
       renderGoldShortlist(null);
+      renderGoldShadow(null);
       document.getElementById('detailOverlay').classList.remove('show');
       for(const dialog of document.querySelectorAll('dialog.mx-modal[open]'))dialog.close();
     });

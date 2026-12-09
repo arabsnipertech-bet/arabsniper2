@@ -27,24 +27,47 @@ const checkpoint = (stage, details = {}) => console.log('GOLD_SHORTLIST_CHECK '+
       origin+'/api/gold-data/arab_quote_model_research.json') && response.status() === 200, {timeout:100000});
     await page.goto(origin+'/gold-dashboard-live', {waitUntil:'domcontentloaded'});
     checkpoint('page_opened');
-    const { _gold_browser_days: days } = await (await catalogResponse).json();
+    const catalog = await (await catalogResponse).json();
     const today = await page.evaluate(() => calendarDate());
-    const report = Object.values(days).find(board => board.date === today)?._gold_shortlist;
+    const report = catalog._gold_shortlists?.[today] ||
+      Object.values(catalog._gold_browser_days).find(board => board.date === today)?._gold_shortlist;
     assert.equal(report?.protocol, 'v7-weekend-shortlist-v1');
     assert(Date.parse(report.as_of) >= Date.parse(session.release_after), 'Report precedes release');
     assert(report.proposals.length <= 3);
     checkpoint('private_report_received', {date:report.date, as_of:report.as_of, choices:report.proposals.length,
-      historical_fixtures:report.historical_fixtures, excluded:report.exclusions.reduce((n,r)=>n+r.count,0)});
+      sha256:report.sha256, historical_fixtures:report.historical_fixtures, excluded:report.exclusions.reduce((n,r)=>n+r.count,0)});
 
     const panel = page.locator('#goldShortlist');
     await panel.waitFor({state:'visible', timeout:95000});
     await page.locator('#goldShortlistTitle').click();
+    assert.equal(await panel.getAttribute('data-report-hash'), report.sha256);
     assert.match(await panel.innerText(), /Analisi storica sperimentale/);
     assert.equal(await panel.locator('.gold-shortlist-choice').count(), report.proposals.length);
-    if (!report.proposals.length) assert(await panel.getByText('Nessuna scelta qualificata').isVisible());
+    if (!report.proposals.length) {
+      assert(await panel.getByText('Nessuna scelta qualificata').isVisible());
+      if (report.exclusions.length) {
+        await panel.getByText('Motivi delle esclusioni').click();
+        assert.equal(await panel.locator('li').count(), report.exclusions.length);
+      }
+    }
     const timeLabel = new Intl.DateTimeFormat('it-IT', {timeZone:'Europe/Rome',dateStyle:'short',timeStyle:'short'})
       .format(new Date(report.as_of));
     assert((await panel.textContent()).includes(timeLabel));
+    if (session.verify_shadow) {
+      const report = catalog._gold_shadow;
+      assert.equal(report?.protocol, 'gold-shortlist-shadow-v1');
+      assert(Date.parse(report.as_of) >= Date.parse(session.release_after));
+      const shadow = page.locator('#goldShadow');
+      await shadow.waitFor({state:'visible', timeout:95000});
+      await page.getByText('Shadow — risultati osservati').click();
+      assert.equal(await shadow.getAttribute('data-as-of'), report.as_of);
+      assert.match(await shadow.innerText(), /ROI virtuale/);
+      assert.match(await shadow.innerText(), /Pendenti/);
+      assert.match(await shadow.innerText(), /Chiuse/);
+      checkpoint('shadow_received_and_rendered', {as_of:report.as_of, observations:report.observations,
+        proposals:report.proposals, pending:report.pending.n, closed:report.closed.n, clv_n:report.clv.n,
+        matched_n:report.matched.n, excluded_matched_n:report.excluded_matched.n});
+    }
     for (const width of [1440, 390]) {
       await page.setViewportSize({width,height:960});
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
