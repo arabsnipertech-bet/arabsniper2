@@ -19,6 +19,7 @@ from v7_shortlist import (
     binary_market, current_partition, evaluate_offer, forecast_candidates, historical_groups,
     paired_move, probability, same_frozen_quote,
 )
+from v7_triad import field_track, goal_balance_blocked, goal_priorities, market_first_active, market_first_band
 
 
 PROTOCOL = 'gold-triad-reserves-v1'
@@ -57,14 +58,14 @@ def compatible_board(board):
     return all(is_coherent_with_selected(event, events[:i] + events[i+1:]) for i, event in enumerate(events))
 
 
-def fill_board(fixed, candidates):
+def fill_board(fixed, candidates, preferred=()):
     if not compatible_board(fixed):
         return fixed
     options = [[pick] if pick else [None, *choices] for pick, choices in zip(fixed, candidates)]
 
     def rank(board):
         added = [row for row, original in zip(board, fixed) if row and not original]
-        return (len(added), sum(row['price_supported'] for row in added),
+        return (len(added), sum(row['market'] in preferred for row in added), sum(row['price_supported'] for row in added),
                 sum(row['support'] == 'same_contract' for row in added),
                 tuple(row['model_probability'] if row else -1 for row in board),
                 tuple(row['market'] if row else '' for row in board))
@@ -131,6 +132,10 @@ def studied_fixture(record, snapshot, history, now):
     for source in matrix.get('rows', []):
         grouped[source.get('id')].append(source)
     rows = snapshot['markets']
+    new_policy = market_first_active(now)
+    primary, alternates = goal_priorities()
+    allowed = set(primary + alternates)
+    in_band = market_first_band if new_policy else _role_in_band
     traces = (snapshot.get('measurement') or {}).get('markets') or {}
     verified = {}
     for event, row in rows.items():
@@ -153,16 +158,26 @@ def studied_fixture(record, snapshot, history, now):
     active = (market.get('accreditation') or {}).get('grade') in ('MEDIO', 'FORTE')
     candidates = {role: [] for role in ROLES}
     for event, (spec, source, end, move) in verified.items():
+        if new_policy and event not in allowed:
+            continue
         row, odd = {**rows[event], 'vs_market_pp': 100 * (rows[event]['calibrated'] - end['fair'])}, end['odd']
         delta, leg = move.get('fair_change_pp'), (move.get('last_leg') or {}).get('fair_delta_pp')
         if ((finite(delta) and delta <= -FAIR_MOVE_PP) or (finite(leg) and leg <= -FAIR_MOVE_PP)
-                or move.get('reversal') is True or row.get('opposite_conflict_flag')
-                or (row.get('confirmation') or {}).get('label') == 'Rialzo senza conferma'):
+                or move.get('reversal') is True or row.get('opposite_conflict_flag')):
+            continue
+        if new_policy and field_track(row, event, field, end['fair'])['state'] == 'opposed':
             continue
         for role in holes:
-            if (not _role_in_band(role, event, odd) or not gap_in_range(role, row['calibrated'], end['fair'], odd)
+            if not in_band(role, event, odd):
+                continue
+            protected = (goal_balance_blocked(role, event, row, field, guard) if new_policy else
+                         _hard_safety_reasons(role, event, row, field, guard))
+            if protected:
+                continue
+            if not new_policy and (not gap_in_range(role, row['calibrated'], end['fair'], odd)
+                    or (row.get('confirmation') or {}).get('label') == 'Rialzo senza conferma'
                     or (role == 'most_probable' and spec['period'] == 'sh' and spec['side'] in ('under', 'no'))
-                    or _hard_safety_reasons(role, event, row, field, guard) or not _fits_strong_market(event, row, guard)
+                    or not _fits_strong_market(event, row, guard)
                     or (_rising_at_least_four(row) and not _rising_exception_allowed(role, event, row, guard))):
                 continue
             direct = finite(delta) and delta >= FAIR_MOVE_PP
@@ -177,7 +192,7 @@ def studied_fixture(record, snapshot, history, now):
                         reason='Variazione fair favorevole sulla stessa linea' if direct else 'Scenario di mercato verificato')
             candidates[role].append(item)
 
-    board = fill_board(fixed, [candidates[role] for role in ROLES])
+    board = fill_board(fixed, [candidates[role] for role in ROLES], primary if new_policy else ())
     selected = [row for row, old in zip(board, fixed) if row and not old]
     selected_roles = {row['role'] for row in selected}
     rejected = []

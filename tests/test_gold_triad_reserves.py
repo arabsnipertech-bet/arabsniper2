@@ -135,6 +135,15 @@ class TestGoldTriadReserves(unittest.TestCase):
         self.assertTrue(gap_in_range('recommended_alternative', .485, .50, 2))
         self.assertFalse(gap_in_range('recommended_alternative', .4849, .50, 2))
 
+    def test_current_policy_excludes_under_reserves_after_expansion(self):
+        record = reserve_publication()
+        original = build(record)
+        with_market(record, UNDER15_PT, 1.50, .68, before=1.61)
+        with_market(record, UNDER25_FT, 2.25, .46, before=2.42)
+        actual = build(seal(record))
+        self.assertEqual([c['market'] for c in original['proposals']],
+                         [c['market'] for c in actual['proposals']])
+
     def test_shadow_reserves_and_shortlist_count_their_own_contracts(self):
         report = build(reserve_publication())
         other = {**report, 'protocol': 'v7-weekend-shortlist-v1', 'sha256': 'other'}

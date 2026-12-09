@@ -44,3 +44,7 @@ for(const [odd,p] of [[8,.18],[11.04,.2],[12,.2],[50,.12],[5.5,.1799]]){
  assert.ok(marketGap('high_odds_shot',p,null,odd).includes('data-tone="neutral"'));
 }
 assert.ok(marketGap('high_odds_shot',.18,16,7.99).includes('data-tone="green"'));
+
+const independent={signal:{tier:'BLU',choice_explanation:{independent_tracks:{market:{probability:.48},field:{probability:.55}}}},
+ record:{label:'Over 2,5 FT',odd:1.85,calibrated:.52},source:{...row,selected_market_fair_pct:48}};
+assert.match(api.triadPanel({triad:{most_probable:independent},v7:{}},true,match),/Mercato fair 48,0% · Campo 55,0%/);

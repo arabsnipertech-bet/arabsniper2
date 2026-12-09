@@ -1,8 +1,169 @@
 """Elect the three public slots from an immutable V7 snapshot."""
 import json
+from itertools import product
+from math import isclose
 
-from v7_probability import finite
+from v7_probability import finite, movement_relation, price_identity, price_usable, stamp
 from v7_patterns import POLICY, cell, certify, pattern, relation
+
+
+MARKET_FIRST_POLICY = 'V7_TRIAD_MARKET_FIRST_20261209_V1'
+MARKET_FIRST_FROM = stamp('2026-12-09T12:00:00+01:00')
+FAIR_MOVE_PP = .5
+
+
+def market_first_active(as_of):
+    at = stamp(as_of)
+    return at is not None and at >= MARKET_FIRST_FROM
+
+
+def goal_priorities():
+    from lateral_matrix import market_id, specification
+    from v7_decision import GG, GG_FT, GG_SH, GOAL, RESULTS
+    priority = (GOAL['over15_ht'], GOAL['over25_ht'], GOAL['over25_ft'], GOAL['over35_ft'],
+                GG, RESULTS['1'], RESULTS['2'])
+    return priority, (GG_FT, market_id(specification('total', 'ft', 'over', 1.5)), GOAL['over15_sh'],
+                      GG_SH, GOAL['over25_sh'], market_id(specification('total', 'ht', 'over', .5)))
+
+
+def market_first_band(role, event, odd):
+    from v7_decision import GG, GOAL, RESULTS, _role_in_band
+    if not finite(odd) or odd <= 1:
+        return False
+    if event in (RESULTS['1'], RESULTS['2']):
+        return 3 <= odd <= 5 and _role_in_band(role, event, odd)
+    if role == 'high_odds_shot' and event in (GG, GOAL['over25_ht']):
+        return 3 <= odd <= (6.50 if event == GG else 7.50)
+    return _role_in_band(role, event, odd)
+
+
+def goal_balance_blocked(role, event, row, field, market):
+    from v7_decision import _hard_safety_reasons
+    return (json.loads(event)['kind'] == 'btts' and any(r.startswith('gg_favorita_')
+            for r in _hard_safety_reasons(role, event, row, field, market)))
+
+
+def market_track(source, row, as_of, kickoff):
+    """Use the executable operator's own fair price and comparable updates."""
+    if (not price_usable(source, as_of, kickoff) or not price_identity(source)
+            or source['odd'] != row.get('odd') or source['selected_margin_pct'] > 8
+            or not finite(row.get('fair')) or not isclose(row['fair'], source['selected_market_fair_pct'] / 100,
+                                                         abs_tol=1e-8)):
+        return None
+    from v7_decision import canonical
+    from v7_shortlist import current_partition, observed_partition
+
+    leg = movement_relation(source, as_of)
+    deltas = [leg['fair_delta_pp']] if leg['status'] == 'verified' else []
+    reversal = leg['status'] == 'verified' and (source.get('selected_movement') or {}).get('reversal') is True
+    part = source.get('audit_partitions') or {}
+    spec = source.get('spec') or {}
+    if part and spec:
+        at, start = stamp(as_of), stamp(kickoff)
+        spec = canonical(spec)
+        end = current_partition(spec, source, {'partitions': part}, at, start)
+        opening = observed_partition(part.get('opening') or {}, spec, at, start) if end else None
+        if opening and stamp(opening['at']) < stamp(end['at']) and stamp(opening['seen_at']) <= stamp(end['seen_at']):
+            deltas.append(100 * (end['fair'] - opening['fair']))
+    negative = next((v for v in deltas if v <= -FAIR_MOVE_PP), None)
+    positive = next((v for v in deltas if v >= FAIR_MOVE_PP), None)
+    signal = ('opposed' if reversal or negative is not None else 'confirmed' if positive is not None else
+              'stable' if deltas else 'reference')
+    delta = negative if negative is not None else positive if positive is not None else deltas[0] if deltas else None
+    return {'state': signal, 'probability': row['fair'], 'movement_pp': delta,
+            'reversal': bool(reversal), 'bookmaker_id': source['bookmaker_id'],
+            'updated_at': source['provider_updated_at']}
+
+
+def field_track(row, event, field, market_probability):
+    """Classify the independent Campo estimate before choosing a slot."""
+    p = row.get('statistics')
+    if row.get('supported') is not True or not finite(p) or not 0 <= p <= 1:
+        return {'state': 'unavailable', 'probability': None}
+    spec = json.loads(event)
+    verdict = field.get('verdict')
+    adverse = (p < market_probability and (
+        verdict == 'GARA_CHIUSA' and spec['period'] == 'ft' and spec['kind'] in ('total', 'btts')
+        or verdict == 'DOMINIO_FAVORITA' and spec['kind'] == 'result'
+        and field.get('field_winner') in ('1', '2') and field['field_winner'] != spec['side']))
+    state = ('price' if p * row['odd'] > 1 else 'fair' if p >= market_probability else
+             'opposed' if adverse else 'below_fair')
+    return {'state': state, 'probability': p}
+
+
+def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, certify_candidate):
+    """Maximise the jointly compatible quoted slots from the two independent tracks."""
+    from v7_decision import RESULTS, SIGNAL_ROLES, is_coherent_with_selected
+
+    primary, alternatives = goal_priorities()
+    priority = {market: i for i, market in enumerate(primary + alternatives)}
+    field, market = paths['field'], paths['market']
+    favored = [p for p in (favorite, (market.get('favorite') or {}).get('odd')) if finite(p) and p > 1]
+    guard = {**market, 'favorite': {'odd': min(favored)}} if favored else market
+    options = {role: [None] for role in SIGNAL_ROLES}
+    quotes_in_band = set()
+    for key, row in records.items():
+        event = row.get('price_upgrade_control_market') or key
+        probability, odd = row.get('calibrated'), row.get('odd')
+        if (event not in priority or row.get('price_replaced_by')
+                or not finite(probability) or not 0 < probability <= 1 or row.get('opposite_conflict_flag')):
+            continue
+        roles = [role for role in SIGNAL_ROLES if market_first_band(role, event, odd)]
+        if not roles:
+            continue
+        source = sources.get(row.get('source_market_id')) or {}
+        evidence = market_track(source, row, as_of, kickoff)
+        if not evidence:
+            continue
+        quotes_in_band.update(roles)
+        campo = field_track(row, event, field, evidence['probability'])
+        move, data = evidence['state'], campo['state']
+        if move == 'opposed' or data == 'opposed':
+            continue
+        if move == 'confirmed':
+            origin = 'CONVERGENZA_AB' if data == 'price' else 'PREVALENZA_MERCATO'
+        elif data == 'price':
+            origin = 'PREVALENZA_CAMPO'
+        elif (data in ('fair', 'below_fair') or move == 'stable') and event not in (RESULTS['1'], RESULTS['2']):
+            origin = 'STUDIO'
+        else:
+            continue
+        basis = 'CONVERGENZA' if origin == 'CONVERGENZA_AB' else origin
+        decision = {'allowed': True, 'decision_basis': basis, 'reason': 'evidenze_indipendenti',
+                    'independent_tracks': {'market': evidence, 'field': campo, 'break_even': 1 / odd}}
+        for role in roles:
+            if goal_balance_blocked(role, event, row, field, guard):
+                continue
+            options[role].append({'key': key, 'event': event, 'row': row, 'reason': None,
+                                  'origin': origin, 'decision': decision, 'track_pair': None})
+
+    def coherent(board):
+        events = [c['event'] for c in board]
+        probabilities = [c['row']['calibrated'] for c in board]
+        return (len(set(events)) == len(events) and all(a >= b for a, b in zip(probabilities, probabilities[1:]))
+                and all(is_coherent_with_selected(event, events[:i] + events[i+1:]) for i, event in enumerate(events)))
+
+    def rank(board):
+        active = [c for c in board if c]
+        tracks = [c['decision']['independent_tracks'] for c in active]
+        return (-len(active), -sum(c['event'] in primary for c in active),
+                -sum(t['market']['state'] == 'confirmed' for t in tracks),
+                -sum(t['field']['state'] == 'price' for t in tracks),
+                -sum(t['field']['state'] == 'fair' for t in tracks),
+                tuple((priority[c['event']], -c['row']['fair'], c['key']) if c else (len(priority), 0, '') for c in board))
+
+    board = min((board for board in product(*options.values()) if coherent([c for c in board if c])), key=rank)
+    result = {}
+    for role, choice in zip(options, board):
+        if choice:
+            result[role] = {**choice, 'proof': certify_candidate(choice['key'], choice['event'], choice['row'],
+                                                                  choice['origin'], choice['decision'])}
+        else:
+            reason = ('Nessuna quota verificabile in fascia' if role not in quotes_in_band else
+                      'Nessun mercato coerente con la Triade' if len(options[role]) > 1 else
+                      'Mercato e Campo senza supporto sufficiente')
+            result[role] = dict(key=None, event=None, origin=None, reason=reason, decision={})
+    return result
 
 
 def priorities():
