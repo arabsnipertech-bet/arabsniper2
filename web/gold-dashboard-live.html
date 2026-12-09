@@ -755,6 +755,12 @@
     .cx-home-band{border-left:3px solid #b1d4ec;background:#1b303d;padding:12px;display:grid;gap:6px}.cx-home-band>strong{color:#d4ebfa;font-size:.8rem}.cx-home-focus{display:flex;flex-wrap:wrap;gap:8px;margin-top:3px}.cx-home-focus>span{flex:1 1 130px;border:1px solid #597182;padding:8px;border-radius:5px}.cx-home-focus b,.cx-home-focus small{display:block}.cx-home-focus small{margin-top:5px;color:#c1ccd4;line-height:1.5}
       .cx-oci-summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin:10px 0;padding:10px 12px;border:1px solid #485a70;border-radius:10px;background:#101e30;color:#e8edf5}
     .cx-oci-summary strong{font-size:.95rem}.cx-oci-summary strong b{font-variant-numeric:tabular-nums}.cx-oci-summary small{display:block;flex-basis:100%;font-size:.75rem;color:#b9c6d8;overflow-wrap:anywhere}
+    .gold-shortlist { margin: 0 0 16px; padding: 14px; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--panel); overflow-wrap: anywhere; }
+    .gold-shortlist > summary { cursor: pointer; color: var(--cyan); font-weight: 700; }
+    .gold-shortlist p, .gold-shortlist li { margin: 8px 0; color: var(--muted); line-height: 1.45; }
+    .gold-shortlist h3 { margin: 0 0 6px; font-size: 1rem; }
+    .gold-shortlist-choice { padding: 12px 0; border-top: 1px solid var(--border-soft); }
+    .gold-shortlist-figures { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--text); font-size: .9rem; }
     </style>
 <link rel="stylesheet" href="/gold-explorer-qualification.css?v=f1e567c81cdf"></head>
 <body class="cockpit" data-gold-ui="2026-11" data-gold-design="matchroom-v6">
@@ -802,6 +808,11 @@
         <div id="updatedAt">Aggiornamento: --</div>
       </div>
     </section>
+
+    <details id="goldShortlist" class="gold-shortlist" hidden>
+      <summary id="goldShortlistTitle">Analisi storica sperimentale</summary>
+      <div id="goldShortlistBody"></div>
+    </details>
 
     <div class="gold-workspace"><section id="matchResearch" class="ranking-section" aria-live="polite"></section><aside class="gold-reading"><span>IL METODO ARABSNIPER</span><h2>Il movimento è un indizio.<br>Il contesto fa la differenza.</h2><p>Confronta sempre quote, campioni osservati e gol attesi.</p><ol><li>Leggi prima quota osservata e quota attuale.</li><li>Controlla OCI e aggio.</li><li>Apri il cruscotto e confronta i mercati.</li></ol><details id="goldGuide"><summary>Come leggere i dati</summary><p><b>Gol attesi (λ)</b>: stima dei gol nel periodo.</p><p><b>Medie</b>: gol fatti e subiti nelle gare osservate.</p><p><b>Poisson</b>: trasforma i gol attesi in probabilità.</p><p><b>Fair mercato</b>: probabilità delle quote, tolto il margine dello stesso operatore.</p><p><b>OCI</b>: indice del movimento, su scala −100 / +100. Non è una probabilità.</p><p>Le partite osservate con la stella restano salvate per questa sessione. Un dato mancante non vale zero.</p></details></aside></div>
 
@@ -1414,6 +1425,51 @@
       throw error;
     }
 
+    function renderGoldShortlist(payload) {
+      const panel = document.getElementById('goldShortlist');
+      const body = document.getElementById('goldShortlistBody');
+      const report = payload?._gold_shortlist;
+      panel.hidden = document.getElementById('app')?.classList?.contains('gold-access-locked') ||
+        report?.protocol !== 'v7-weekend-shortlist-v1' || report.date !== payload?.date;
+      if (panel.hidden) {
+        body.innerHTML = '';
+        return;
+      }
+      const clock = new Intl.DateTimeFormat('it-IT', {timeZone:'Europe/Rome', dateStyle:'short', timeStyle:'short'});
+      const number = new Intl.NumberFormat('it-IT', {maximumFractionDigits:2});
+      const percent = new Intl.NumberFormat('it-IT', {style:'percent', maximumFractionDigits:2});
+      const time = value => Number.isFinite(Date.parse(value)) ? clock.format(new Date(value)) : 'n.d.';
+      const n = value => Number.isFinite(value) ? number.format(value) : 'n.d.';
+      const p = value => Number.isFinite(value) ? percent.format(value) : 'n.d.';
+      const rows = report.proposals.slice(0, 3);
+      document.getElementById('goldShortlistTitle').textContent =
+        `Analisi storica sperimentale · ${rows.length} ${rows.length === 1 ? 'scelta' : 'scelte'}`;
+      const choices = rows.map(row => {
+        const quote = row.quote;
+        const history = row.historical_evidence;
+        const move = row.movement;
+        const movement = move.status === 'verified'
+          ? `Fair ${n(move.fair_change_pp)} punti tra ${time(move.from.at)} e ${time(move.to.at)} · aggio ${n(move.margin_change_pp)} punti · operatori comparabili ${n(move.comparable_books)} · inversione ${move.reversal == null ? 'n.d.' : move.reversal ? 'sì' : 'assente'}`
+          : 'Movimento comparabile non disponibile';
+        const form = ['home', 'away'].map(side => row.field_evidence.form[side]?.for_ft?.xg_mean);
+        const risks = [...row.badges, ...row.risks];
+        return `<article class="gold-shortlist-choice">
+          <h3>${escapeHtml(row.match)} · ${escapeHtml(row.label)}</h3>
+          <p>${escapeHtml(row.league)} · ${time(row.kickoff)} · <b>${n(row.odd)} · ${escapeHtml(quote.bookmaker)}</b> · quota aggiornata ${time(quote.provider_updated_at)}</p>
+          <div class="gold-shortlist-figures"><span>V7 ${p(row.model_probability)}</span><span>Fair ${p(row.market_probability)}</span><span>Pareggio ${p(row.break_even)}</span><span>Vantaggio prudente ${n(row.prudent_edge_pp)} punti</span></div>
+          <p>Fascia ${escapeHtml(history.band)} · ${n(history.wins)} esiti centrati su ${n(history.n)} gare · limite storico inferiore ${p(history.hit_rate_lower_95)}</p>
+          <p>${movement}</p>
+          <p>xG casa ${n(form[0])} · xG trasferta ${n(form[1])} · forza dei precedenti avversari n.d.</p>
+          ${risks.length ? `<p>${risks.map(escapeHtml).join(' · ')}</p>` : ''}
+          <p>${escapeHtml(row.reason)}</p>
+        </article>`;
+      }).join('');
+      const reasons = report.exclusions.map(item => `<li>${escapeHtml(item.reason)} · ${n(item.count)}</li>`).join('');
+      body.innerHTML = `<p>Fotografia prematch del ${time(report.as_of)} (ora italiana) · ${n(report.historical_fixtures)} gare storiche confrontabili. L’analisi è sperimentale e non garantisce risultati.</p>
+        ${choices || `<h3>Nessuna scelta qualificata</h3><p>${escapeHtml(report.empty_reason)}</p>`}
+        ${reasons ? `<details><summary>Motivi delle esclusioni</summary><ul>${reasons}</ul></details>` : ''}`;
+    }
+
     async function loadCurrentDay(options = {}) {
       const request = ++dayLoadSequence;
       dayLoadController?.abort();dayLoadController=new AbortController();
@@ -1428,6 +1484,7 @@
       document.getElementById('liveStatus').textContent = 'Sincronizzazione in corso...';
       if (!preservePosition || currentPayload?.date !== targetDate) {
         currentPayload = null;
+        renderGoldShortlist(null);
         currentMatches = [];
         filteredMatches = [];
         closeDetail();
@@ -1455,6 +1512,7 @@
         let payload = loaded.payload;
         if(window.ArabMatrix)payload=window.ArabMatrix.scopePayload(payload);
         currentPayload = payload;
+        renderGoldShortlist(payload);
         if(day!==0)window.ArabLive?.poll();
         renderMarketRankings(payload);
         renderMatchResearch(payload);
@@ -1482,6 +1540,7 @@
           restoreViewportAnchor(anchor);return;
         }
         currentPayload = null;
+        renderGoldShortlist(null);
         currentMatches = [];
         filteredMatches = [];
         const pending = err.code === 'GOLD_DAY_PENDING';
@@ -2735,6 +2794,7 @@
     window.setInterval(checkCalendarRollover, 60000);
     window.addEventListener('gold-access-expired',()=>{
       loadJson.pageCache?.clear();resetGoldCatalog();currentPayload=null;currentMatches=[];filteredMatches=[];
+      renderGoldShortlist(null);
       document.getElementById('detailOverlay').classList.remove('show');
       for(const dialog of document.querySelectorAll('dialog.mx-modal[open]'))dialog.close();
     });

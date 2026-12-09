@@ -10,7 +10,7 @@ module.exports=async function checkGoldAccess(browser) {
  const context=await browser.newContext({timezoneId:'America/Los_Angeles',viewport:{width:1280,height:920}});
  try {
   const page=await context.newPage();await page.clock.install({time:now*1000});
-  let hours=72,promo=false,renewals=[],privateReads=0,authenticated=true,serverTime=now;
+  let hours=72,promo=false,renewals=[],privateReads=0,authenticated=true,serverTime=now,report=null;
   function session() {return {email:'cliente.con.indirizzo.molto.lungo@example.test',authenticated:true,active:hours>0,
    expires_at:now+hours*3600,server_time:serverTime,session_expires_at:sessionEnd,
    renewal:{enabled:true,promo_eligible:promo,plans:plans.map(([key,label,amount,discount])=>({key,label,amount,payable_amount:promo?discount:amount}))}};}
@@ -24,7 +24,13 @@ module.exports=async function checkGoldAccess(browser) {
    if(u.pathname==='/api/auth/renew'){
     renewals.push(request.postDataJSON());return route.fulfill({json:{url:'https://checkout.stripe.com/c/pay/cs_simulated'}});
    }
-   if(u.pathname.startsWith('/api/gold-data/')){privateReads++;return route.fulfill({json:{matches:[],date:'2026-11-11'}});}
+   if(u.pathname.startsWith('/api/gold-data/')){
+    privateReads++;
+    if(!authenticated||hours<=0)return route.fulfill({status:authenticated?403:401,json:{error:'Gold riservata'}});
+    const board={matches:[],date:'2026-11-11',_gold_shortlist:report};
+    if(u.pathname.endsWith('arab_quote_model_research.json'))return route.fulfill({json:{_gold_browser_days:{'arab_quote_day1.json':board}}});
+    return route.fulfill({json:board});
+   }
    const file=path.join(web,u.pathname),ext=path.extname(file);
    if(['.html','.js','.css'].includes(ext)&&fs.existsSync(file))return route.fulfill({path:file,contentType:{'.html':'text/html','.js':'application/javascript','.css':'text/css'}[ext]});
    return route.fulfill({status:404,body:''});
@@ -40,6 +46,33 @@ module.exports=async function checkGoldAccess(browser) {
   const prior=await page.locator('#goldAccessRemaining').textContent();await page.clock.fastForward(61000);
   assert.notEqual(await page.locator('#goldAccessRemaining').textContent(),prior,'Countdown updates with no reload');
   assert.equal(page.url(),origin+target);
+  const shortlist=page.locator('#goldShortlist');
+  assert.equal(await shortlist.isVisible(),false,'A missing report must not resemble an empty report');
+  report={protocol:'v7-weekend-shortlist-v1',status:'experimental',date:'2026-11-11',as_of:'2026-11-11T16:00:00Z',
+   historical_fixtures:63,proposals:[],empty_reason:'Campione di prova insufficiente',
+   exclusions:[{reason:'Campione storico insufficiente',count:3}]};
+  await page.evaluate(()=>manualRefresh());
+  await shortlist.waitFor({state:'visible'});
+  await page.locator('#goldShortlistTitle').click();
+  assert(await shortlist.getByText('Nessuna scelta qualificata').isVisible());
+  assert.match(await shortlist.innerText(),/63 gare storiche confrontabili/);
+  await shortlist.getByText('Motivi delle esclusioni').click();
+  assert(await shortlist.getByText('Campione storico insufficiente · 3').isVisible());
+  report={...report,as_of:'2026-11-11T16:01:00Z',proposals:[{
+   match:'Casa <script> – Trasferta',league:'Campionato di prova',label:'Over 1,5 PT',odd:2.1,
+   kickoff:'2026-11-11T19:00:00Z',quote:{bookmaker:'Operatore di prova',provider_updated_at:'2026-11-11T15:56:00Z'},
+   model_probability:.6,market_probability:.45,break_even:1/2.1,prudent_edge_pp:4.7,
+   historical_evidence:{band:'1.8-2.49',n:47,wins:31,hit_rate_lower_95:.53},
+   field_evidence:{form:{home:{for_ft:{xg_mean:1.55}},away:{}}},
+   movement:{status:'verified',fair_change_pp:1.2,margin_change_pp:.3,comparable_books:2,reversal:true,
+    from:{at:'2026-11-11T13:56:00Z'},to:{at:'2026-11-11T15:56:00Z'}},
+   badges:['Dati incompleti'],risks:['Il movimento ha cambiato direzione'],reason:'Scenario prudente verificato',
+  }]};
+  await page.evaluate(()=>manualRefresh());
+  assert.match(await shortlist.innerText(),/1 scelta/);
+  assert.match(await shortlist.innerText(),/17:01/);
+  assert.match(await shortlist.innerText(),/Casa <script> – Trasferta/);
+  assert.match(await shortlist.innerText(),/xG trasferta n.d./);
   fs.mkdirSync('test-artifacts',{recursive:true});
   await page.screenshot({path:'test-artifacts/gold-access-desktop.png',fullPage:true});
   for(const width of [390,360]){
@@ -51,6 +84,8 @@ module.exports=async function checkGoldAccess(browser) {
    await page.locator('#goldRenewalDiscount').check();
    const p=await panel.boundingBox(),w=await workspace.boundingBox();assert(p.width<=width&&p.y+p.height<=w.y,'Panel fits without covering the matches');
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No horizontal overflow at '+width);
+   if(!(await shortlist.evaluate(e=>e.open)))await page.locator('#goldShortlistTitle').click();
+   assert(await shortlist.getByText('Vantaggio prudente 4,7 punti').isVisible());
    await page.screenshot({path:'test-artifacts/gold-access-mobile-'+width+'.png',fullPage:true});
   }
   await page.locator('#goldRenewalPlan').selectOption('pass14d');
@@ -59,6 +94,7 @@ module.exports=async function checkGoldAccess(browser) {
   const count=privateReads;await visit(-1,false,'?renewal=success');
   assert.equal(await state.textContent(),'SCADUTO');assert.equal(await panel.getAttribute('data-tone'),'expired');
   assert.equal(await workspace.isVisible(),false);assert.equal(privateReads,count,'Return from Stripe cannot read private matches');
+  assert.equal(await shortlist.isVisible(),false,'Expired access hides shortlist data');
   assert.match(await page.locator('#goldAccessMessage').textContent(),/Rientro da Stripe/);
   await page.locator('#goldRenewalSummary').click();
   assert(await page.locator('#goldRenewalPay').isVisible());

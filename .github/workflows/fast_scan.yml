@@ -54,6 +54,7 @@ on:
       - 'src/refresh_opportunities.py'
       - 'src/gold_competitions.py'
       - 'src/gold_policy_audit.py'
+      - 'src/gold_shortlist_publication.py'
       - 'src/market_scope.py'
       - 'src/proposal_stability.py'
       - 'src/v7_decision.py'
@@ -300,6 +301,39 @@ jobs:
             data/arab_quote_*.json
             data/_audit_parts/
 
+  verify-gold-shortlist-release:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'arabsnipertech-bet/arabsniper2' &&
+      contains(github.event.head_commit.message, '[release-gold-shortlist]')
+    needs: fast-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Prepare browser for Gold verification
+        run: |
+          npm install --prefix /tmp/arabsniper-browser playwright@1.62.1
+          browser=$(command -v google-chrome || command -v chromium || true)
+          if [ -n "$browser" ]; then
+            echo "CHROMIUM_PATH=$browser" >> "$GITHUB_ENV"
+          else
+            /tmp/arabsniper-browser/node_modules/.bin/playwright install --with-deps chromium
+          fi
+      - name: Verify the deployed authenticated Gold shortlist
+        env:
+          D1_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
+          NODE_PATH: /tmp/arabsniper-browser/node_modules
+          RELEASE_AFTER: ${{ github.event.head_commit.timestamp }}
+        run: python scripts/gold-shortlist-online.py
 
 
 

@@ -163,11 +163,28 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
     triad_history = read_triad_history(s3, bucket)
     now = datetime.now(timezone.utc)
     keep_visible_days(triad_history, now)
+    visible = {}
     for name in active_names:
         day = json.loads(gold[name])
         observe_day(triad_history, day, now)
         boards[name] = browser_project(day, upload_browser_page, triad_history=triad_history)
+        if day.get('date'):
+            visible[day['date']] = {
+                (str(match['fixture']['fixture_id']),
+                 ((match.get('multimarket') or {}).get('matrix', {}).get('v7') or {}).get('sha256'))
+                for match in day.get('matches', [])
+                if (match.get('gold_scope') or {}).get('allowed') is True
+            }
         print('Gold prematch coverage '+json.dumps(prematch_coverage(day), sort_keys=True), flush=True)
+    shortlists = {}
+    try:
+        from gold_shortlist_publication import CATALOG_FIELD, reports_for_publication
+        shortlists = reports_for_publication(s3, bucket, root, index, visible, now)
+        for board in boards.values():
+            if board.get('date') in shortlists:
+                board[CATALOG_FIELD] = shortlists[board['date']]
+    except Exception as error:
+        print('Gold shortlist deferred: '+type(error).__name__, flush=True)
     save_triad_history(catalog, triad_history, upload_browser_page)
     audit = json.loads(gold['arab_quote_prediction_audit.json'])
     catalog['_gold_audit_summary'] = {key: audit[key] for key in ('summary', 'updated_at') if key in audit}
@@ -178,6 +195,20 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
         s3.put_object(Bucket=bucket,Key=name,Body=data,ContentType='application/json',CacheControl='private, no-store')
     write_manifest(s3,bucket,index)
     print(f'Private checkpoint saved: {len(index)} files; {len(gold)} Gold feeds')
+    if shortlists:
+        try:
+            saved = json.loads(read_checkpoint_object(s3, bucket, 'arab_quote_model_research.json'))
+            confirmed = {item['date']: item['_gold_shortlist'] for item in saved['_gold_browser_days'].values()
+                         if item.get('_gold_shortlist') and item.get('date') in shortlists}
+            if shortlists != confirmed:
+                raise ValueError('Shortlist readback mismatch')
+            for report in confirmed.values():
+                print('Gold shortlist online: '+json.dumps({
+                    'date': report['date'], 'as_of': report['as_of'], 'protocol': report['protocol'],
+                    'choices': len(report['proposals']), 'historical_fixtures': report['historical_fixtures'],
+                }), flush=True)
+        except Exception as error:
+            print('Gold shortlist verification deferred: '+type(error).__name__, flush=True)
     # Gold is committed first. Explorer cannot fail a scan or change its feeds.
     if os.environ.get('GOLD_EXPLORER_ENABLED') == 'true':
         try:

@@ -74,6 +74,10 @@ Nel blocco 4–6 dicembre, un’unità per ciascuna delle 884 selezioni V7 con p
 
 ## Esecuzione del report privato
 
+Nella Gold si apre **Analisi storica sperimentale** sotto il selettore dei giorni. Ogni report usa il journal prematch sigillato della scansione e le sole fotografie presenti nella giornata Gold pubblicata. Il calendario carica il report dall’indice Gold autenticato già in uso. L’indice mostra proposte, campione e ragioni aggregate delle esclusioni. Il report JSON privato mantiene il dettaglio delle candidate e delle osservazioni PT.
+
+Lo storico si legge dai checkpoint già verificati. La cache privata si rinnova quando cambiano la data italiana o le versioni degli archivi. Il rilascio usa il Fast senza nuove chiamate al provider e il deploy Pages già in uso. Il controllo finale apre il sito con una sessione di collaudo temporanea, verifica autenticazione, ora del report e numero di scelte, poi rimuove la sessione.
+
 ```bash
 PYTHONPATH=src python src/v7_shortlist.py \
   --journal auditordata/prematch_2026-12-12.json \

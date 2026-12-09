@@ -391,7 +391,11 @@ def shortlist(records, archives, as_of, day):
     now = stamp(as_of)
     if now is None:
         raise ValueError('The shortlist requires a timezone-aware cutoff')
-    historic = historical_samples(archives, now)
+    return shortlist_from_history(records, historical_samples(archives, now), now, day)
+
+
+def shortlist_from_history(records, historic, now, day):
+    """Apply the same rules to a previously verified historical sample."""
     history = historical_groups(historic)
     proposals, excluded, eligible, monitored = [], [], [], []
     for record, snapshot, invalid in forecast_candidates(records, now, day):
@@ -431,7 +435,9 @@ def shortlist(records, archives, as_of, day):
               'historical_contracts': len(historic), 'historical_fixtures': len({r['fixture_id'] for r in historic}),
               'first_half_observations': monitored,
               'proposals': proposals, 'excluded': excluded, 'excluded_by_reason': counts,
-              'empty_reason': None if proposals else 'Nessuna candidata supera tutti i criteri con evidenza prematch disponibile.'}
+              'empty_reason': (None if proposals else
+                               'Nessuna candidata supera tutti i criteri con evidenza prematch disponibile.' if excluded else
+                               'Nessuna fotografia prematch utilizzabile per questa giornata.')}
     return {**result, 'sha256': fingerprint(result)}
 
 
