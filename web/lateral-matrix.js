@@ -1330,6 +1330,9 @@
   const band=SIM_ROLE_BANDS[role];
   if(!band)return [];
   const markets=simulatorMarkets(match,view),seen=new Set();
+  const priorities=view?.v7?.decision_paths?.priority_markets;
+  const policy=Array.isArray(priorities);
+  const contract=entry=>entry.record?.price_upgrade_control_market||entry.id;
   for(const pick of Object.values(view?.triad||{})){
    if(pick?.signal?.market_id)seen.add(String(pick.signal.market_id));
    if(pick?.signal?.source_market_id)seen.add(String(pick.signal.source_market_id));
@@ -1345,9 +1348,14 @@
   return markets.filter(entry=>{
    if(!entry.source||!SIM_ALLOWED_KINDS.has(entry.spec.kind)||!Number.isFinite(entry.probability)||entry.probability<=0||entry.probability>1)return false;
    if(seen.has(entry.id)||seen.has(entry.sourceId))return false;
-   const price=rolePrice(entry);
+   const price=policy?entry.odd:rolePrice(entry);
+   if(policy&&(!priorities.includes(contract(entry))||entry.source.quote_executable!==true||
+       (entry.spec.kind==='result'&&(price<3||price>5))))return false;
+   if(policy&&role==='high_odds_shot'&&entry.spec.period==='ht'&&
+       (entry.spec.kind==='btts'&&price>6.5||entry.spec.kind==='total'&&entry.spec.line===2.5&&price>7.5))return false;
    return Number.isFinite(price)&&price>=band[0]&&price<=band[1];
-  }).sort((a,b)=>(rolePrice(a)-rolePrice(b))||a.label.localeCompare(b.label)).slice(0,limit);
+  }).sort((a,b)=>(policy?priorities.indexOf(contract(a))-priorities.indexOf(contract(b)):0)||
+   (rolePrice(a)-rolePrice(b))||a.label.localeCompare(b.label)).slice(0,limit);
  }
  function ownMarketTier(entry){
   const tier=entry?.record?.selected_qualification?.tier||entry?.record?.tier;
@@ -1889,8 +1897,10 @@
  }
  function compactMetrics(p,role,odd){
   const probability=p.record.calibrated;
+  const tracks=p.signal.choice_explanation?.independent_tracks;
   return '<span class="ck-stats"><span>P '+(Number.isFinite(probability)?pct(100*probability):'—')+'</span>'+
-   qualifications.marketGap(role,probability,p.source.selected_market_fair_pct,odd)+'</span>';
+   qualifications.marketGap(role,probability,p.source.selected_market_fair_pct,odd)+
+   (tracks?'<small>Mercato fair '+v7Estimate(tracks.market?.probability)+' · Campo '+v7Estimate(tracks.field?.probability)+'</small>':'')+'</span>';
  }
  function card(m,helpers){
   const f=m.fixture||{},a=m.multimarket||{},all=rowsOf(m),fid=String(f.fixture_id);

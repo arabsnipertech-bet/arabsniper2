@@ -2066,6 +2066,19 @@ def _triad_certification(row, source, history, origin, decision):
 
 
 def _choice_reason(origin, field, market, decision):
+    tracks = decision.get('independent_tracks')
+    if tracks:
+        flow = tracks['market']['state']
+        support = tracks['field']['state']
+        quote_note = {'confirmed': 'La probabilità fair aumenta sulla stessa linea e sullo stesso operatore.',
+                      'stable': 'Il fair della linea è stabile negli aggiornamenti confrontabili.',
+                      'reference': 'La quota e il fair appartengono allo stesso operatore.'}
+        field_note = {'price': 'Il Campo supera la soglia di pareggio della quota.',
+                      'fair': 'Il Campo sostiene il fair. La quota resta sotto la soglia di convenienza del Campo.',
+                      'below_fair': 'La stima Campo è sotto il fair.',
+                      'unavailable': 'Campo con campione insufficiente.'}
+        return f'{quote_note[flow]} {field_note[support]}'
+
     def title(verdict):
         return verdict.replace('_', ' ').lower()
     a, b = title(field['verdict']), title(market['verdict'])
@@ -2115,7 +2128,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
     from selected_qualification import premium_until
     from v7_patterns import POLICY, cell, pattern, relation
     from v7_probability import movement_relation
-    from v7_triad import peak_pct
+    from v7_triad import MARKET_FIRST_POLICY, elect_market_first, goal_priorities, market_first_active, peak_pct
     for key, row in records.items():
         source = sources[row['source_market_id']]
         spec = json.loads(key)
@@ -2164,8 +2177,16 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         return {**history, **_triad_certification(row, sources[row['source_market_id']], history, origin, decision)}
 
     triad = {}
-    slot_selections = elect_two_track_slots(records, rates, favorite, decision_paths,
-                                            preferences=preferences, certify_candidate=certify_candidate)
+    new_policy = market_first_active(as_of)
+    preferred = ()
+    if new_policy:
+        preferred, fallback = goal_priorities()
+        decision_paths.update(election_policy=MARKET_FIRST_POLICY, priority_markets=list(preferred + fallback))
+        slot_selections = elect_market_first(records, sources, favorite, decision_paths, as_of=as_of, kickoff=kickoff,
+                                             certify_candidate=certify_candidate)
+    else:
+        slot_selections = elect_two_track_slots(records, rates, favorite, decision_paths,
+                                                preferences=preferences, certify_candidate=certify_candidate)
     for role in SIGNAL_ROLES:
         selection = slot_selections[role]
         key, event, reason = selection['key'], selection['event'], selection['reason']
@@ -2200,7 +2221,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         tier = proof['tier']
         why = _choice_reason(origin, field_path, market_path, decision)
         explanation = dict(policy_id=POLICY, role=role, fallback_level=level,
-            market_tier=1 if event in STRICT_FIRST[role] else 2, pattern_id=row['pattern_id'],
+            market_tier=1 if event in (preferred if new_policy else STRICT_FIRST[role]) else 2, pattern_id=row['pattern_id'],
             selection_reason=why,
             factors_triggered=[*row['factors_triggered'], {'id':'decision_reason', 'label':why}],
             mathematics_market=relation(row,False),
@@ -2214,6 +2235,8 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
             explanation['track_pair'] = selection['track_pair']
         if decision.get('track_history'):
             explanation['track_history'] = decision['track_history']
+        if decision.get('independent_tracks'):
+            explanation['independent_tracks'] = decision['independent_tracks']
         row.update(tier=tier, playable=True, no_bet_reason=None,
                    choice_explanation=explanation, selected_qualification=proof)
         pick = signal(key, row, role)
@@ -2224,7 +2247,8 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
                     field_verdict=field_path.get('verdict'), market_verdict=market_path.get('verdict'),
                     choice_explanation=explanation, selected_qualification=proof,
                     pattern_id=row['pattern_id'], factors_triggered=row['factors_triggered'],
-                    price_label='Quota bookmaker', selection_policy=dict(id=POLICY), badge=BADGES[tier])
+                    price_label='Quota bookmaker', selection_policy=dict(id=MARKET_FIRST_POLICY if new_policy else POLICY),
+                    badge=BADGES[tier])
         triad[role] = pick
     return triad, {name:triad[role] if role in triad and triad[role]['tier'] in ('GOLD','PLATINUM') else None
                    for role,name in SIGNAL_ROLES.items()}, decision_paths

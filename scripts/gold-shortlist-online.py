@@ -22,6 +22,7 @@ def main():
     # Pages and the Gold cache are published by separately triggered workflows.
     verify_shadow = os.environ.get('VERIFY_SHADOW') == 'true'
     verify_reserves = os.environ.get('VERIFY_RESERVES') == 'true'
+    verify_triad = os.environ.get('VERIFY_TRIAD_PRIORITY') == 'true'
     marker = ('id="goldReserves"' if verify_reserves else
               'function renderGoldShadow(' if verify_shadow else 'function renderGoldShortlist(')
     for attempt in range(45):
@@ -46,7 +47,8 @@ def main():
             path = Path(folder)/'session.json'
             path.touch(mode=0o600)
             path.write_text(json.dumps({'token': token, 'release_after': os.environ['RELEASE_AFTER'],
-                                        'verify_shadow': verify_shadow, 'verify_reserves': verify_reserves}))
+                                        'verify_shadow': verify_shadow, 'verify_reserves': verify_reserves,
+                                        'verify_triad': verify_triad}))
             result = subprocess.run(['node', 'tests/browser_gold_shortlist_live.cjs', str(path)],
                                     cwd=ROOT, capture_output=True, text=True, timeout=230, check=False)
             for line in result.stdout.splitlines():

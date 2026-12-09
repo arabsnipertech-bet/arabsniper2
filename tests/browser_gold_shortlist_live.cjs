@@ -83,6 +83,50 @@ const checkpoint = (stage, details = {}) => console.log('GOLD_SHORTLIST_CHECK '+
         selected:report.selected, prudent:report.prudent, fixtures:Object.keys(report.fixtures).length,
         shadow_observations:catalog._gold_shadow.reserves.observations});
     }
+    if (session.verify_triad) {
+      const observed = await page.evaluate(() => {
+        const time = Date.now(), marketCounts = {}, roles = ['most_probable','recommended_alternative','high_odds_shot'];
+        const counts = {fixtures:0, full:0, priced:0, under:0, old_policy:0, contradictory:0, missing_tracks:0};
+        for (const match of currentPayload?.matches || []) {
+          const meta = match.fixture || {};
+          const v7 = match.multimarket?.matrix?.v7;
+          if (!['NS','TBD'].includes(meta.status_short) || !(Date.parse(meta.kickoff) > time) ||
+              meta.result || v7?.status !== 'published') continue;
+          counts.fixtures++;
+          const paths = v7.decision_paths || {};
+          if (paths.election_policy !== 'V7_TRIAD_MARKET_FIRST_20261209_V1') counts.old_policy++;
+          const selected = roles.map(r => v7.triad?.[r]).filter(p => p?.market_id && p.tier !== 'NO_BET' && p.odd > 1);
+          counts.full += selected.length === 3 ? 1 : 0;
+          counts.priced += selected.length;
+          const contracts = new Set(), signs = new Set();
+          let previous = 1;
+          for (const pick of selected) {
+            const key = v7.markets[pick.market_id]?.price_upgrade_control_market || pick.market_id;
+            const spec = JSON.parse(key);
+            if (spec.side === 'under') counts.under++;
+            if (!paths.priority_markets?.includes(key) || contracts.has(key) || pick.probability > previous ||
+                (spec.kind === 'result' && (pick.odd < 3 || pick.odd > 5))) counts.contradictory++;
+            if (spec.kind === 'result') signs.add(spec.side);
+            if (!pick.choice_explanation?.independent_tracks) counts.missing_tracks++;
+            const label = spec.kind === 'result' ? `${spec.side} FT` : spec.kind === 'btts' ?
+              `GG ${spec.period === 'ht' ? 'PT' : spec.period.toUpperCase()}` :
+              `Over ${spec.line} ${spec.period === 'ht' ? 'PT' : spec.period.toUpperCase()}`;
+            marketCounts[label] = (marketCounts[label] || 0) + 1;
+            contracts.add(key);
+            previous = pick.probability;
+          }
+          if (signs.size > 1) counts.contradictory++;
+        }
+        return {...counts, markets:marketCounts};
+      });
+      checkpoint('priority_triad_in_authenticated_gold', observed);
+      assert(observed.fixtures > 0);
+      assert.equal(observed.under, 0);
+      assert.equal(observed.old_policy, 0);
+      assert.equal(observed.contradictory, 0);
+      assert.equal(observed.missing_tracks, 0);
+      if (observed.priced) assert.match(await page.locator('.mx-card .ck-stats').filter({hasText:'Mercato fair'}).first().innerText(),/Campo/);
+    }
     for (const width of [1440, 390]) {
       await page.setViewportSize({width,height:960});
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));

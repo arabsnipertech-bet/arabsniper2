@@ -18,8 +18,11 @@ from copy import deepcopy
 
 def selection_coverage(day, as_of):
     """Aggregate availability only: no private picks or future prices in logs."""
+    from lateral_matrix import label
+    from v7_decision import _coherence_spec
+
     roles = ('most_probable', 'recommended_alternative', 'high_odds_shot')
-    counts, policies, qualifications = Counter(), Counter(), Counter()
+    counts, policies, qualifications, quoted_markets = Counter(), Counter(), Counter(), Counter()
     now = stamp(as_of)
     for match in day.get('matches', []):
         meta = match.get('fixture') or {}
@@ -47,15 +50,21 @@ def selection_coverage(day, as_of):
                     (pick.get('selection_policy') or {}).get('id') == 'TRIAD_POSITIVE_ALTERNATIVES_V2')
             if not pick:
                 counts[role+'_empty'] += 1
-            elif isinstance(pick.get('odd'), (int, float)) and pick['odd'] > 1 and pick.get('quote_state') != 'model_estimate':
+            elif (isinstance(pick.get('odd'), (int, float)) and pick['odd'] > 1
+                    and pick.get('tier') not in ('NO_BET', 'NO BET') and pick.get('quote_state') != 'model_estimate'):
                 counts[role+'_quoted'] += 1
                 quoted += 1
+                row = (snapshot.get('markets') or {}).get(pick.get('market_id')) or {}
+                contract = _coherence_spec(row.get('price_upgrade_control_market') or pick.get('market_id'))
+                if contract:
+                    quoted_markets[label(contract)] += 1
             elif pick.get('quote_state') == 'no_offer':
                 counts[role+'_no_offer'] += 1
             else:
                 counts[role+'_estimate'] += 1
         counts['three_quoted'] += quoted == 3
-    return dict(counts=dict(counts), policies=dict(policies), qualification_policies=dict(qualifications))
+    return dict(counts=dict(counts), policies=dict(policies), qualification_policies=dict(qualifications),
+                quoted_markets=dict(quoted_markets))
 
 
 def cached_refresh_safe(paths):

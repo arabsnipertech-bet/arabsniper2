@@ -133,6 +133,7 @@ def _check_contracts(picks, counts):
 
 def _count_by_match_state(match, picks, as_of, counts):
     from v7_decision import TRACK_PAIR_POLICY
+    from v7_triad import MARKET_FIRST_POLICY, market_first_active
     meta = match.get('fixture') or {}
     kickoff = _kickoff(match)
     if kickoff and kickoff > as_of and meta.get('status_short') in ('NS', 'TBD') and not meta.get('result'):
@@ -150,7 +151,8 @@ def _count_by_match_state(match, picks, as_of, counts):
     if scope == 'prematch' and picks:
         v7 = ((match.get('multimarket') or {}).get('matrix') or {}).get('v7') or {}
         paths = v7.get('decision_paths') or {}
-        counts['prematch_old_policy'] += paths.get('election_policy') != TRACK_PAIR_POLICY
+        expected = MARKET_FIRST_POLICY if market_first_active(as_of) else TRACK_PAIR_POLICY
+        counts['prematch_old_policy'] += paths.get('election_policy') != expected
         counts['prematch_field_measured'] += (paths.get('field') or {}).get('lambda_ft') is not None
     if not picks:
         counts['no_triad'] += 1
