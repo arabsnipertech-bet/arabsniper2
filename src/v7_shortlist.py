@@ -285,7 +285,9 @@ def evaluate_offer(role, pick, source, record, snapshot, history, now):
     basic = {'fixture_id': str(f['fixture_id']), 'match': f.get('match') or f"{f.get('home')} – {f.get('away')}",
              'league': f.get('league'), 'kickoff': utc(f['kickoff']), 'role': role, 'market': event,
              'label': pick.get('label'), 'tier': pick.get('tier'), 'odd': odd, 'model_probability': p,
-             'quote': {k: source.get(k) for k in ('bookmaker', 'bookmaker_id', 'provider_updated_at', 'quote_observed_at')},
+             'quote': {k: source.get(k) for k in ('bookmaker', 'bookmaker_id', 'bet_id', 'quote_status',
+                                                 'quote_executable', 'provider_updated_at', 'quote_observed_at')},
+             'model_configuration': ((snapshot.get('measurement') or {}).get('config_sha256')),
              'forecast_sha256': snapshot['sha256'], 'captured_at': snapshot['captured_at'], 'published_at': record['captured_at']}
     if not (binary_market(spec) and basis == 'binary' and probability(p)
             and same_frozen_quote(row, source) and price_identity(source)
@@ -297,6 +299,10 @@ def evaluate_offer(role, pick, source, record, snapshot, history, now):
     if not end:
         return {**basic, 'reason': 'no_binary_same_book_price', 'badges': ['Non confrontabile']}
     move = paired_move(spec, source, measurement, end, record.get('v7_quote_evidence') or {}, at, kickoff)
+    if move.get('last_leg') and finite(source.get('oci')):
+        oci_at = stamp(source.get('oci_observed_at'))
+        if oci_at and oci_at <= at:
+            move.update(oci=source['oci'], oci_observed_at=utc(oci_at))
     recent = fresh(source['provider_updated_at'], now, kickoff)
     when = stamp(snapshot.get('statistics_at'))
     field = field_evidence(snapshot) if when and when <= at else field_evidence({})
@@ -412,14 +418,25 @@ def shortlist_from_history(records, historic, now, day):
                 (excluded if candidate['reason'] else eligible).append(candidate)
             else:
                 saved = (snapshot.get('triad') or {}).get(role) or {}
+                modeled = snapshot['markets'].get(saved.get('market_id')) or {}
                 reason = 'no_bet' if not saved.get('market_id') or saved.get('tier') == 'NO_BET' else 'no_executable_offer'
                 badges = ['Quota da verificare'] if reason == 'no_executable_offer' else []
                 original = published.get(role)
                 if original and not fresh(original['provider_updated_at'], now, f['kickoff']):
                     reason, badges = 'stale_quote', ['Quote stantie']
+                stats_at = stamp(snapshot.get('statistics_at'))
+                field = field_evidence(snapshot) if stats_at and stats_at <= stamp(snapshot['captured_at']) else None
                 excluded.append({'fixture_id': str(f['fixture_id']), 'match': f.get('match'), 'role': role,
                                  'label': saved.get('label'), 'market': saved.get('market_id'),
+                                 'model_probability': modeled.get('calibrated'),
+                                 'field_probability': modeled.get('statistics') if field else None, 'field_evidence': field,
+                                 'model_configuration': ((snapshot.get('measurement') or {}).get('config_sha256')),
+                                 'kickoff': utc(f['kickoff']), 'captured_at': snapshot['captured_at'],
+                                 'published_at': record['captured_at'],
                                  'reason': reason, 'gold_reason': saved.get('no_bet_reason'), 'badges': badges,
+                                 'odd': original.get('odd') if original else None,
+                                 'quote': {k: original.get(k) for k in ('bookmaker', 'bookmaker_id', 'bet_id', 'quote_status',
+                                           'quote_executable', 'provider_updated_at', 'quote_observed_at')} if original else {},
                                  'forecast_sha256': snapshot['sha256']})
     ranked = sorted(eligible, key=lambda r: (-r['prudent_edge_pp'], -r['historical_evidence']['n'],
                                             r['kickoff'], r['fixture_id'], r['market']))

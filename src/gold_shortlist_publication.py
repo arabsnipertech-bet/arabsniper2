@@ -52,7 +52,7 @@ def recent_history(storage, bucket, index, now):
     return samples
 
 
-def reports_for_publication(storage, bucket, root, index, visible, now):
+def reports_for_publication(storage, bucket, root, index, visible, now, *, shadow_reports=None):
     latest = {}
     for path in sorted((root/'data').glob(f'{DATED_PREFIX}*_policies.json')):
         fields = journal_fields(path)
@@ -72,6 +72,8 @@ def reports_for_publication(storage, bucket, root, index, visible, now):
     web_reports = {}
     for day in sorted(latest):
         report = shortlist_from_history(records, historic, now, date.fromisoformat(day))
+        if shadow_reports is not None:
+            shadow_reports[day] = report
         web_reports[day] = {key: report[key] for key in ('protocol', 'status', 'as_of', 'date',
                            'historical_fixtures', 'proposals', 'empty_reason', 'sha256')}
         web_reports[day]['proposals'] = [{

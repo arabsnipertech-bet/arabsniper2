@@ -176,15 +176,28 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
                 if (match.get('gold_scope') or {}).get('allowed') is True
             }
         print('Gold prematch coverage '+json.dumps(prematch_coverage(day), sort_keys=True), flush=True)
-    shortlists = {}
+    shortlists, shadow_reports = {}, {}
     try:
         from gold_shortlist_publication import CATALOG_FIELD, reports_for_publication
-        shortlists = reports_for_publication(s3, bucket, root, index, visible, now)
+        shortlist_at = datetime.now(timezone.utc)
+        shortlists = reports_for_publication(s3, bucket, root, index, visible, shortlist_at, shadow_reports=shadow_reports)
         for board in boards.values():
             if board.get('date') in shortlists:
                 board[CATALOG_FIELD] = shortlists[board['date']]
     except Exception as error:
         print('Gold shortlist deferred: '+type(error).__name__, flush=True)
+    # Keep the protected report when the archive-only job rebuilds browser pages.
+    catalog['_gold_shortlists'] = {board['date']: board['_gold_shortlist'] for board in boards.values()
+                                  if board.get('_gold_shortlist')}
+    shadow_ref = None
+    if visible:
+        try:
+            from gold_shadow_storage import prepare as prepare_shadow
+            summary, shadow_ref = prepare_shadow(s3, bucket, index, shadow_reports, datetime.now(timezone.utc))
+            catalog['_gold_shadow'] = summary
+            catalog['_gold_shadow_receipt'] = shadow_ref
+        except Exception as error:
+            print('Gold shadow projection deferred: '+type(error).__name__, flush=True)
     save_triad_history(catalog, triad_history, upload_browser_page)
     audit = json.loads(gold['arab_quote_prediction_audit.json'])
     catalog['_gold_audit_summary'] = {key: audit[key] for key in ('summary', 'updated_at') if key in audit}
@@ -197,11 +210,23 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
     print(f'Private checkpoint saved: {len(index)} files; {len(gold)} Gold feeds')
     if shortlists:
         try:
-            saved = json.loads(read_checkpoint_object(s3, bucket, 'arab_quote_model_research.json'))
+            if shadow_ref:
+                from gold_shadow_storage import confirm as confirm_shadow, read_catalog as read_shadow_catalog
+                saved, saved_at = read_shadow_catalog(s3, bucket)
+            else:
+                saved = json.loads(read_checkpoint_object(s3, bucket, 'arab_quote_model_research.json'))
             confirmed = {item['date']: item['_gold_shortlist'] for item in saved['_gold_browser_days'].values()
                          if item.get('_gold_shortlist') and item.get('date') in shortlists}
             if shortlists != confirmed:
                 raise ValueError('Shortlist readback mismatch')
+            if shadow_ref:
+                receipt = confirm_shadow(s3, bucket, shadow_ref, (saved, saved_at))
+                if receipt is None:
+                    raise ValueError('Shadow publication receipt not confirmed')
+                print('Gold shadow confirmed: '+json.dumps({
+                    'published_at': receipt[1]['published_at'], 'batch_sha256': receipt[1]['sha256'],
+                    'observations': len(receipt[1]['rows']), 'closed': catalog['_gold_shadow']['closed']['n'],
+                }), flush=True)
             for report in confirmed.values():
                 print('Gold shortlist online: '+json.dumps({
                     'date': report['date'], 'as_of': report['as_of'], 'protocol': report['protocol'],

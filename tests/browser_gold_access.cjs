@@ -10,7 +10,7 @@ module.exports=async function checkGoldAccess(browser) {
  const context=await browser.newContext({timezoneId:'America/Los_Angeles',viewport:{width:1280,height:920}});
  try {
   const page=await context.newPage();await page.clock.install({time:now*1000});
-  let hours=72,promo=false,renewals=[],privateReads=0,authenticated=true,serverTime=now,report=null;
+  let hours=72,promo=false,renewals=[],privateReads=0,authenticated=true,serverTime=now,report=null,shadowReport=null;
   function session() {return {email:'cliente.con.indirizzo.molto.lungo@example.test',authenticated:true,active:hours>0,
    expires_at:now+hours*3600,server_time:serverTime,session_expires_at:sessionEnd,
    renewal:{enabled:true,promo_eligible:promo,plans:plans.map(([key,label,amount,discount])=>({key,label,amount,payable_amount:promo?discount:amount}))}};}
@@ -28,7 +28,9 @@ module.exports=async function checkGoldAccess(browser) {
     privateReads++;
     if(!authenticated||hours<=0)return route.fulfill({status:authenticated?403:401,json:{error:'Gold riservata'}});
     const board={matches:[],date:'2026-11-11',_gold_shortlist:report};
-    if(u.pathname.endsWith('arab_quote_model_research.json'))return route.fulfill({json:{_gold_browser_days:{'arab_quote_day1.json':board}}});
+    if(u.pathname.endsWith('arab_quote_model_research.json'))return route.fulfill({json:{
+     _gold_browser_days:{'arab_quote_day1.json':board},_gold_shadow:shadowReport,
+    }});
     return route.fulfill({json:board});
    }
    const file=path.join(web,u.pathname),ext=path.extname(file);
@@ -47,7 +49,9 @@ module.exports=async function checkGoldAccess(browser) {
   assert.notEqual(await page.locator('#goldAccessRemaining').textContent(),prior,'Countdown updates with no reload');
   assert.equal(page.url(),origin+target);
   const shortlist=page.locator('#goldShortlist');
+  const shadow=page.locator('#goldShadow');
   assert.equal(await shortlist.isVisible(),false,'A missing report must not resemble an empty report');
+  assert.equal(await shadow.isVisible(),false);
   report={protocol:'v7-weekend-shortlist-v1',status:'experimental',date:'2026-11-11',as_of:'2026-11-11T16:00:00Z',
    historical_fixtures:63,proposals:[],empty_reason:'Campione di prova insufficiente',
    exclusions:[{reason:'Campione storico insufficiente',count:3}]};
@@ -73,6 +77,21 @@ module.exports=async function checkGoldAccess(browser) {
   assert.match(await shortlist.innerText(),/17:01/);
   assert.match(await shortlist.innerText(),/Casa <script> – Trasferta/);
   assert.match(await shortlist.innerText(),/xG trasferta n.d./);
+  const interval={fixture_id:{interval:null},date:{interval:null}};
+  const metrics={brier:.16,log_loss:.48,calibration_bins:[{lower:.6,upper:.7,probability:.6,hit_rate:1,n:1}]};
+  shadowReport={protocol:'gold-shortlist-shadow-v1',as_of:'2026-11-11T16:01:00Z',window_days:28,
+    proposals:2,fixtures:2,observations:4,pending:{n:1,fixtures:1,reasons:{'Esito ufficiale in attesa':1}},
+    closed:{n:1,fixtures:1,won:1,lost:0,refunded:0,half_wins:0,half_losses:0},
+    hit_rate:{n:1,value:1,interval:[.21,1]},roi:{n:1,value:1.1,intervals:interval},
+    clv:{n:0,value:null,intervals:interval},matched:{n:1,fixtures:1,evidence:'insufficient',
+     models:{campo:metrics,fair:metrics,v7:metrics,experimental:metrics}},excluded_matched:{n:0},
+    missing_quotes:1,stale_quotes:0,incomparable:2,exclusions:{'Campione insufficiente':1}};
+  await page.evaluate(()=>manualRefresh());
+  await shadow.getByText('Shadow — risultati osservati').click();
+  assert.match(await shadow.innerText(),/2 proposte · 2 partite uniche/);
+  assert.match(await shadow.innerText(),/ROI virtuale 110%/);
+  await shadow.getByText('Confronto abbinato sulle proposte').click();
+  assert(await shadow.getByText('Variante sperimentale').isVisible());
   fs.mkdirSync('test-artifacts',{recursive:true});
   await page.screenshot({path:'test-artifacts/gold-access-desktop.png',fullPage:true});
   for(const width of [390,360]){
@@ -86,6 +105,8 @@ module.exports=async function checkGoldAccess(browser) {
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No horizontal overflow at '+width);
    if(!(await shortlist.evaluate(e=>e.open)))await page.locator('#goldShortlistTitle').click();
    assert(await shortlist.getByText('Vantaggio prudente 4,7 punti').isVisible());
+   if(!(await shadow.evaluate(e=>e.open)))await shadow.getByText('Shadow — risultati osservati').click();
+   assert(await shadow.getByText('Pendenti',{exact:true}).isVisible());
    await page.screenshot({path:'test-artifacts/gold-access-mobile-'+width+'.png',fullPage:true});
   }
   await page.locator('#goldRenewalPlan').selectOption('pass14d');
@@ -95,6 +116,7 @@ module.exports=async function checkGoldAccess(browser) {
   assert.equal(await state.textContent(),'SCADUTO');assert.equal(await panel.getAttribute('data-tone'),'expired');
   assert.equal(await workspace.isVisible(),false);assert.equal(privateReads,count,'Return from Stripe cannot read private matches');
   assert.equal(await shortlist.isVisible(),false,'Expired access hides shortlist data');
+  assert.equal(await shadow.isVisible(),false,'Expired access hides shadow data');
   assert.match(await page.locator('#goldAccessMessage').textContent(),/Rientro da Stripe/);
   await page.locator('#goldRenewalSummary').click();
   assert(await page.locator('#goldRenewalPay').isVisible());
