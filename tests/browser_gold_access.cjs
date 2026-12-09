@@ -10,7 +10,7 @@ module.exports=async function checkGoldAccess(browser) {
  const context=await browser.newContext({timezoneId:'America/Los_Angeles',viewport:{width:1280,height:920}});
  try {
   const page=await context.newPage();await page.clock.install({time:now*1000});
-  let hours=72,promo=false,renewals=[],privateReads=0,authenticated=true,serverTime=now,report=null,shadowReport=null;
+  let hours=72,promo=false,renewals=[],privateReads=0,authenticated=true,serverTime=now,report=null,shadowReport=null,reserveReport=null;
   function session() {return {email:'cliente.con.indirizzo.molto.lungo@example.test',authenticated:true,active:hours>0,
    expires_at:now+hours*3600,server_time:serverTime,session_expires_at:sessionEnd,
    renewal:{enabled:true,promo_eligible:promo,plans:plans.map(([key,label,amount,discount])=>({key,label,amount,payable_amount:promo?discount:amount}))}};}
@@ -30,6 +30,7 @@ module.exports=async function checkGoldAccess(browser) {
     const board={matches:[],date:'2026-11-11',_gold_shortlist:report};
     if(u.pathname.endsWith('arab_quote_model_research.json'))return route.fulfill({json:{
      _gold_browser_days:{'arab_quote_day1.json':board},_gold_shadow:shadowReport,
+     _gold_triad_reserves_by_day:{'2026-11-11':reserveReport},
     }});
     return route.fulfill({json:board});
    }
@@ -50,12 +51,17 @@ module.exports=async function checkGoldAccess(browser) {
   assert.equal(page.url(),origin+target);
   const shortlist=page.locator('#goldShortlist');
   const shadow=page.locator('#goldShadow');
+  const reserves=page.locator('#goldReserves');
   assert.equal(await shortlist.isVisible(),false,'A missing report must not resemble an empty report');
   assert.equal(await shadow.isVisible(),false);
+  assert.equal(await reserves.isVisible(),false);
   report={protocol:'v7-weekend-shortlist-v1',status:'experimental',date:'2026-11-11',as_of:'2026-11-11T16:00:00Z',
    historical_fixtures:63,proposals:[],empty_reason:'Campione di prova insufficiente',
    exclusions:[{reason:'Campione storico insufficiente',count:3}]};
+  reserveReport={protocol:'gold-triad-reserves-v1',date:'2026-11-11',as_of:'2026-11-11T16:00:00Z',
+   sha256:'a'.repeat(64),selected:0,fixtures:{}};
   await page.evaluate(()=>manualRefresh());
+  assert.match(await reserves.innerText(),/Nessuna riserva coerente/);
   await shortlist.waitFor({state:'visible'});
   await page.locator('#goldShortlistTitle').click();
   assert(await shortlist.getByText('Nessuna scelta qualificata').isVisible());
@@ -107,6 +113,7 @@ module.exports=async function checkGoldAccess(browser) {
    assert(await shortlist.getByText('Vantaggio prudente 4,7 punti').isVisible());
    if(!(await shadow.evaluate(e=>e.open)))await shadow.getByText('Shadow — risultati osservati').click();
    assert(await shadow.getByText('Pendenti',{exact:true}).isVisible());
+   assert(await reserves.isVisible());
    await page.screenshot({path:'test-artifacts/gold-access-mobile-'+width+'.png',fullPage:true});
   }
   await page.locator('#goldRenewalPlan').selectOption('pass14d');
@@ -117,6 +124,7 @@ module.exports=async function checkGoldAccess(browser) {
   assert.equal(await workspace.isVisible(),false);assert.equal(privateReads,count,'Return from Stripe cannot read private matches');
   assert.equal(await shortlist.isVisible(),false,'Expired access hides shortlist data');
   assert.equal(await shadow.isVisible(),false,'Expired access hides shadow data');
+  assert.equal(await reserves.isVisible(),false,'Expired access hides reserve data');
   assert.match(await page.locator('#goldAccessMessage').textContent(),/Rientro da Stripe/);
   await page.locator('#goldRenewalSummary').click();
   assert(await page.locator('#goldRenewalPay').isVisible());

@@ -192,6 +192,18 @@ def paired_results(rows):
 
 
 def summarize(rows, sources, now):
+    from gold_triad_reserves import PROTOCOL as RESERVE_PROTOCOL
+
+    shortlist, reserves = [], []
+    for row in rows:
+        (reserves if (row.get('source') or {}).get('algorithm') == RESERVE_PROTOCOL else shortlist).append(row)
+    result = summarize_variant(shortlist, sources, now)
+    if reserves:
+        result['reserves'] = summarize_variant(reserves, sources, now)
+    return result
+
+
+def summarize_variant(rows, sources, now):
     eligible = [r for r in rows if stamp(r.get('published_at')) and stamp(r['published_at']) <= now]
     chosen, skipped = first_occurrences(eligible)
     schedules = defaultdict(set)

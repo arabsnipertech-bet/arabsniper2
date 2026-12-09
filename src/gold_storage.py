@@ -108,6 +108,9 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
             previous_catalog = json.loads(read_checkpoint_object(s3,bucket,'arab_quote_model_research.json'))
             board = previous_catalog.get('_gold_browser_days',{}).get(third)
             if board and board.get('date'):
+                prior_reserve = (previous_catalog.get('_gold_triad_reserves_by_day') or {}).get(board['date'])
+                if prior_reserve and not board.get('_gold_triad_reserves'):
+                    board = {**board, '_gold_triad_reserves': prior_reserve}
                 retained[third] = board
                 active_names.remove(third)
     # Retain the immutable Night pages and original day3 object in place.
@@ -176,14 +179,20 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
                 if (match.get('gold_scope') or {}).get('allowed') is True
             }
         print('Gold prematch coverage '+json.dumps(prematch_coverage(day), sort_keys=True), flush=True)
-    shortlists, shadow_reports = {}, {}
+    shortlists, shadow_reports, reserves = {}, {}, {}
     try:
         from gold_shortlist_publication import CATALOG_FIELD, reports_for_publication
+        from gold_triad_reserves import CATALOG_FIELD as RESERVE_FIELD
         shortlist_at = datetime.now(timezone.utc)
-        shortlists = reports_for_publication(s3, bucket, root, index, visible, shortlist_at, shadow_reports=shadow_reports)
+        shortlists = reports_for_publication(s3, bucket, root, index, visible, shortlist_at,
+                                             shadow_reports=shadow_reports, reserves=reserves)
         for board in boards.values():
             if board.get('date') in shortlists:
                 board[CATALOG_FIELD] = shortlists[board['date']]
+            if board.get('date') in reserves:
+                board[RESERVE_FIELD] = reserves[board['date']]
+        catalog['_gold_triad_reserves_by_day'] = {board['date']: board[RESERVE_FIELD] for board in boards.values()
+                                                  if board.get(RESERVE_FIELD)}
     except Exception as error:
         print('Gold shortlist deferred: '+type(error).__name__, flush=True)
     # Keep the protected report when the archive-only job rebuilds browser pages.
@@ -219,6 +228,9 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
                          if item.get('_gold_shortlist') and item.get('date') in shortlists}
             if shortlists != confirmed:
                 raise ValueError('Shortlist readback mismatch')
+            confirmed_reserves = saved.get('_gold_triad_reserves_by_day') or {}
+            if any(confirmed_reserves.get(day) != report for day, report in reserves.items()):
+                raise ValueError('Studio reserve readback mismatch')
             if shadow_ref:
                 receipt = confirm_shadow(s3, bucket, shadow_ref, (saved, saved_at))
                 if receipt is None:
@@ -232,6 +244,9 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
                     'date': report['date'], 'as_of': report['as_of'], 'protocol': report['protocol'],
                     'choices': len(report['proposals']), 'historical_fixtures': report['historical_fixtures'],
                 }), flush=True)
+            for report in reserves.values():
+                print('Gold Studio reserves online: '+json.dumps({key: report[key] for key in
+                      ('date', 'as_of', 'sha256', 'selected', 'prudent')}), flush=True)
         except Exception as error:
             print('Gold shortlist verification deferred: '+type(error).__name__, flush=True)
     # Gold is committed first. Explorer cannot fail a scan or change its feeds.

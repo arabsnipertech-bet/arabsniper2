@@ -819,6 +819,7 @@
       <summary>Shadow — risultati osservati</summary>
       <div id="goldShadowBody"></div>
     </details>
+    <p id="goldReserves" class="gold-shortlist" hidden></p>
 
     <div class="gold-workspace"><section id="matchResearch" class="ranking-section" aria-live="polite"></section><aside class="gold-reading"><span>IL METODO ARABSNIPER</span><h2>Il movimento è un indizio.<br>Il contesto fa la differenza.</h2><p>Confronta sempre quote, campioni osservati e gol attesi.</p><ol><li>Leggi prima quota osservata e quota attuale.</li><li>Controlla OCI e aggio.</li><li>Apri il cruscotto e confronta i mercati.</li></ol><details id="goldGuide"><summary>Come leggere i dati</summary><p><b>Gol attesi (λ)</b>: stima dei gol nel periodo.</p><p><b>Medie</b>: gol fatti e subiti nelle gare osservate.</p><p><b>Poisson</b>: trasforma i gol attesi in probabilità.</p><p><b>Fair mercato</b>: probabilità delle quote, tolto il margine dello stesso operatore.</p><p><b>OCI</b>: indice del movimento, su scala −100 / +100. Non è una probabilità.</p><p>Le partite osservate con la stella restano salvate per questa sessione. Un dato mancante non vale zero.</p></details></aside></div>
 
@@ -900,8 +901,8 @@
 
   <link rel="stylesheet" href="/statistics-first.css?v=4.0">
   <script src="/statistics-first.js?v=4.0"></script>
-  <link rel="stylesheet" href="/lateral-matrix.css?v=d7927621a96d"><link rel="stylesheet" href="/gold-explorer-cockpit.css?v=48a1e3bd26c4">
-  <script src="/gold-explorer-qualification.js?v=0db1735b30b6"></script><script src="/competition-scope.js?v=cdb648e824eb"></script><script src="/lateral-matrix.js?v=410a7dbdd460"></script>
+  <link rel="stylesheet" href="/lateral-matrix.css?v=4509aa3756a6"><link rel="stylesheet" href="/gold-explorer-cockpit.css?v=48a1e3bd26c4">
+  <script src="/gold-explorer-qualification.js?v=0db1735b30b6"></script><script src="/competition-scope.js?v=cdb648e824eb"></script><script src="/lateral-matrix.js?v=8ede745b90c4"></script>
   <script src="/vendor/fflate-0.8.2.js"></script>
   <script src="/live-scores.js?v=3024b483bfb7"></script>
   <link rel="stylesheet" href="/gold-access.css?v=1">
@@ -1426,6 +1427,7 @@
         }
         if (date === targetDate) return {payload:{...payload,
           _gold_shortlist:payload._gold_shortlist || catalog?._gold_shortlists?.[date],
+          _gold_triad_reserves:payload._gold_triad_reserves || catalog?._gold_triad_reserves_by_day?.[date],
           _gold_shadow:catalog?._gold_shadow}, file, shifted: slot !== day};
         slot += (Date.parse(targetDate) - Date.parse(date)) / 86400000;
       }
@@ -1435,6 +1437,19 @@
     }
 
     function renderGoldShortlist(payload) {
+      const notice = document.getElementById('goldReserves');
+      const reserves = payload?._gold_triad_reserves;
+      const reserveAt = Date.parse(reserves?.as_of);
+      const valid = reserves?.protocol === 'gold-triad-reserves-v1' && reserves.date === payload?.date &&
+        Number.isSafeInteger(reserves.selected) && reserveAt <= Date.now();
+      if (notice?.dataset) {
+        notice.hidden = !valid;
+        notice.dataset.reportHash = valid ? reserves.sha256 : '';
+        notice.dataset.asOf = valid ? reserves.as_of : '';
+        notice.dataset.count = valid ? reserves.selected : '';
+        notice.textContent = valid ? (reserves.selected ? `Riserve Studio allo scan · ${reserves.selected}` :
+          'Nessuna riserva coerente') + ` · rilevazione ${formatTimestamp(reserves.as_of)}` : '';
+      }
       const panel = document.getElementById('goldShortlist');
       const body = document.getElementById('goldShortlistBody');
       const report = payload?._gold_shortlist;
@@ -1530,7 +1545,15 @@
         ${models(report.matched,'Confronto abbinato sulle proposte')}
         ${models(report.excluded_matched,'Confronto abbinato sulle escluse')}
         <p>${n(report.missing_quotes)} quote mancanti · ${n(report.stale_quotes)} quote stantie · ${n(report.incomparable)} movimenti non confrontabili.</p>
-        ${reasons(report.exclusions, 'Motivi delle esclusioni')}`;
+        ${reasons(report.exclusions, 'Motivi delle esclusioni')}
+        ${report.reserves ? `<details><summary>Riserve Studio osservate</summary>
+          <p>${n(report.reserves.proposals)} riserve · ${n(report.reserves.fixtures)} partite · ${n(report.reserves.pending.n)} pendenti · ${n(report.reserves.closed.won)} vinte · ${n(report.reserves.closed.lost)} perse.</p>
+          <p>Hit rate ${pct(report.reserves.hit_rate.value)} su ${n(report.reserves.hit_rate.n)} esiti · IC 95% ${interval(report.reserves.hit_rate.interval)}.</p>
+          <p>ROI virtuale ${pct(report.reserves.roi.value)} su ${n(report.reserves.roi.n)} quote · ${clustered(report.reserves.roi)}.</p>
+          <p>CLV ${pct(report.reserves.clv.value)} su ${n(report.reserves.clv.n)} confronti · ${clustered(report.reserves.clv)}.</p>
+          ${models(report.reserves.matched,'Confronto abbinato sulle riserve')}
+          ${reasons(report.reserves.exclusions,'Slot senza riserva')}
+          </details>` : ''}`;
     }
 
     async function loadCurrentDay(options = {}) {
