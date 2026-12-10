@@ -1,5 +1,5 @@
 import {officialGoldRecords} from './explorer-official-records.mjs';
-import './gold-explorer-qualification.js?v=5439be38dff2';
+import './gold-explorer-qualification.js?v=abe5299b542e';
 import {archiveLoader,currentPageHashes} from './explorer-loader.mjs?v=4c5be96bbe7b';
 import {categories,modes,text,numeric,romeDay,fresh,qualifiedTier,matches,rank,goalRows,goalMarketLabels,outcome,statistics,historyRows} from './explorer-core.mjs?v=846ee02175a9';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

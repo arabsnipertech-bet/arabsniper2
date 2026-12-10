@@ -97,7 +97,7 @@
   return finite(odd)&&odd>1&&(spec===undefined||binarySettlement(spec))?1/odd:null;
  }
  function comparisonScale(value,context={}){
-  const spec=context.spec||{kind:value.kind||value.spec_kind};
+  const spec=context.spec?.kind?context.spec:{...context.spec,kind:value.kind||value.spec_kind};
   const p=value.probability??value.calibrated,odd=value.odd;
   const threshold=breakEven(odd,spec);
   if(threshold===null||!isProbability(p)||value.quote_state==='model_estimate')return '';
