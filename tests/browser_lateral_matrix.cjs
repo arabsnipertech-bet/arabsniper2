@@ -649,7 +649,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    const check=await matrixPage(browser,withdrawnPayload,{viewport:{width,height:844},isMobile:width===390});
    try{
     const row=check.locator('.mx-card [data-v7-slot="high_odds_shot"]');
-    for(const text of ['Quota da aggiornare','Quota congelata','GOLD','GG PT','5,50','21,0%','+1,0%','Aggio 4%','Pattern in raccolta']){
+    for(const text of ['Quota da aggiornare','Quota congelata','GOLD','GG PT','5,50','21,0%','vs Mercato +1,0 pp','Aggio 4,0%','Pattern in raccolta']){
      assert((await row.innerText()).includes(text),text);
     }
     await row.locator('.ck-slot-detail summary').click();

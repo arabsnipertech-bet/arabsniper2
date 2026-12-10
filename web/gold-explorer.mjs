@@ -30,8 +30,8 @@ function quoteContext(row,{historical=false}={}){
  const prices=row.match_odds||{};
  if(!Object.values(prices).some(q=>numeric(q.first_odd)||numeric(q.opening_odd)||numeric(q.odd)))return '';
  const valid=v=>numeric(v)&&v>1?v:null;
- return '<section class="selection-quotes" aria-label="Quote 1X2"><p class="small">1X2 · Apertura / prima osservata → '+(historical?'Ultima prematch':'Attuale')+'</p><div class="selection-1x2">'+['1','x','2'].map(side=>{
-  const q=prices[side]||{},first=valid(q.opening_odd)??valid(q.first_odd),last=valid(q.odd);
+ return '<section class="selection-quotes" aria-label="Quote 1X2"><p class="small">1X2 · Prima osservata → '+(historical?'Ultima prematch':'Attuale')+'</p><div class="selection-1x2">'+['1','x','2'].map(side=>{
+  const q=prices[side]||{},first=valid(q.first_odd)??valid(q.opening_odd),last=valid(q.odd);
   const repeated=Date.parse(q.first_observed_at)<Date.parse(q.quote_observed_at);
   const delta=first!==null&&last!==null&&(first!==last||repeated)?Math.round((last/first-1)*1000)/10||0:null;
   const direction=delta===null?'unknown':delta<0?'down':delta>0?'up':'flat';
