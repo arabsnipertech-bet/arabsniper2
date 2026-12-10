@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import timedelta
+import json
 import os
 from pathlib import Path
 import sys
@@ -10,9 +11,12 @@ from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import auditor_backup_dispatch as backup
+from fast_backup_dispatch import TemporaryReadError
 import nightly_auditor
 
 NOW = backup.instant('2026-10-31T00:50:00+01:00')
+MAIN_ENV = {'GITHUB_REPOSITORY': backup.REPOSITORY, 'GITHUB_REF': 'refs/heads/main',
+            'AUDITOR_BACKUP_DRY_RUN': 'false'}
 
 
 def run(finished=None, conclusion='success', **values):
@@ -151,6 +155,44 @@ class AuditorBackupTests(unittest.TestCase):
         with patch.object(backup.GitHub, 'request', return_value={'total_count': 101, 'workflow_runs': []}):
             with self.assertRaises(RuntimeError):
                 backup.GitHub('test-placeholder').recent_auditor_runs(NOW)
+
+    def test_incomplete_or_temporarily_unavailable_listing_defers_the_backup(self):
+        responses = ({'total_count': 1, 'workflow_runs': []},
+                     TemporaryReadError('GitHub HTTP 503 on read'))
+        for response in responses:
+            with self.subTest(response=response), tempfile.TemporaryDirectory() as folder:
+                api = backup.GitHub('test-placeholder')
+                summary = Path(folder) / 'summary'
+                with (patch.dict(os.environ, {**MAIN_ENV, 'GITHUB_STEP_SUMMARY': str(summary)}),
+                      patch.object(backup, 'GitHub', return_value=api),
+                      patch.object(backup, 'datetime', wraps=backup.datetime) as clock,
+                      patch.object(api, 'request', side_effect=[response] * 3) as request,
+                      patch('fast_backup_dispatch.sleep'),
+                      patch('builtins.print') as output):
+                    clock.now.return_value = NOW
+                    backup.main()
+
+                self.assertEqual(request.call_count, 3)
+                self.assertTrue(all(len(call.args) == 1 and call.args[0].startswith('runs?')
+                                    for call in request.call_args_list))
+                self.assertEqual(json.loads(output.call_args.args[0]), {
+                    'action': 'github_listing_unavailable',
+                    'observed_at': NOW.isoformat(), 'dry_run': False,
+                    'football_calls': 0, 'dispatched': False})
+                self.assertIn('next scheduled check', summary.read_text())
+
+    def test_dispatch_error_still_fails_without_retry(self):
+        api = Mock(spec=backup.GitHub)
+        api.active_runs.return_value = []
+        api.recent_auditor_runs.return_value = []
+        api.dispatch.side_effect = RuntimeError('GitHub HTTP 403; no dispatch retry')
+        with (patch.dict(os.environ, MAIN_ENV),
+              patch.object(backup, 'GitHub', return_value=api),
+              patch.object(backup, 'datetime', wraps=backup.datetime) as clock):
+            clock.now.return_value = NOW
+            with self.assertRaisesRegex(RuntimeError, 'GitHub HTTP 403'):
+                backup.main()
+        api.dispatch.assert_called_once_with()
 
     def test_nonproduction_branch_rejected_before_network(self):
         with patch.dict(os.environ, {'GITHUB_REPOSITORY': backup.REPOSITORY, 'GITHUB_REF': 'refs/heads/test'}):
