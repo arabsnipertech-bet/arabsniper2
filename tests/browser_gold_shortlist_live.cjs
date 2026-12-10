@@ -125,7 +125,7 @@ const checkpoint = (stage, details = {}) => console.log('GOLD_SHORTLIST_CHECK '+
       assert.equal(observed.old_policy, 0);
       assert.equal(observed.contradictory, 0);
       assert.equal(observed.missing_tracks, 0);
-      if (observed.priced) assert.match(await page.locator('.mx-card .ck-stats').filter({hasText:'Mercato fair'}).first().innerText(),/Campo/);
+      if (observed.priced) assert.match(await page.locator('.mx-card .ck-stats').filter({hasText:'P fair'}).first().innerText(),/P Campo/);
     }
     for (const width of [1440, 390]) {
       await page.setViewportSize({width,height:960});

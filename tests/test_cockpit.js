@@ -47,4 +47,7 @@ assert.ok(marketGap('high_odds_shot',.18,16,7.99).includes('data-tone="green"'))
 
 const independent={signal:{tier:'BLU',choice_explanation:{independent_tracks:{market:{probability:.48},field:{probability:.55}}}},
  record:{label:'Over 2,5 FT',odd:1.85,calibrated:.52},source:{...row,selected_market_fair_pct:48}};
-assert.match(api.triadPanel({triad:{most_probable:independent},v7:{}},true,match),/Mercato fair 48,0% · Campo 55,0%/);
+const independentMarkup=api.triadPanel({triad:{most_probable:independent},v7:{}},true,match);
+assert.match(independentMarkup,/P fair 48,0% · P Campo 55,0%/);
+assert.match(independentMarkup,/data-tone="amber".*vs Mercato \+4,0 pp/);
+assert.match(independentMarkup,/vs Pareggio -2,1 pp · soglia 54,1%/);

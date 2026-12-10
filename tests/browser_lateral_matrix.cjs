@@ -522,6 +522,18 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    source.selected_market_fair_pct=100*shot.probability-2;
    await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},extreme);
    assert.equal(await page.locator('.mx-card [data-v7-slot=high_odds_shot] .mx-market-gap').getAttribute('data-tone'),'amber');
+   const below=structuredClone(activePayload),matrixBelow=below.matches[0].multimarket.matrix;
+   const lead=matrixBelow.v7.triad.most_probable,leadRow=matrixBelow.rows.find(r=>r.id===lead.source_market_id);
+   const leadRecord=matrixBelow.v7.markets[lead.market_id];
+   lead.odd=leadRow.odd=leadRecord.odd=2;
+   lead.probability=leadRecord.calibrated=.49;
+   leadRow.selected_margin_pct=7;
+   leadRow.selected_market_fair_pct=50/1.07;
+   await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},below);
+   const belowPrice=page.locator('.mx-card [data-v7-slot="most_probable"]');
+   assert.equal(await belowPrice.locator('.mx-market-gap').getAttribute('data-tone'),'amber');
+   assert.equal(await belowPrice.locator('.mx-price-gap').innerText(),'vs Pareggio -1,0 pp · soglia 50,0%');
+   assert.equal(await belowPrice.locator('[data-margin-friction]').innerText(),'Aggio 7,0% · oltre 6,5%');
    await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},activePayload);
    const card=page.locator('.mx-card');
    assert.equal(await card.locator('header .mx-level').innerText(),'★ PLATINUM');
@@ -537,7 +549,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'V7 card fits '+width);
    assert.equal(await card.locator('.ck-dial').count(),3);
    assert.equal(await card.locator('.ck-prob meter').getAttribute('value'),'0.58');
-   assert.deepEqual(await card.locator('.mx-market-gap').allTextContents(),['vs Mercato +4,6%','vs Mercato -4,0%','vs Mercato —']);
+   assert.deepEqual(await card.locator('.mx-market-gap').allTextContents(),['vs Mercato +4,6 pp','vs Mercato -4,0 pp','vs Mercato —']);
    assert.deepEqual(await page.locator('.mx-card .mx-market-gap').first().evaluate(el=>{const s=getComputedStyle(el);return [s.fontSize,s.fontWeight,s.padding,s.borderTopWidth]}),['13px','700','3px 8px','1px']);
    const slot=card.locator('[data-v7-slot="most_probable"]');
    if(width<=640){
@@ -589,7 +601,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    assert(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth),'V7 sheet fits '+width);
    await modal.locator('[data-v7-details] summary').click();
    assert(await modal.getByText('Poisson originale').isVisible());
-   assert(await modal.getByText('Fair mercato',{exact:false}).first().isVisible());
+   assert(await modal.getByText('P fair',{exact:false}).first().isVisible());
    await modal.locator('[data-v7-advanced] > summary').click();
    await modal.locator('[data-mx-section="ht"]').click();
    assert(await modal.locator('.mx-cockpit').isVisible());
@@ -637,7 +649,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    const check=await matrixPage(browser,withdrawnPayload,{viewport:{width,height:844},isMobile:width===390});
    try{
     const row=check.locator('.mx-card [data-v7-slot="high_odds_shot"]');
-    for(const text of ['Quota da aggiornare','Quota congelata','GOLD','GG PT','5,50','21,0%','+1,0%','Aggio 4%','Pattern in raccolta']){
+    for(const text of ['Quota da aggiornare','Quota congelata','GOLD','GG PT','5,50','21,0%','vs Mercato +1,0 pp','Aggio 4,0%','Pattern in raccolta']){
      assert((await row.innerText()).includes(text),text);
     }
     await row.locator('.ck-slot-detail summary').click();

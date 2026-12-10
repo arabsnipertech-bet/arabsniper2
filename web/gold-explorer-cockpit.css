@@ -312,6 +312,10 @@ body .mx-market-gap[data-tone="green"] {--signal:#10B981}
 body .mx-market-gap[data-tone="amber"] {--signal:#F59E0B}
 body .mx-market-gap[data-tone="red"] {--signal:#EF4444}
 .mx-market-gap::before {content:"";width:6px;height:6px;flex:none;border-radius:50%;background:var(--signal,#a7b3bf)}
+.mx-price-metrics {display:flex;flex-wrap:wrap;gap:2px 9px;min-width:0;font-size:.75rem;line-height:1.35;color:#cbd5e1}
+.ck-stats > .mx-price-metrics {flex-basis:100%}
+.mx-price-gap[data-below-parity] {color:#fecaca}
+.mx-book-margin[data-margin-friction] {color:#fcd89b}
 @media(max-width:640px){
  .ck-stats {align-items:center;justify-content:flex-start;gap:5px 10px;flex-wrap:wrap}
  body.cockpit[data-gold-ui] .mx-compact .ck-stats > span:first-child,

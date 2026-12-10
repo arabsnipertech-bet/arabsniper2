@@ -37,7 +37,7 @@
  const signed=v=>typeof v==='number'&&Number.isFinite(v)?(v>0?'+':'')+num(v):'—';
  const openingChange=r=>r.prematch_stable?0:Number.isFinite(r.opening_delta_pct)?r.opening_delta_pct:
   r.delta_basis==='last_leg'?null:r.delta_pct;
- const ociLabel=r=>!Number.isFinite(r?.oci)?'Non disponibile':r.oci===0?'0 · neutro':signed(r.oci);
+ const ociLabel=r=>qualifications.ociReading(r?.oci,r?.oci_state,r?.last_confirmed_oci);
  const originLabels={fav_home_pt_vulnerable:'Favorita PT',balanced_1x2_inversion:'Inversione 1X2',
   bookmaker_shift_rebound:'Rimbalzo PT',pt_st_symmetry_11_22:'Simmetria 1°+2°T'};
  const hasOrigin=value=>typeof value?.origin_badge==='string'&&value.origin_badge.trim()&&
@@ -584,7 +584,7 @@
   const pressure=monitor.radar_state==='radar_watch'&&rows.find(r=>r.id===monitor.watch_id&&formingPressure(r,options));
   if(pressure){
    const s=pressure.spec,market=s.kind==='result'?({'1':'1 · Casa','x':'X · Pareggio','2':'2 · Ospite'}[s.side]):pressure.label;
-   const movement=Number.isFinite(pressure.oci)?'OCI '+signed(displayOci(pressure).value):'Variazione fair '+signed(pressure.fair_delta_pp)+' pp';
+   const movement=Number.isFinite(pressure.oci)?'OCI '+signed(displayOci(pressure).value):'Variazione P fair nella finestra osservata '+signed(pressure.fair_delta_pp)+' pp';
    return '<aside class="mx-best mx-best-market" data-radar-state="radar_watch"><span class="mx-badge mx-market-signal">RADAR WATCH · FLUSSO IN FORMAZIONE</span><h4>Pressione in formazione su '+esc(market)+'</h4><p>'+movement+' · '+pressure.agreeing_books+'/'+pressure.paired_books+' operatori concordi · '+num(pressure.speed_pp_per_hour,1)+' pp/ora.</p><p>Solo studio · nessuna proposta confermata.</p>'+history+timingContext(context)+'</aside>';
   }
   const fallback=monitor.radar_state==='radar_watch'?(monitor.priced_core?.some(k=>k.endsWith('_ht'))&&monitor.priced_core?.some(k=>k.endsWith('_ft'))&&monitor.priced_markets>=20?'balanced':'waiting_quotes'):monitor.radar_state;
@@ -699,7 +699,7 @@
    '<div class="mx-quote-metrics">'+statistics+'<span>'+(saved||older?'Ultimo OCI osservato':'OCI')+' <b>'+signed(displayOci(pressure).value)+'</b></span><span>Aggio mediano <b>'+pct(flow.margin_pct)+'</b> '+esc(band)+'</span><span>Δ aggio <b>'+signed(flow.margin_delta_pp)+' pt</b></span>'+
    (study&&row.quality&&QUALITY[row.quality]?'<span>'+esc(QUALITY[row.quality])+'</span>':'')+
    (study&&Number.isFinite(flow.speed_pp_per_hour)?'<span>Velocità <b>'+num(flow.speed_pp_per_hour,1)+' pp/ora</b></span>':'')+
-   (study&&Number.isFinite(flow.fair_delta_pp)?'<span>Δ fair <b>'+signed(flow.fair_delta_pp)+' pp</b></span>':'')+'</div>'+
+   (study&&Number.isFinite(flow.fair_delta_pp)?'<span>Δ P fair nella finestra osservata <b>'+signed(flow.fair_delta_pp)+' pp</b></span>':'')+'</div>'+
    '<small class="mx-quote-source">'+(saved?'Flusso storico · ':!recent?esc(quoteAvailability(row))+' · ':'')+(study&&flow.quote_source==='synthetic_combo'?'Combo stimata · ':'')+esc(flow.bookmaker||'Fonte non disponibile')+(observed?' · '+esc(helpers.timestamp?.(observed)||observed):'')+'</small>'+
    '<small class="mx-quote-consensus">'+esc(displayOci(pressure).label)+' · '+esc(pressure.agreeing_books??0)+'/'+esc(pressure.paired_books??0)+' operatori concordi'+(pressure.oci_previous==null?'':' · prima '+signed(pressure.oci_previous))+(older?' · '+esc(older.bookmaker||older.bookmaker_id)+' · '+esc(helpers.timestamp?.(older.quote_observed_at)||older.quote_observed_at):'')+'</small></section>';
  }
@@ -804,7 +804,7 @@
    originBadge(marketOrigin(row,options))+'</div>'+
    '<div role="cell" data-title="OCI"><b>'+signed(comboReference&&!options.study?row.combo?.over25_ft_oci:displayOci(flow).value)+'</b><small>'+esc(displayOci(flow).label)+' · '+(options.study?studyFlowLabel+' · '+esc(flow.agreeing_books??0)+'/'+esc(flow.paired_books??0)+' operatori concordi'+(comboReference?' · Rif. Over 2,5 FT '+signed(row.combo?.over25_ft_oci):''):comboReference?'Riferimento Over 2,5 FT':esc(row.agreeing_books??0)+'/'+esc(row.paired_books??0)+' operatori concordi')+'</small>'+ociHistory(row,helpers,options.v7)+'</div>'+
    '<div role="cell" data-title="Aggio"><b>'+pct(row.selected_margin_pct)+'</b><small>'+(row.quote_source==='synthetic_combo'?'Massimo sui singoli PT/ST · '+(row.quote_provenance?.component_margins_pct||[]).map(pct).join(' / '):isCombo(row)&&!priced(row)?'Richiede una quota bookmaker':'Book selezionato · Δ '+signed(row.selected_margin_delta_pp)+' pt')+'</small>'+(!isCombo(row)?'<small>Mediana '+pct(row.margin_pct)+'</small>':'')+'</div>'+
-   '<div role="cell" data-title="Fair mercato"><b>'+pct(operatorFair(row))+'</b><small>Probabilità senza aggio dello stesso operatore</small></div></div>';
+   '<div role="cell" data-title="P fair"><b>'+pct(operatorFair(row))+'</b><small>Probabilità senza aggio dello stesso operatore</small></div></div>';
  }
  function teamProfiles(m){
   const a=m.multimarket||{},rates=publishedView(m)?.v7?.rates||a.rates;
@@ -921,7 +921,7 @@
    (statisticalDefault&&row===studyDefault?'<p class="mx-cockpit-note" data-study-default>Mercato gol con la maggiore probabilità prudente disponibile; a parità, probabilità centrale. Stima disponibile per lo studio. Nessuna stella Radar o proposta Gold.</p>':'')+
    (!inline&&!active?goalPanels(m):'')+
    '<div class="mx-instruments">'+instrument('OCI',oci,-100,100,'',reading.label)+instrument('Probabilità modello',probability,0,100,'%','Stima statistica prematch')+instrument('Aggio',margin,0,20,'%','Più basso = minor margine')+'</div>'+
-   (!inline?'<div class="mx-fair-reading"><b>Fair mercato '+pct(operatorFair(row||{}))+'</b><span>Probabilità ricavata dalle quote dello stesso operatore, tolto il suo margine.</span><b>OCI '+signed(oci)+'</b><span>'+esc(reading.label)+'. '+(oci==null?'Movimento non disponibile.':oci>0?'Movimento concorde con questo mercato.':oci<0?'Movimento contrario a questo mercato.':'Nessuna direzione netta.')+' Scala −100 / +100, non probabilità di vittoria.</span><details><summary>Poisson, gol attesi e medie</summary><p>Le medie descrivono le gare osservate. Lambda stima i gol attesi nella partita. Poisson trasforma quei gol attesi in probabilità: se lambda è stimato male, anche le probabilità possono esserlo.</p></details></div>':'')+
+   (!inline?'<div class="mx-fair-reading"><b>P fair '+pct(operatorFair(row||{}))+'</b><span>Probabilità ricavata dalle quote dello stesso operatore, tolto il suo margine.</span><b>OCI '+signed(oci)+'</b><span>'+esc(reading.label)+'. '+(oci==null?'Movimento non disponibile.':oci>0?'Movimento concorde con questo mercato.':oci<0?'Movimento contrario a questo mercato.':'Nessuna direzione netta.')+' Scala −100 / +100, non probabilità di vittoria.</span><details><summary>Poisson, gol attesi e medie</summary><p>Le medie descrivono le gare osservate. Lambda stima i gol attesi nella partita. Poisson trasforma quei gol attesi in probabilità: se lambda è stimato male, anche le probabilità possono esserlo.</p></details></div>':'')+
    (row?'<div class="mx-cockpit-evidence">'+movementSignal(flow,!!saved)+'<div><small>OPERATORI CONCORDI</small><b>'+esc(flow.agreeing_books??'—')+' / '+esc(flow.paired_books??'—')+'</b></div><div><small>FONTE</small><b>'+esc(flow.bookmaker||'Non disponibile')+'</b><small>'+esc(services.timestamp?.(flow.quote_observed_at)||flow.quote_observed_at||'')+'</small></div></div>':'')+
    '<p class="mx-cockpit-note">OCI e aggio descrivono le quote, non la certezza dell’esito. I quadranti non modificano la probabilità. Aggio oltre 20% e OCI fuori scala conservano il valore numerico.</p></section>';
  }
@@ -1353,7 +1353,8 @@
        (entry.spec.kind==='result'&&(price<3||price>5))))return false;
    if(policy&&role==='high_odds_shot'&&entry.spec.period==='ht'&&
        (entry.spec.kind==='btts'&&price>6.5||entry.spec.kind==='total'&&entry.spec.line===2.5&&price>7.5))return false;
-   return Number.isFinite(price)&&price>=band[0]&&price<=band[1];
+   const max=policy&&role==='most_probable'?2.15:band[1];
+   return Number.isFinite(price)&&price>=band[0]&&price<=max;
   }).sort((a,b)=>(policy?priorities.indexOf(contract(a))-priorities.indexOf(contract(b)):0)||
    (rolePrice(a)-rolePrice(b))||a.label.localeCompare(b.label)).slice(0,limit);
  }
@@ -1412,16 +1413,17 @@
  }
  function simulatorKpis(v7,entry,view,role){
   const probability=entry?.probability,fair=entry?.fairPct,odd=entry?.odd,equitable=entry?.modelFairOdd;
-  const gap=qualifications?.marketGap(role||'most_probable',probability,fair,odd)||'<span class="mx-market-gap" data-tone="neutral">vs Mercato —</span>';
+  const spec=entry?.spec??null;
+  const pricedOdd=entry?.record?.quote_state==='model_estimate'||entry?.source?.quote_executable===false?null:odd;
+  const gap=qualifications.marketGap(role||'most_probable',probability,fair,pricedOdd,spec);
   const quote=(Number.isFinite(odd)?num(odd,2):'—')+' / '+(Number.isFinite(equitable)?num(equitable,2):'—');
-  const aggio=Number.isFinite(entry?.marginPct)?num(entry.marginPct,1)+'%':'—';
   return '<div class="mx-sim-kpis" data-mx-sim-kpis>'+
    '<div><small>Linea attiva</small><strong data-kpi="line">'+esc(entry?.label||'—')+'</strong></div>'+
    '<div><small>P V7</small><strong data-kpi="probability">'+pct(Number.isFinite(probability)?100*probability:null)+'</strong></div>'+
-   '<div><small>Fair Mercato</small><strong data-kpi="fair">'+pct(fair)+'</strong></div>'+
-   '<div><small>Quota / Quota equa</small><strong data-kpi="odds">'+esc(quote)+'</strong></div>'+
+   '<div><small>P fair</small><strong data-kpi="fair">'+pct(fair)+'</strong></div>'+
+   '<div><small>Quota osservata / quota equa V7</small><strong data-kpi="odds">'+esc(quote)+'</strong></div>'+
    '<div><small>λ frazione</small><strong data-kpi="lambda">'+esc(simulatorLambdaText(v7,entry,view))+'</strong></div>'+
-   '<div><small>Aggio</small><strong data-kpi="margin">'+aggio+'</strong></div>'+
+   '<div><small>Prezzo bookmaker</small>'+qualifications.priceMetrics(probability,pricedOdd,pricedOdd==null?null:entry?.marginPct,spec)+'</div>'+
    '<div><small>Confronto</small><strong data-kpi="gap">'+gap+'</strong></div></div>';
  }
  function pointY(value,top,height){return Number.isFinite(value)?top+height*(1-Math.max(0,Math.min(100,value))/100):top+height;}
@@ -1460,12 +1462,12 @@
    const points=items.map((item,i)=>{
     const x=xAt(i),active=i===index,hasV=Number.isFinite(item.probability),hasF=Number.isFinite(item.fairPct);
     return '<g class="mx-sim-node'+(active?' is-active':'')+'" data-index="'+i+'"'+(item.id?' data-market-id="'+esc(item.id)+'" data-mx-sim-market role="button" tabindex="0"':'')+
-     ' aria-label="'+esc(item.label)+' · P V7 '+pct(hasV?100*item.probability:null)+' · Fair '+pct(item.fairPct)+'">'+
+     ' aria-label="'+esc(item.label)+' · P V7 '+pct(hasV?100*item.probability:null)+' · P fair '+pct(item.fairPct)+'">'+
      (hasV?'<circle class="mx-sim-v7-point" cx="'+(x-4)+'" cy="'+yAt(item.probability)+'" r="'+(active?6:4)+'"><title>'+esc(item.label)+' · P V7 '+pct(100*item.probability)+'</title></circle>':'')+
-     (hasF?'<circle class="mx-sim-fair-point" cx="'+(x+4)+'" cy="'+yAt(item.fairPct/100)+'" r="'+(active?5:3.5)+'"><title>'+esc(item.label)+' · Fair mercato '+pct(item.fairPct)+'</title></circle>':'')+
+     (hasF?'<circle class="mx-sim-fair-point" cx="'+(x+4)+'" cy="'+yAt(item.fairPct/100)+'" r="'+(active?5:3.5)+'"><title>'+esc(item.label)+' · P fair '+pct(item.fairPct)+'</title></circle>':'')+
      (!hasF?'<text class="mx-sim-missing" x="'+x+'" y="'+(bottom-3)+'" text-anchor="middle">—</text>':'')+'</g>';
    }).join('');
-   return '<svg class="mx-sim-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Curve probabilità V7 e Fair del mercato">'+
+   return '<svg class="mx-sim-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Curve probabilità V7 e P fair di Mercato">'+
     '<defs><linearGradient id="mx-sim-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#38BDF8" stop-opacity=".28"></stop><stop offset="100%" stop-color="#38BDF8" stop-opacity=".015"></stop></linearGradient></defs>'+
     grid+cursor+(area?'<path class="mx-sim-area" d="'+area+'"></path>':'')+
     (ppath?'<path class="mx-sim-v7-line" d="'+ppath+'"></path>':'')+(fpath?'<path class="mx-sim-fair-line" d="'+fpath+'"></path>':'')+
@@ -1476,12 +1478,12 @@
    const center=left+groupW*(i+.5),active=i===index,prob=item.probability,fair=Number.isFinite(item.fairPct)?item.fairPct/100:null;
    const yv=yAt(prob),yf=yAt(fair),base=bottom;
    return '<g class="mx-sim-node'+(active?' is-active':'')+'" data-index="'+i+'"'+(item.id?' data-market-id="'+esc(item.id)+'" data-mx-sim-market role="button" tabindex="0"':'')+
-    ' aria-label="'+esc(item.label)+' · P V7 '+pct(Number.isFinite(prob)?prob*100:null)+' · Fair '+pct(item.fairPct)+'">'+
+    ' aria-label="'+esc(item.label)+' · P V7 '+pct(Number.isFinite(prob)?prob*100:null)+' · P fair '+pct(item.fairPct)+'">'+
     (Number.isFinite(prob)?'<rect class="mx-sim-v7-bar" x="'+(center-barW-2)+'" y="'+yv+'" width="'+barW+'" height="'+(base-yv)+'" rx="3"><title>'+esc(item.label)+' · P V7 '+pct(prob*100)+'</title></rect>':'')+
-    (Number.isFinite(fair)?'<rect class="mx-sim-fair-bar" x="'+(center+2)+'" y="'+yf+'" width="'+barW+'" height="'+(base-yf)+'" rx="3"><title>'+esc(item.label)+' · Fair mercato '+pct(item.fairPct)+'</title></rect>':'<text class="mx-sim-missing" x="'+center+'" y="'+(bottom-3)+'" text-anchor="middle">—</text>')+
+    (Number.isFinite(fair)?'<rect class="mx-sim-fair-bar" x="'+(center+2)+'" y="'+yf+'" width="'+barW+'" height="'+(base-yf)+'" rx="3"><title>'+esc(item.label)+' · P fair '+pct(item.fairPct)+'</title></rect>':'<text class="mx-sim-missing" x="'+center+'" y="'+(bottom-3)+'" text-anchor="middle">—</text>')+
     '<text class="mx-sim-xlabel" x="'+center+'" y="'+(bottom+24)+'" text-anchor="middle">'+esc(item.label)+'</text></g>';
   }).join('');
-  return '<svg class="mx-sim-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Confronto probabilità V7 e Fair del mercato">'+grid+cursor+bars+
+  return '<svg class="mx-sim-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Confronto probabilità V7 e P fair di Mercato">'+grid+cursor+bars+
    '<text class="mx-sim-axis-title" x="14" y="'+(top+plotH/2)+'" transform="rotate(-90 14 '+(top+plotH/2)+')">Probabilità</text></svg>';
  }
  function simulatorPanel(match,view){
@@ -1504,7 +1506,7 @@
     '<button type="button" role="tab" data-mx-sim-view="'+key+'" aria-selected="'+(state.view===key)+'">'+label+'</button>').join('')+'</div>'+
    (state.view==='curve'?'<div class="mx-sim-horizons" aria-label="Orizzonte curva">'+horizons.map(([key,label])=>
     '<button type="button" data-mx-sim-horizon="'+key+'" aria-pressed="'+(state.horizon===key)+'">'+label+'</button>').join('')+'</div>':'')+
-   '<div class="mx-sim-legend"><span><i class="mx-legend-v7"></i>Probabilità V7</span><span><i class="mx-legend-fair"></i>Mercato Fair</span></div>'+
+   '<div class="mx-sim-legend"><span><i class="mx-legend-v7"></i>Probabilità V7</span><span><i class="mx-legend-fair"></i>P fair</span></div>'+
    '<div class="mx-sim-chart" data-mx-sim-chart>'+simSvg(items,state.view,index)+'</div>'+
    '<label class="mx-sim-slider-wrap"><span>Scorri mercati</span><input type="range" min="0" max="'+Math.max(0,items.length-1)+'" step="1" value="'+index+'" data-mx-sim-slider aria-label="Seleziona linea o mercato nel simulatore"></label>'+
    simulatorKpis(v7,selected,state.view,role)+'</div>';
@@ -1582,16 +1584,21 @@
   const now=Date.now(),kickoff=Date.parse(match.fixture?.kickoff),asOf=Date.parse(report.asOf),at=Date.parse(reserve.updated_at);
   if(!(kickoff===Date.parse(reserve.kickoff)&&at<=asOf&&asOf<=now&&now<kickoff&&
        now-at<=(kickoff-now<=10800000?3600000:21600000)))return '';
-  const gap=qualifications?.marketGap(role,reserve.model_probability,100*reserve.market_probability,reserve.odd)||'';
+  const spec=triadMarketSpec({market_id:reserve.market});
+  const gap=qualifications.marketGap(role,reserve.model_probability,100*reserve.market_probability,reserve.odd,spec);
+  const row=view.v7?.markets?.[reserve.market];
+  const margin=row?.odd===reserve.odd?row.features?.margin_pct:null;
   const evidence=reserve.support==='same_contract'?
-   'Fair della linea '+signed(reserve.fair_move_pp)+' punti':'Scenario di mercato verificato';
+   (Number.isFinite(reserve.fair_move_pp)?'P fair dalla prima osservazione completa '+signed(reserve.fair_move_pp)+' pp':
+    'Movimento della P fair sulla stessa linea'):'Scenario di mercato verificato';
   const price=reserve.price_supported?'Scenario prudente sopra il pareggio':
    reserve.model_probability<=reserve.break_even?'Stima V7 sotto o al pareggio':'Margine prudente o Campo insufficiente';
   return '<aside class="mx-studio-reserve" data-studio-reserve="'+esc(role)+'"><small>Riserva Studio · sperimentale</small>'+
    '<div class="mx-triad-market"><b>'+esc(reserve.label)+'</b><strong>'+num(reserve.odd,2)+'</strong></div>'+
    '<small>'+esc(reserve.bookmaker)+' · quota rilevata '+triadTime(reserve.updated_at)+'</small>'+
    '<div class="mx-triad-meta"><span>P V7 '+v7Estimate(reserve.model_probability)+'</span>'+gap+'</div>'+
-   '<small>'+evidence+' · '+price+' · pareggio '+v7Estimate(reserve.break_even)+' · storico '+num(reserve.historical_n,0)+'</small></aside>';
+   qualifications.priceMetrics(reserve.model_probability,reserve.odd,margin,spec)+
+   '<small>'+evidence+' · '+price+' · storico '+num(reserve.historical_n,0)+'</small></aside>';
  }
 
  function triadPanel(view,compact=false,match=null){
@@ -1658,8 +1665,8 @@
       (hasRecordedOdd?'<small>Quota alla selezione · '+triadTime(view.v7.captured_at)+'</small>':'')+
       (estimate?'<small>'+(s.choice_explanation?'[Quota Equa V7] '+num(p.record.model_fair_odd,2):'Quota in attesa · equa '+num(p.record.model_fair_odd,2))+'</small>':'')+
       '<div class="mx-triad-meta">'+decisionOriginBadge(s)+'<span>'+esc(s.horizon_label)+'</span></div>'+
-      (detailed?compactMetrics(p,role,recordedOdd??p.record.odd):'')+
-      (detailed?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:context?.rates,statistics:context?.statistics})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary><small>EV '+(Number.isFinite(auditEv)?signed(100*auditEv)+'%':'—')+'</small>'+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:context?.rates,statistics:context?.statistics})||''):'')+
+      (detailed?compactMetrics(p,role,estimate?null:recordedOdd??p.record.odd):'')+
+      (detailed?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:context?.rates,statistics:context?.statistics,showMargin:false})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary><small>EV '+(Number.isFinite(auditEv)?signed(100*auditEv)+'%':'—')+'</small>'+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:context?.rates,statistics:context?.statistics})||''):'')+
       (qualifications?.render(p.record,{presentation:detailed?'detail':'gold',tier:s.tier,expired:p.expired,statistics:context?.statistics,spec:p.source.spec,
        evidence:context?.measurement?.markets?.[s.market_id],evidence_protocol:context?.measurement?.protocol})||
        '<small>P V7 '+v7Estimate(p.record.calibrated)+(!compact&&Number.isFinite(s.ev)?' · EV '+signed(100*s.ev)+'%':'')+'</small>')+
@@ -1704,9 +1711,9 @@
    item(longshot,'Colpaccio','Quota alta · esito meno probabile','colpaccio');
   const record=primary?.record,source=primary?.source;
   const metrics=record&&Number.isFinite(record.odd)?'<div class="mx-v7-odds"><span>Prima → ultima quota <b>'+num(record.quote?.first_odd,2)+' → '+num(record.odd,2)+'</b></span>'+
-   '<span>Dalla prima osservata <b>'+pct(record.features?.opening_delta_pct)+'</b></span><span>Ultimo tratto <b>'+pct(record.features?.delta_pct)+'</b></span><span>OCI <b>'+ociLabel(record.features)+'</b></span><span>Aggio <b>'+pct(record.features?.margin_pct)+'</b></span>'+
+   '<span>Quota dalla prima osservata <b>'+pct(record.features?.opening_delta_pct)+'</b></span><span>Quota ultimo tratto <b>'+pct(record.features?.delta_pct)+'</b></span><span>OCI <b>'+ociLabel(record.features)+'</b></span><span>Aggio <b>'+pct(record.features?.margin_pct)+'</b></span>'+
    '<span>Poisson originale <b>'+v7Estimate(record.raw)+'</b></span><span>Calibrata V7 <b>'+v7Estimate(record.calibrated)+'</b></span>'+
-   '<span>Fair mercato <b>'+v7Estimate(record.fair)+'</b></span><span>Quota '+(source.quote_status==='cached_stable'?'da cache':'rilevata')+
+   '<span>P fair <b>'+v7Estimate(record.fair)+'</b></span><span>Quota '+(source.quote_status==='cached_stable'?'da cache':'rilevata')+
    '<b>'+esc(record.quote?.bookmaker||'—')+'</b></span></div>':'';
   const calibration=v7?.calibration==='bounded_update_applied'?'Correzione verificata nel ciclo V7':'Peso di riferimento V7';
   const technical=v7?'<details data-v7-details'+(detailsOpen?' open':'')+'><summary>Quote, probabilità e gol attesi</summary>'+metrics+
@@ -1749,12 +1756,12 @@
   const quote=main?.quote;
   const movement=main?.features;
   const calibration=v7.calibration==='bounded_update_applied'?'Correzione verificata nel ciclo V7':'Peso di riferimento V7';
-  const details=main?'<div class="mx-v7-odds"><span>Prima → ultima quota <b>'+num(quote?.first_odd,2)+' → '+num(main.odd,2)+'</b></span><span>Movimento <b>'+signed(movement?.delta_pct)+'</b></span><span>OCI <b>'+signed(movement?.oci)+'</b></span><span>Aggio <b>'+pct(movement?.margin_pct)+'</b></span></div>'+
-   '<div class="mx-v7-odds"><span>Poisson originale <b>'+estimate(main.raw)+'</b></span><span>Calibrata V7 <b>'+estimate(main.calibrated)+'</b></span><span>Fair mercato <b>'+estimate(main.fair)+'</b></span><span>Quota <b>'+(!quote?'Da acquisire':quote.quote_status==='cached_stable'?'Da cache':'Rilevata prematch')+'</b></span></div>':'';
+  const details=main?'<div class="mx-v7-odds"><span>Prima → ultima quota <b>'+num(quote?.first_odd,2)+' → '+num(main.odd,2)+'</b></span><span>Quota ultimo tratto <b>'+pct(movement?.delta_pct)+'</b></span><span>OCI <b>'+ociLabel(movement)+'</b></span><span>Aggio <b>'+pct(movement?.margin_pct)+'</b></span></div>'+
+   '<div class="mx-v7-odds"><span>Poisson originale <b>'+estimate(main.raw)+'</b></span><span>Calibrata V7 <b>'+estimate(main.calibrated)+'</b></span><span>P fair <b>'+estimate(main.fair)+'</b></span><span>Quota <b>'+(!quote?'Da acquisire':quote.quote_status==='cached_stable'?'Da cache':'Rilevata prematch')+'</b></span></div>':'';
   return '<section class="mx-v7-panel" aria-label="Archivio V7"><header><div><small>ARABSNIPER V7 · ARCHIVIO</small><h3>Proposte prematch</h3></div><small>'+esc(services.timestamp?.(v7.captured_at)||'Rilevazione prematch')+'</small></header>'+
    (rows?'<ul>'+rows+'</ul>':'<p>Dati insufficienti per una proposta V7.</p>')+
    '<details><summary>Probabilità, quote e gol attesi V7</summary>'+details+
-   '<p>'+calibration+' · '+(v7.market_projection?'Mercati fair disponibili':'Stima da statistiche squadra')+'</p>'+
+   '<p>'+calibration+' · '+(v7.market_projection?'Linee con P fair disponibili':'Stima da statistiche squadra')+'</p>'+
    goalPanels({...m,multimarket:{rates:v7.rates,observed_goal_means:{teams:v7.means}}})+'</details></section>';
  }
  function matrixDetail(m,rows,services,origin){
@@ -1764,7 +1771,7 @@
   const active=publishedView(m),study=!active&&!platinum.size&&!bestOpportunity(rowsOf(m),tierOptions)?{kickoff:m.fixture?.kickoff}:null;
   const teams=active?.v7?{...m,multimarket:{...m.multimarket,rates:active.v7.rates}}:m;
   return '<div class="mx-detail"><p class="mx-explanation">'+rows.length+' esiti in questa vista. Quote, OCI e aggio della stessa linea e periodo.</p>'+
-   '<div class="mx-table" role="table" aria-label="Matrice delle opportunità"><div class="mx-table-head" role="row">'+['Mercato','Statistica','Prima → attuale','OCI','Aggio','Fair mercato'].map(t=>'<div role="columnheader">'+t+'</div>').join('')+'</div>'+rows.map(r=>marketRow({...r,...origin(r)},services,{study,v7:active?.v7,marketSignal:signals.has(r.id),platinum:platinum.has(r.id)})).join('')+'</div>'+
+   '<div class="mx-table" role="table" aria-label="Matrice delle opportunità"><div class="mx-table-head" role="row">'+['Mercato','Statistica','Prima → attuale','OCI','Aggio','P fair'].map(t=>'<div role="columnheader">'+t+'</div>').join('')+'</div>'+rows.map(r=>marketRow({...r,...origin(r)},services,{study,v7:active?.v7,marketSignal:signals.has(r.id),platinum:platinum.has(r.id)})).join('')+'</div>'+
    '<details class="mx-method"><summary>Statistiche delle squadre</summary>'+teamProfiles(teams)+'</details>'+
    '<details class="mx-method"><summary>Come leggere i valori</summary><p>Aggio: competitività dei prezzi, non misura di liquidità. OCI: movimento delle quote, non volume di denaro. La sensibilità prudente non è un intervallo di confidenza. Il valore asiatico include rimborsi e mezzi esiti.</p></details></div>';
  }
@@ -1898,9 +1905,12 @@
  function compactMetrics(p,role,odd){
   const probability=p.record.calibrated;
   const tracks=p.signal.choice_explanation?.independent_tracks;
-  return '<span class="ck-stats"><span>P '+(Number.isFinite(probability)?pct(100*probability):'—')+'</span>'+
-   qualifications.marketGap(role,probability,p.source.selected_market_fair_pct,odd)+
-   (tracks?'<small>Mercato fair '+v7Estimate(tracks.market?.probability)+' · Campo '+v7Estimate(tracks.field?.probability)+'</small>':'')+'</span>';
+  const spec=p.source.spec??null, price=p.source.quote_executable===false?null:odd;
+  const margin=price==null?null:p.source.selected_margin_pct??p.record.features?.margin_pct;
+  return '<span class="ck-stats"><span>P V7 '+(Number.isFinite(probability)?pct(100*probability):'—')+'</span>'+
+   qualifications.marketGap(role,probability,p.source.selected_market_fair_pct,price,spec)+
+   qualifications.priceMetrics(probability,price,margin,spec)+
+   (tracks?'<small>P fair '+v7Estimate(tracks.market?.probability)+' · P Campo '+v7Estimate(tracks.field?.probability)+'</small>':'')+'</span>';
  }
  function card(m,helpers){
   const f=m.fixture||{},a=m.multimarket||{},all=rowsOf(m),fid=String(f.fixture_id);

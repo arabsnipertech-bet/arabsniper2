@@ -1,5 +1,5 @@
 import {officialGoldRecords} from './explorer-official-records.mjs';
-import './gold-explorer-qualification.js?v=0db1735b30b6';
+import './gold-explorer-qualification.js?v=abe5299b542e';
 import {archiveLoader,currentPageHashes} from './explorer-loader.mjs?v=4c5be96bbe7b';
 import {categories,modes,text,numeric,romeDay,fresh,qualifiedTier,matches,rank,goalRows,goalMarketLabels,outcome,statistics,historyRows} from './explorer-core.mjs?v=846ee02175a9';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -30,8 +30,8 @@ function quoteContext(row,{historical=false}={}){
  const prices=row.match_odds||{};
  if(!Object.values(prices).some(q=>numeric(q.first_odd)||numeric(q.opening_odd)||numeric(q.odd)))return '';
  const valid=v=>numeric(v)&&v>1?v:null;
- return '<section class="selection-quotes" aria-label="Quote 1X2"><p class="small">1X2 · Apertura / prima osservata → '+(historical?'Ultima prematch':'Attuale')+'</p><div class="selection-1x2">'+['1','x','2'].map(side=>{
-  const q=prices[side]||{},first=valid(q.opening_odd)??valid(q.first_odd),last=valid(q.odd);
+ return '<section class="selection-quotes" aria-label="Quote 1X2"><p class="small">1X2 · Prima osservata → '+(historical?'Ultima prematch':'Attuale')+'</p><div class="selection-1x2">'+['1','x','2'].map(side=>{
+  const q=prices[side]||{},first=valid(q.first_odd)??valid(q.opening_odd),last=valid(q.odd);
   const repeated=Date.parse(q.first_observed_at)<Date.parse(q.quote_observed_at);
   const delta=first!==null&&last!==null&&(first!==last||repeated)?Math.round((last/first-1)*1000)/10||0:null;
   const direction=delta===null?'unknown':delta<0?'down':delta>0?'up':'flat';
@@ -68,10 +68,13 @@ function roleMarketGaps(row){
  const math=row.choice_explanation?.mathematics_market;
  const fair=math?.p_fair??row.fair;
  const fairPct=row.selected_market_fair_pct??(numeric(fair)?100*fair:null);
+ const odd=row.quote_state==='model_estimate'?null:row.odd;
+ const spec=marketSpec(row);
  return (row.roles||[]).filter(role=>Object.hasOwn(roleNames,role)).map(role=>{
   const label=row.roles.length>1?roleNames[role]+' · ':'';
-  return '<small>'+label+globalThis.ArabV7Qualification.marketGap(role,math?.p_cal??row.probability,fairPct,row.official_references?.[role]?.odd??row.odd)+'</small>';
- }).join('');
+  return '<small>'+label+globalThis.ArabV7Qualification.marketGap(role,math?.p_cal??row.probability,fairPct,odd,spec)+'</small>';
+ }).join('')+globalThis.ArabV7Qualification.priceMetrics(math?.p_cal??row.probability,odd,
+  numeric(odd)?math?.margin_pct??row.selection_facts?.margin_pct:null,spec);
 }
 function telemetry(row,stats){
  const m=row.choice_explanation?.mathematics_market||{}, f=row.selection_facts||{};
@@ -82,10 +85,13 @@ function telemetry(row,stats){
   return '<label>λ '+(k==='ht'?'PT':'ST')+' <b>'+number(h)+' / '+number(a)+'</b>'+
    (numeric(h)&&numeric(a)&&total>0?'<span class="ck-balance"><i style="width:'+100*h/total+'%"></i></span>':'')+'</label>';
  }).join('');
- const margin=m.margin_pct??f.margin_pct,conflict=row.opposite_conflict_flag===true||m.ev_state==='opposite_conflict';
- const lamp=conflict?'red':!numeric(margin)?'unknown':margin<=6.5?'green':margin<=8?'amber':'red';
- const delta=row.opening_delta_pct??f.opening_delta_pct;
- return '<div class="ck-telemetry"><div>'+bar('Modello V7',p)+bar('Mercato Fair',fair)+'</div><div aria-label="Bilancia offensiva casa e ospite">'+balance+'</div><div><label><i class="ck-lamp '+lamp+'"></i> '+(conflict?'Conflitto · ':'')+'Aggio '+number(margin,1)+'%</label><small>Apertura → attuale '+(numeric(delta)?number(delta,1)+'%':'—')+' · OCI '+number(m.oci??row.oci,0)+'</small></div></div>';
+ const conflict=row.opposite_conflict_flag===true||m.ev_state==='opposite_conflict';
+ const movement=value=>numeric(value)?number(value,1)+'%':'—';
+ const oci=globalThis.ArabV7Qualification.ociReading(m.oci??row.oci,m.oci_state??row.oci_state,m.last_confirmed_oci??row.last_confirmed_oci);
+ return '<div class="ck-telemetry"><div>'+bar('Modello V7',p)+bar('P fair',fair)+'</div><div aria-label="Bilancia offensiva casa e ospite">'+balance+'</div><div>'+
+  (conflict?'<label><i class="ck-lamp red"></i> Conflitto con l’opposto</label>':'')+
+  '<small>Quota dalla prima osservata '+movement(row.opening_delta_pct??f.opening_delta_pct)+'</small>'+
+  '<small>Quota ultimo tratto '+movement(row.last_leg_delta_pct)+'</small><small>OCI '+esc(oci)+'</small></div></div>';
 }
 function fixtureRates(rows){
  const groups=new Map();
@@ -111,7 +117,7 @@ function cards(rows,node,options={}){
   const sum=k=>numeric(stats['home_'+k])&&numeric(stats['away_'+k])?stats['home_'+k]+stats['away_'+k]:null;
   const profile=globalThis.ArabV7Qualification.profile(sum('ft')??f.lambda_ft,sum('ht')??f.lambda_pt,row.match_odds?.['1']?.odd,row.match_odds?.['2']?.odd);
   const legacy=!row.choice_explanation&&row.confirmation;
-  const facts=globalThis.ArabV7Qualification.chips(row,ctx)+(legacy?globalThis.ArabV7Qualification.render(row,{...ctx,compactFacts:true}):'')+
+  const facts=globalThis.ArabV7Qualification.chips(row,{...ctx,showMargin:false})+(legacy?globalThis.ArabV7Qualification.render(row,{...ctx,compactFacts:true}):'')+
    (legacy&&row.observation_only?'':telemetry(row,stats));
   return `<article class="selection" data-level="${esc(tier||'')}" data-v7-slot="${esc(row.roles?.[0]||'')}"><div>${row.roles?.length && ['GOLD','PLATINUM'].includes(tier) && !row.observation_only ? `<span class="badge" data-tier="${tier}">${tier}</span> ` : ''}<span class="badge ${esc(row.category)}">${esc(tier==='NO_BET'?'⊘ NO BET':row.observation_only?'BLU':categories[row.category]||'Archivio')}</span><p class="small">${esc(text(row.league))} · ${date(row.kickoff)}</p><h3>${esc(text(row.home))} — ${esc(text(row.away))}</h3>${quoteContext(row,{historical:Date.parse(row.kickoff)<=Date.now()})}${profile}</div><div><strong class="market">${esc(displayMarket(row)??row.label)}</strong>${facts}${proposalCoherence(row)}${row.roles?.length?`<p class="small selection-role" data-role-source="gold">${esc(row.roles.map(r=>roleNames[r]||r).join(', '))}</p>`:''}${row.outcome?`<b class="${row.outcome.win===1?'won':row.outcome.loss===1?'lost':''}">${esc(row.outcome.label)}</b>`:options.historical?'<span class="small">Esito non verificato</span>':''}</div><div class="numbers"><div><strong>${number(row.quote_state==='model_estimate'?row.model_fair_odd:row.odd)}</strong><small>${row.quote_state==='model_estimate'?'[Quota Equa V7]':row.official_original?'Quota ufficiale originale':options.historical?'Quota snapshot':fresh(row)?'Quota':'Quota storica / scaduta'}</small>${roleMarketGaps(row)}</div></div><div class="actions"><button data-detail="${key}">ⓘ Dettagli / Precedenti</button><button ${options.favorite?'data-remove':'data-favorite'}="${key}" aria-label="${options.favorite?'Rimuovi preferito':'Salva preferito'}">${options.favorite?'Rimuovi':'☆'}</button></div></article>`;
  }).join('');

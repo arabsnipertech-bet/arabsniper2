@@ -83,7 +83,9 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  assert.equal(await first.locator('.v7-qualification-details').count(),0);
  assert.equal(await first.locator('.selection-origin').count(),0);
  await page.locator('.v7-numbers-help summary').click();
- assert((await page.locator('.v7-numbers-help').innerText()).includes('EV +5%'));
+ const evHelp=await page.locator('.v7-numbers-help').innerText();
+ assert.match(evHelp,/P V7 × quota − 1/);
+ assert.match(evHelp,/EV è \+5%/);
  await page.locator('.v7-numbers-help summary').click();
  await first.locator('[data-detail]').click();
  const quotes=page.locator('#detailBody');assert((await quotes.locator('[data-movement=down]').innerText()).includes('↓ -10,0%'));assert((await quotes.locator('[data-movement=up]').innerText()).includes('↑ +10,0%'));assert((await quotes.locator('[data-movement=flat]').innerText()).includes('→ 0,0%'));await page.click('#closeDetail');
@@ -174,6 +176,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  assert(!calls.slice(marker).includes('/api/auth/explorer/objects/'+todayHash),'A fixture link downloads only its exact current pages');
  const roleNames=['most_probable','recommended_alternative','high_odds_shot'];
  const samples=Array.from({length:10},(_,i)=>({...rows[i],roles:[roleNames[i%3]],fixture_id:String(200+i),
+  spec:{kind:'total',period:'ft',side:'over',line:2.5},
   odd:i===5?8:rows[i].odd,selected_market_fair_pct:i===5?58:i===9?null:[58,54,52][Math.floor(i/3)],fair:null}));
  currentOverride={pages:[add({version:1,rows:samples})],count:samples.length,generated_at:new Date(now).toISOString()};
  await page.goto('https://explorer.test/gold-explorer.html');
@@ -189,6 +192,21 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   }
   assert.deepEqual(await page.locator('#results .mx-market-gap').first().evaluate(el=>{const s=getComputedStyle(el);return [s.fontSize,s.fontWeight,s.padding,s.borderTopWidth]}),['13px','700','3px 8px','1px']);
   assert.equal(await page.locator('#results .mx-market-gap[data-tone="neutral"]').innerText(),'vs Mercato —');
+ }
+ const below={...samples[0],odd:2,probability:.49,ev:-.02,ev_low:null,quote_usable:true,
+  selected_market_fair_pct:50/1.07,
+  selection_facts:{...samples[0].selection_facts,margin_pct:7}};
+ currentOverride={pages:[add({version:1,rows:[below]})],count:1,generated_at:new Date(now).toISOString()};
+ await page.goto('https://explorer.test/gold-explorer.html');
+ await page.locator('#message').filter({hasText:'Dati caricati.'}).waitFor();
+ await page.selectOption('#mode','triad');
+ for(const width of [1280,360]){
+  await page.setViewportSize({width,height:900});
+  const card=page.locator('#results .selection');
+  assert.equal(await card.locator('.mx-market-gap').getAttribute('data-tone'),'amber');
+  assert.equal(await card.locator('.mx-price-gap').innerText(),'vs Pareggio -1,0 pp · soglia 50,0%');
+  assert.equal(await card.locator('[data-margin-friction]').innerText(),'Aggio 7,0% · oltre 6,5%');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Price signals fit Explorer at '+width);
  }
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({status:'PASS',rows:rows.length,viewports:4,explorer_requests:calls.length,page_errors:errors,football_requests:0,fixture:'synthetic QA only'}));
