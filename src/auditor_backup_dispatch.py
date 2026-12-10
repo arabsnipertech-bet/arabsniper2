@@ -6,7 +6,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from auditor_schedule import ROME, START, admission
-from fast_backup_dispatch import ACTIVE, WRITERS, REPOSITORY, GitHub as Actions, instant
+from fast_backup_dispatch import (ACTIVE, WRITERS, REPOSITORY, GitHub as Actions,
+                                  IncompleteListing, TemporaryReadError, instant)
 
 WORKFLOW = 'run-auditor.yml'
 BACKUP_START = time(0, 40)
@@ -95,13 +96,21 @@ def wake_auditor(api, now=None, dry_run=False):
 def main():
     if os.getenv('GITHUB_REPOSITORY') != REPOSITORY or os.getenv('GITHUB_REF') != 'refs/heads/main':
         raise RuntimeError('Auditor backup may run only on production main')
-    result = wake_auditor(GitHub(os.getenv('GITHUB_TOKEN')),
-                         dry_run=os.getenv('AUDITOR_BACKUP_DRY_RUN') == 'true')
+    now = datetime.now(ROME)
+    dry_run = os.getenv('AUDITOR_BACKUP_DRY_RUN') == 'true'
+    try:
+        result = wake_auditor(GitHub(os.getenv('GITHUB_TOKEN')), now=now, dry_run=dry_run)
+    except (IncompleteListing, TemporaryReadError):
+        # These errors happen on reads after the client's bounded retries.
+        result = {'action': 'github_listing_unavailable', 'observed_at': now.isoformat(),
+                  'dry_run': dry_run, 'football_calls': 0, 'dispatched': False}
     print(json.dumps(result, sort_keys=True))
     if os.getenv('GITHUB_STEP_SUMMARY'):
         with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as out:
-            out.write('Auditor backup: **' + result['action'] + '**\n\n'
-                      + 'No API-Football or private-storage calls are made by this check.\n')
+            out.write('Auditor backup: **' + result['action'] + '**\n\n')
+            if result['action'] == 'github_listing_unavailable':
+                out.write('GitHub listing could not be verified. The next scheduled check will retry.\n\n')
+            out.write('No API-Football or private-storage calls are made by this check.\n')
     if result['action'] == 'retry_limit':
         raise RuntimeError('Auditor recovery stopped after two failed attempts this night')
 
