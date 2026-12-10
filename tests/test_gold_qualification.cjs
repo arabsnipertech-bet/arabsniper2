@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {describe,render}=require('../web/gold-explorer-qualification.js');
+const {describe,render,marketGap,priceMetrics,ociReading}=require('../web/gold-explorer-qualification.js');
 assert.equal(describe({ev:.4,calibrated:.9}),null,'Numbers never manufacture qualification');
 const q={qualification_type:'study',observation_only:true,qualification_reasons:['ev_low_negative','study_only']};
 const pick={calibrated:.459,ev:-.03,features:{margin_pct:5.2},confirmation:q};
@@ -24,7 +24,7 @@ assert(render(pick,context).includes('<strong class="v7-qualification-label">Per
 assert(render(value).includes('<strong class="v7-qualification-label">Perché questa scelta</strong>'));
 assert(!render(value).includes('Dati e limiti'));assert(!render(pick,context).includes('scenario prudente'));
 assert(render(pick,context).includes('EV -3,0%'),'Negative EV remains visible as a number');
-assert(require('../web/gold-explorer-qualification.js').help().includes('EV +5%'));
+assert(require('../web/gold-explorer-qualification.js').help().includes('l’EV è +5%'));
 assert.equal(describe(recovery).label,'Recupero statistico');
 assert(!render(pick,context).includes('<strong class="v7-qualification-label">Valore documentato</strong>'));
 assert.equal(describe({...value,confirmation:{observation_only:true,value_qualified:true}}).label,'Osservazione');
@@ -53,3 +53,27 @@ for(const [side,expected] of [['home','1 FT'],['away','2 FT']]){
  assert.equal(proposalLabel('AH',{...spec,period:'ht'}),null);
 }
 assert.equal(proposalLabel('GG FT',{kind:'btts'}),'GG FT');
+
+const binary={kind:'total',period:'ft',side:'over',line:2.5};
+const quarterLine={...binary,kind:'asian_total',line:2.25};
+for(const role of ['most_probable','recommended_alternative','high_odds_shot']){
+ const signal=marketGap(role,.49,47,2,binary);
+ assert.match(signal,/data-tone="amber".*vs Mercato \+2,0 pp/);
+ assert.match(signal,/P V7 al pareggio o sotto il pareggio/);
+ assert.match(marketGap(role,.50,48,2,binary),/data-tone="amber"/);
+ assert.match(marketGap(role,.51,49,2,binary),/data-tone="green"/);
+ assert.match(marketGap(role,.51,49,2,quarterLine),/data-tone="amber"/);
+ assert.doesNotMatch(marketGap(role,.51,49,null,binary),/data-tone="green"/);
+}
+assert.match(priceMetrics(.49,2,7,binary),/data-below-parity.*vs Pareggio -1,0 pp · soglia 50,0%/);
+assert.match(priceMetrics(.49,2,7,binary),/data-margin-friction.*Aggio 7,0% · oltre 6,5%/);
+assert.doesNotMatch(priceMetrics(.49,2,6.5,binary),/data-margin-friction/);
+assert.match(priceMetrics(.49,2,6.51,binary),/data-margin-friction.*Aggio &gt; 6,5%/);
+assert.match(priceMetrics(.49,2,0,binary),/Aggio 0,0%/);
+assert.match(priceMetrics(.49,2,7,quarterLine),/vs Pareggio —/);
+assert.doesNotMatch(priceMetrics(.49,2,7,quarterLine),/soglia 50/);
+assert.match(priceMetrics(.49,null,null,binary),/Aggio —/);
+assert.equal(ociReading(23,'current'),'+23,0 · aggiornato');
+assert.equal(ociReading(0,'neutral'),'0 · neutro');
+assert.equal(ociReading(null,'missing'),'mancante');
+assert.equal(ociReading(null,'historical',23),'23,0 · storico');

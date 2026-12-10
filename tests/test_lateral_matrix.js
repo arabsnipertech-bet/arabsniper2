@@ -607,7 +607,7 @@ const v7Match={fixture:{fixture_id:'7',kickoff:v7Time},multimarket:{matrix:{rows
 }}}};
 assert.match(api.v7Panel(v7Match), /Over 2,5 FT &lt;test&gt;/);
 assert.match(api.v7Panel(v7Match), /54,0%/);
-assert.match(api.v7Panel(v7Match), /Fair mercato <b>—<\/b>/);
+assert.match(api.v7Panel(v7Match), /P fair <b>—<\/b>/);
 assert.match(api.v7Panel(v7Match,{},true), /Archivio V7/);
 v7Match.multimarket.matrix.v7.captured_at=v7Time;
 assert.equal(api.v7Panel(v7Match),'','An observation at kickoff cannot appear as prematch');
@@ -676,7 +676,7 @@ Object.assign(committed.multimarket.matrix.v7.triad_commitments.most_probable,{
  tier:'GOLD',probability_pct:56,selected_market_fair_pct:54,selected_margin_pct:4,rates:{home_st:.8,away_st:.7}
 });
 const committedHtml=api.card(committed,{});
-for(const value of ['Quota congelata','56,0%','+2,0%','Aggio 4%','1,50','Dettagli / Precedenti'])
+for(const value of ['Quota congelata','56,0%','vs Mercato +2,0 pp','vs Pareggio +8,4 pp','Aggio 4,0%','1,50','Dettagli / Precedenti'])
  assert(committedHtml.includes(value),value);
 
 assert.match(committedHtml,/Over 1,5 ST/);

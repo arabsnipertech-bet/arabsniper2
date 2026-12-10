@@ -10,6 +10,7 @@
   ev_low_missing:'scenario prudente non disponibile',ev_low_negative:'scenario prudente negativo',study_only:'selezione in studio'};
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const finite=v=>typeof v==='number'&&Number.isFinite(v);
+ const isProbability=v=>finite(v)&&v>=0&&v<=1;
  const percent=v=>(v>0?'+':'')+(100*v).toLocaleString('it-IT',{maximumFractionDigits:1,minimumFractionDigits:1})+'%';
  const probability=v=>(100*v).toLocaleString('it-IT',{maximumFractionDigits:1,minimumFractionDigits:1})+'%';
  const number=v=>v.toLocaleString('it-IT',{maximumFractionDigits:2,minimumFractionDigits:2});
@@ -88,15 +89,18 @@
   if(type==='study'||type==='observation')return 'Esito in osservazione'+(finite(p)?' con una probabilità stimata del '+probability(p):'')+'.';
   return '';
  }
+ function binarySettlement(spec){
+  return ['result','btts','dc','score','halves_total','both_halves','pt_ft_total','pt_btts_ft_total'].includes(spec?.kind)
+   ||(['total','asian_total','team_total','handicap'].includes(spec?.kind)&&finite(spec.line)&&Math.abs(spec.line)%1===.5);
+ }
+ function breakEven(odd,spec){
+  return finite(odd)&&odd>1&&(spec===undefined||binarySettlement(spec))?1/odd:null;
+ }
  function comparisonScale(value,context={}){
-  const spec=context.spec||{};
-  const kind=spec.kind||value.kind||value.spec_kind;
-  // A win threshold of 1 / odd requires binary settlement.
-  const binary=['result','btts','dc','score','halves_total','both_halves','pt_ft_total','pt_btts_ft_total'].includes(kind)
-   ||(['total','asian_total','team_total','handicap'].includes(kind)&&finite(spec.line)&&Math.abs(spec.line)%1===.5);
+  const spec=context.spec||{kind:value.kind||value.spec_kind};
   const p=value.probability??value.calibrated,odd=value.odd;
-  if(!binary||!finite(p)||p<0||p>1||!finite(odd)||odd<=1||value.quote_state==='model_estimate')return '';
-  const threshold=1/odd;
+  const threshold=breakEven(odd,spec);
+  if(threshold===null||!isProbability(p)||value.quote_state==='model_estimate')return '';
   return '<div class="cockpit-scale"><div class="cockpit-track" aria-hidden="true"><i style="left:'+100*threshold+
    '%"></i><b style="left:'+100*p+'%"></b></div><div class="cockpit-key"><span>● V7 '+probability(p)+
    '</span><span>│ Soglia quota '+probability(threshold)+'</span></div></div>';
@@ -105,7 +109,8 @@
   sample_20:'campione inferiore a 20',sample_25:'campione inferiore a 25',
   margin_4pp:'vantaggio storico inferiore a 4 pp',margin_8pp:'vantaggio storico inferiore a 8 pp',
   margin_9pp:'vantaggio storico inferiore a 9 pp',without_peak_80:'tenuta senza picco sotto l’80% o non documentata',
-  stat_fair_gap:'scarto statistica–fair oltre 15 pp o non verificabile',aggio_75:'aggio oltre 7,5% o non disponibile',
+  stat_fair_gap:'scarto Campo–P fair oltre 15 pp o non verificabile',aggio_75:'aggio oltre 7,5% o non disponibile',
+  aggio_8:'aggio oltre 8% o non disponibile',
   aggio_65:'aggio oltre 6,5% o non disponibile',opposite_value_conflict:'EV favorevole sul lato opposto',
   current_oci_below_50:'OCI corrente sotto 50 non verificato',ft_over_drop:'calo quota almeno del 5%',
   reversal_unverified:'assenza di inversione non verificata',intermediate_persistence:'persistenza fuori fascia'};
@@ -117,15 +122,13 @@
   const tier=context.tier||c.tier;
   const status={model_only:'Stima senza prezzo eseguibile',opposite_conflict:'Conflitto con l’opposto',
    favorable:'Equilibrio favorevole',in_line:'Prezzo in linea',below_fair_price:'Prezzo sotto la quota equa'};
-  const flow={current:'corrente',historical:'storico',neutral:'neutro',missing:'mancante'};
   const factors=(explanation.factors_triggered||[]).map(f=>f.label).join(' + ');
   const from=['','Confluenza in fascia','Miglior scelta quotata in fascia','Migliore stima V7'][explanation.fallback_level]||'';
   const parts=['P stat '+prob(m.p_stat),'P fair '+prob(m.p_fair),'P V7 '+prob(m.p_cal),
    'Aggio '+(finite(m.margin_pct)?fmt(m.margin_pct)+'%':'n.d.'),'EV '+prob(m.ev)];
   const gain=finite(m.price_upgrade_pct)?' · Upgrade AH −0,5 +'+fmt(m.price_upgrade_pct)+'%':'';
-  const oci=m.oci_state==='historical'?m.last_confirmed_oci:m.oci;
-  const ociText='OCI '+(flow[m.oci_state]||'mancante')+(finite(oci)?' '+fmt(oci,0):'');
-  const detailFlow=[ociText,'Movimento log fair '+fmt(m.fair_log_move,3),'aggio '+fmt(m.margin_log_move,3),
+  const detailFlow=['OCI '+ociReading(m.oci,m.oci_state,m.last_confirmed_oci),
+   'Finestra confrontabile · variazione log della P fair '+fmt(m.fair_log_move,3),'variazione log dell’aggio '+fmt(m.margin_log_move,3),
    'bookmaker confrontabili '+fmt(m.paired_books,0),'persistenza '+fmt(m.persistence,2),
    'inversione '+(m.reversal===true?'sì':m.reversal===false?'no':'n.d.')].join(' · ');
   const history=finite(n)&&n>0?'Resa '+fmt(c.pattern_hit_rate_pct)+'% ('+wins+'/'+n+') · break-even '+
@@ -150,7 +153,7 @@
    esc(choiceReason(value,q.type))+' '+q.facts.filter(v=>!context?.compactFacts||!v.startsWith('λ stat')).map(v=>'<span>'+esc(v)+'</span>').join('')+'</span>'+comparisonScale(value,context)+'</div>':'')+
    '';
  }
- function help(){return '<details class="v7-numbers-help"><summary>Che cos’è l’EV?</summary><p>L’EV è il rendimento medio stimato alla quota indicata. Con una probabilità del 50% e una quota di 2,10, il modello stima un EV +5%: in media 5 centesimi per euro su molte giocate simili. Una singola giocata può perdere.</p><p>GOLD richiede almeno 20 proposte chiuse dello stesso pattern e 4 punti sopra il break-even. PLATINUM richiede almeno 25 proposte e un vantaggio di 8 o 9 punti secondo la quota, con controlli più stretti sul mercato. OCI descrive il movimento osservato e non certifica una vincita.</p></details>';}
+ function help(){return '<details class="v7-numbers-help"><summary>Che cos’è l’EV?</summary><p>Per un contratto con vincita o perdita piena, il pareggio è 1 / quota e l’EV stimato è P V7 × quota − 1. A quota 2,10 e P V7 del 50% l’EV è +5%. Le liquidazioni con rimborsi o mezzi esiti usano i rispettivi pesi di vincita e perdita.</p><p>BLU indica una proposta in osservazione. GOLD richiede almeno 20 proposte chiuse dello stesso pattern e 4 punti sopra il pareggio storico. PLATINUM richiede almeno 25 proposte e un vantaggio storico di 8 o 9 punti secondo la quota, con controlli più stretti sul mercato. I livelli descrivono il riscontro disponibile al momento della selezione.</p></details>';}
 
  function lambdaValues(row,ctx){
   const f=row.selection_facts||{}, spec=ctx.spec||{};
@@ -177,10 +180,10 @@
   let note='';
   if(finite(calibrated)&&finite(statistical)){
    const delta=calibrated-statistical;
-   note=Math.abs(delta)<=.25+1e-10?'Statistica e mercato allineati':delta>0?'Trainato dal mercato':'Trainato dalle medie';
+   note='Scarto λ V7 rispetto a λ Campo '+(delta>0?'+':'')+number(delta)+' gol';
   }
-  return '<div class="ck-lambda-detail"><div><span>✓ λ V7 (certifica la scelta · Fair + Stat):</span> '+text(calibrated)+
-   '</div><div><span>λ stat (solo medie storiche):</span> '+text(statistical)+split+'</div>'+
+  return '<div class="ck-lambda-detail"><div><span>λ V7 (gol attesi del modello)</span> '+text(calibrated)+
+   '</div><div><span>λ Campo (prima delle quote)</span> '+text(statistical)+split+'</div>'+
    (note?'<small>'+note+'</small>':'')+'</div>';
  }
  function chips(row,ctx={}){
@@ -192,11 +195,11 @@
   const margin=m.margin_pct??f.margin_pct;
   const price=e.price_basis==='model_fair'||row.quote_state==='model_estimate'?'Quota Equa V7':
    finite(m.price_upgrade_pct)&&m.price_upgrade_pct>0?'AH −0,5 +'+fmt(m.price_upgrade_pct)+'%':
-   finite(margin)?'Aggio '+fmt(margin)+'%':'Aggio n.d.';
+   ctx.showMargin===false?null:finite(margin)?'Aggio '+fmt(margin)+'%':'Aggio n.d.';
   const history=ctx.tier==='NO_BET'?(row.no_bet_reason==='EV negativo'?'Prezzo sfavorevole':row.no_bet_reason||'Solo lettura'):['GOLD','PLATINUM'].includes(ctx.tier)&&finite(c.pattern_hit_rate_pct)&&c.pattern_sample_n>0?
    'Resa '+fmt(c.pattern_hit_rate_pct,0)+'% · '+c.pattern_wins+'/'+c.pattern_sample_n:
    !e.policy_id?'Storico n.d.':c.pattern_sample_n<20?'Pattern in raccolta':'Storico disponibile';
-  return '<div class="ck-chips">'+[motor,price,history].map((value,i)=>'<span'+(i===0&&finite(calibrated)?' class="ck-lambda-v7"':'')+' title="'+['Lambda V7 calibrato (mercato Fair + statistica): dato principale che certifica la scelta','Mercato','Storico'][i]+'">'+esc(value)+'</span>').join('')+'</div>';
+  return '<div class="ck-chips">'+[motor,price,history].map((value,i)=>value===null?'':'<span'+(i===0&&finite(calibrated)?' class="ck-lambda-v7"':'')+' title="'+['Gol attesi V7 usati per calcolare le probabilità','Mercato','Storico'][i]+'">'+esc(value)+'</span>').join('')+'</div>';
  }
  function profile(ft,pt,one,two){
   const between=(v,a,b)=>finite(v)&&v>=a&&v<=b;
@@ -212,11 +215,22 @@
   recommended_alternative:[-1.5,.5,5,7.5],
   high_odds_shot:[0,1,4.5,6.5]
  };
- function marketGap(role,p,fairPct,odd){
+ const decimal=v=>v.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1});
+ const points=v=>{
+  const rounded=Number(v.toFixed(1))||0;
+  return (rounded>0?'+':'')+decimal(rounded)+' pp';
+ };
+ function ociReading(value,state,previous){
+  if(state==='historical')return finite(previous)?decimal(previous)+' · storico':'mancante';
+  if(state==='missing'||!finite(value))return 'mancante';
+  if(value===0)return '0 · neutro';
+  return (value>0?'+':'')+decimal(value)+(state==='current'?' · aggiornato':' · osservato');
+ }
+ function marketGap(role,p,fairPct,odd,spec){
   const bands=marketBands[role];
   if(!Array.isArray(bands))return '';
-  let value='—',tone='neutral';
-  if(finite(p)&&p>=0&&p<=1&&finite(fairPct)&&fairPct>=0&&fairPct<=100){
+  let value='—',tone='neutral',why='';
+  if(isProbability(p)&&finite(fairPct)&&fairPct>=0&&fairPct<=100){
    // Remove binary conversion noise at exact bounds before formatting the label.
    const delta=Number((100*p-fairPct).toFixed(12));
    const [low,greenLow,greenHigh,high]=bands;
@@ -225,13 +239,32 @@
    }else if(role==='high_odds_shot'&&!(finite(odd)&&odd>1)){
     tone='neutral';
    }else tone=delta<low||delta>high?'red':delta>=greenLow&&delta<=greenHigh?'green':'amber';
-   const displayed=Number(delta.toFixed(1))||0;
-   value=(displayed>0?'+':'')+displayed.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
+   if(tone==='green'){
+    const threshold=breakEven(odd,spec);
+    if(threshold===null||p-threshold<=1e-12){
+     tone='amber';
+     why=threshold===null?' · soglia della quota non verificabile':' · P V7 al pareggio o sotto il pareggio della quota';
+    }
+   }
+   value=points(delta);
   }
   const band={green:'verde',amber:'giallo',red:'rosso',neutral:'dato assente'}[tone];
-  return '<span class="mx-market-gap" data-tone="'+tone+'" title="P V7 meno probabilità fair del mercato, in punti percentuali · '+band+'">vs Mercato '+value+'</span>';
+  return '<span class="mx-market-gap" data-tone="'+tone+'" title="P V7 meno P fair, in punti percentuali · '+band+why+'">vs Mercato '+value+'</span>';
  }
- const api=Object.freeze({marketGap,describe,render,help,proposalLabel,chips,profile,lambdaDetails});
+ function priceMetrics(p,odd,margin,spec){
+  const threshold=breakEven(odd,spec);
+  const delta=threshold!==null&&isProbability(p)?100*(p-threshold):null;
+  const knownMargin=finite(margin)&&margin>=0;
+  const friction=knownMargin&&margin>6.5+1e-10;
+  const marginText=!knownMargin?'—':friction&&Number(margin.toFixed(1))===6.5?'&gt; 6,5%':decimal(margin)+'%';
+  return '<small class="mx-price-metrics"><span class="mx-price-gap"'+(delta!==null&&delta<-1e-10?' data-below-parity':'')+
+   ' title="P V7 meno 1 / quota per esiti a vincita o perdita piena">vs Pareggio '+(delta===null?'—':points(delta))+
+   (threshold===null?'':' · soglia '+probability(threshold))+'</span>'+
+   '<span class="mx-book-margin"'+(friction?' data-margin-friction':'')+
+   ' title="Aggio dello stesso bookmaker · attrito oltre il 6,5%">Aggio '+marginText+
+   (friction&&Number(margin.toFixed(1))!==6.5?' · oltre 6,5%':'')+'</span></small>';
+ }
+ const api=Object.freeze({marketGap,priceMetrics,ociReading,describe,render,help,proposalLabel,chips,profile,lambdaDetails});
  if(typeof module==='object'&&module.exports)module.exports=api;
  root.ArabV7Qualification=api;
 })(typeof globalThis==='object'?globalThis:this);
