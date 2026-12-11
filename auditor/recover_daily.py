@@ -23,6 +23,7 @@ from audit_ledger import AuditLedger, entries
 from audit_official_scores import LOOKBACK_DAYS
 from audit_storage import FORMAT, atomic_bytes, read_store, write_store
 from auditor_schedule import EXCLUDED_RECOVERY_DAYS, ensure_recoverable_day
+from auditor_schedule import STOP as AUDITOR_NIGHT_END
 from current_audit import TZ, fetch_results, forecast_day, settle_day
 from daily_audit import markdown
 from gold_storage import allowed, client, previous_manifest, sha, write_manifest
@@ -116,8 +117,14 @@ def frozen_day_covered(ledger, index, day):
 
 def next_recovery_day(storage, bucket, root, now):
     """Pick one outstanding Rome date, rechecking scores after the live window."""
+    local = now.astimezone(TZ)
+    if local.time() < AUDITOR_NIGHT_END:
+        # A delayed daytime trigger can reach the runner after midnight and
+        # otherwise prepare the same newly closed date as the nightly Auditor.
+        print('Scheduled recovery deferred until the end of the nightly Auditor window', flush=True)
+        return None
+    today = local.date()
     index = previous_manifest(storage, bucket)
-    today = now.astimezone(TZ).date()
     days = [today-timedelta(days=age) for age in range(1, LOOKBACK_DAYS+1)
             if today-timedelta(days=age) not in EXCLUDED_RECOVERY_DAYS]
     receipts = {evidence_receipt_path(day) for day in days}

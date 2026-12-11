@@ -15,7 +15,7 @@ sys.path[:0] = [str(ROOT/'src'), str(ROOT/'auditor')]
 from audit_official_scores import LOOKBACK_DAYS
 from audit_storage import read_store, write_store
 from gold_storage import collect, previous_manifest, sha, write_manifest
-from recover_daily import FORECASTS, checkpoint_sources, install, prepare, report_path, source_set
+from recover_daily import FORECASTS, checkpoint_sources, install, next_recovery_day, prepare, report_path, source_set
 from test_daily_audit import record
 from test_gold_storage import Fake
 from current_audit import archive, fetch_results, settle_day
@@ -228,6 +228,21 @@ class DailyRecoveryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'closed Rome date'):
                     prepare(None, 'test', None, now.date() - timedelta(days=age), now)
                 read.assert_not_called()
+
+    def test_delayed_scheduled_recovery_defers_during_the_rome_night(self):
+        with patch('recover_daily.previous_manifest') as read:
+            for observed in ('2026-12-10T23:09:00+00:00', '2026-12-11T04:29:59+00:00',
+                             '2026-07-10T22:09:00+00:00'):
+                with self.subTest(observed=observed):
+                    self.assertIsNone(next_recovery_day(None, 'test', None, datetime.fromisoformat(observed)))
+            read.assert_not_called()
+
+    def test_scheduled_recovery_resumes_at_the_end_of_the_rome_night(self):
+        storage = Fake()
+        with TemporaryDirectory() as seed, TemporaryDirectory() as work:
+            sources(storage, Path(seed))
+            daytime = NOW.replace(hour=5, minute=30)
+            self.assertEqual(next_recovery_day(storage, 'test', Path(work), daytime), DAY)
 
     def test_discontinued_dates_are_rejected_before_storage_or_provider_access(self):
         now = datetime.fromisoformat('2026-11-13T08:00:00+01:00')
