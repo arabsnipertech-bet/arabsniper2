@@ -150,6 +150,6 @@ class DatedAuditTests(TestCase):
             self.assertEqual(receipt['fixtures']['2']['result']['home_ft'], 2)
             self.assertIsNone(receipt['fixtures']['2']['result']['home_ht'])
             checkpoint_results(store, 'test', root, DAY)
-            self.assertEqual(next_recovery_day(store, 'test', Path(plan), NOW+timedelta(hours=21)), DAY)
+            self.assertEqual(next_recovery_day(store, 'test', Path(plan), NOW+timedelta(hours=22)), DAY)
             recover_learning(store, 'test', Path(plan), DAY, NOW)
             self.assertTrue(v7_ready(Path(plan), NOW.date()))
