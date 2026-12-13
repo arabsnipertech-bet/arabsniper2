@@ -1,1 +1,10 @@
-{"date":"2026-12-13","action":"publish_gold_information","authorized_by":"Bruno Pirolo via ChatGPT","campaign":"gold-evergreen"}
+{
+  "date": "2026-12-13",
+  "action": "publish_gold_information",
+  "authorized_by": "Bruno Pirolo via ChatGPT",
+  "campaign": "gold-evergreen",
+  "recovery": {
+    "run_id": 49105592522,
+    "reason": "publisher_busy_before_sending"
+  }
+}
