@@ -13,7 +13,7 @@ jobs:
   publish:
     if: github.repository == 'arabsnipertech-bet/arabsniper2' && github.ref == 'refs/heads/ops/gold-reminders-20261127-30' && github.run_attempt == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -181,11 +181,11 @@ jobs:
                   raise SafeFailure("Gold caption exceeds Telegram's limit; no message sent.")
               image = card("gold", {})
               post_id = "telegram/gold/" + day
-              for attempt in range(6):
+              # Give a competing publisher time to finish its eight-minute lease.
+              lock_deadline = time.monotonic() + 8 * 60
+              while True:
                   with store.cycle(datetime.now(timezone.utc)) as acquired:
-                      if not acquired:
-                          pass
-                      else:
+                      if acquired:
                           store.load()
                           history = [
                               {"key":p.get("key"),"status":p.get("status"),"receipt":p.get("receipt"),"created_at":p.get("created_at")}
@@ -201,6 +201,8 @@ jobs:
                           if existing and existing.get("status") in {"sending","uncertain","retry","failed"}:
                               raise SafeFailure("Existing daily post needs reconciliation; no duplicate sent.")
                           created = datetime.now(timezone.utc)
+                          if created.astimezone(local.tzinfo).date().isoformat() != day:
+                              raise SafeFailure("The authorized date ended while waiting for the publisher lock.")
                           post = {
                               "id":post_id,"channel":"telegram","kind":"gold","key":day,
                               "created_at":utc(created),"expires_at":utc(created+timedelta(hours=3)),
@@ -241,8 +243,10 @@ jobs:
                               except SafeFailure:
                                   print(json.dumps({"pinned":False}),flush=True)
                           return
-                  time.sleep(5)
-              raise SafeFailure("Publisher lock busy; no message sent.")
+                  remaining = lock_deadline - time.monotonic()
+                  if remaining <= 0:
+                      raise SafeFailure("Publisher lock is still busy after the bounded wait.")
+                  time.sleep(min(10, remaining))
           try:
               main()
           except SafeFailure as exc:
