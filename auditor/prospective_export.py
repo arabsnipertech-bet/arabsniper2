@@ -37,7 +37,7 @@ def _records(ledger):
     return iter(ledger)
 
 
-def _published(ledger, day):
+def _published(ledger, day, result_fixtures=None, kickoff_exclusions=None):
     latest = {}
     for collection, key, record in _records(ledger):
         if collection != 'analysis_updates' or record.get('publication_snapshot') is not True:
@@ -53,6 +53,17 @@ def _published(ledger, day):
         if not fid or not kickoff or kickoff.astimezone(ZoneInfo('Europe/Rome')).date().isoformat() != str(day) or not published_at:
             continue
         if not valid_snapshot(snapshot, fixture, record.get('captured_at')):
+            continue
+        archive = (result_fixtures or {}).get(fid) or {}
+        result = archive.get('result') or {}
+        actual = _stamp(result.get('provider_kickoff'))
+        if result.get('status') == 'PST':
+            actual = _stamp(result.get('rescheduled_to')) or actual
+        reason = ('different_official_kickoff' if actual and actual != kickoff else
+                  'unresolved_kickoff_conflict' if not actual and archive.get('kickoff_conflict') else None)
+        if reason:
+            if kickoff_exclusions is not None:
+                kickoff_exclusions.add((fid, kickoff.isoformat(), reason))
             continue
         order = (published_at, _stamp(snapshot.get('captured_at')) or published_at)
         if fid not in latest or order > latest[fid][0]:
@@ -169,11 +180,11 @@ def segment(snapshot, key, role):
             'quote_age': ('0-60' if age <= 60 else '61-240' if age <= 240 else '241+') if finite(age) else None}
 
 
-def build_records(ledger, v7_archive, day, commit_sha=None):
+def build_records(ledger, v7_archive, day, commit_sha=None, *, kickoff_exclusions=None):
     """Return one row per (fixture_id, role) from the latest validated publication."""
     result_fixtures = (v7_archive or {}).get('fixtures') or {}
     exports = []
-    for fid, (source_record, snapshot) in _published(ledger, day).items():
+    for fid, (source_record, snapshot) in _published(ledger, day, result_fixtures, kickoff_exclusions).items():
         fixture = source_record.get('fixture') or {}
         result = (result_fixtures.get(fid) or {}).get('result') or {}
         triad = snapshot.get('triad') or {}
@@ -265,7 +276,8 @@ def build_records(ledger, v7_archive, day, commit_sha=None):
 
 
 def write_prospective_export(root, day, ledger, v7_archive, commit_sha=None):
-    rows = build_records(ledger, v7_archive, day, commit_sha or os.getenv('GITHUB_SHA'))
+    exclusions = set()
+    rows = build_records(ledger, v7_archive, day, commit_sha or os.getenv('GITHUB_SHA'), kickoff_exclusions=exclusions)
     path = Path(root) / f'auditarchive/prematch_{day}_prospective.jsonl'
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = ''.join(json.dumps(row, ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n'
@@ -275,6 +287,7 @@ def write_prospective_export(root, day, ledger, v7_archive, commit_sha=None):
         'schema_version': 1, 'path': path.relative_to(root).as_posix(),
         'sha256': hashlib.sha256(raw).hexdigest(), 'row_count': len(rows),
         'dedupe_key': ['fixture_id', 'role'], 'studies': summaries(rows),
+        'excluded_kickoffs': [{'fixture_id':fid,'scheduled_kickoff':ko,'reason':reason} for fid,ko,reason in sorted(exclusions)],
         'prospective_policy': RANKED_POLICY, 'first_half_study': summarize_half(rows, day),
         'snapshot_policy': 'latest_validated_publication_snapshot_before_kickoff',
         'commit_sha': commit_sha or os.getenv('GITHUB_SHA'),
