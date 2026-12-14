@@ -7,6 +7,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from gold_half_study import summarize_half
+from triad_studies import settlement, studies, summaries
+from v7_ranked import POLICY as RANKED_POLICY
 
 from audit_storage import atomic_bytes
 from v7_archive import valid_snapshot
@@ -45,7 +50,7 @@ def _published(ledger, day):
         fid = str(fixture.get('fixture_id') or snapshot.get('fixture_id') or '')
         kickoff = _stamp(snapshot.get('kickoff') or fixture.get('kickoff'))
         published_at = _stamp(record.get('captured_at'))
-        if not fid or not kickoff or kickoff.date().isoformat() != str(day) or not published_at:
+        if not fid or not kickoff or kickoff.astimezone(ZoneInfo('Europe/Rome')).date().isoformat() != str(day) or not published_at:
             continue
         if not valid_snapshot(snapshot, fixture, record.get('captured_at')):
             continue
@@ -96,14 +101,17 @@ def _quote(row, captured_at):
     else:
         state = 'different_contract_or_bookmaker'
     age = None
-    if captured and last_time:
-        age = max(0, int((captured - last_time).total_seconds() // 60))
+    verified = _stamp(source.get('quote_verified_at')) if 'quote_verified_at' in source else last_time
+    if captured and verified and verified <= captured:
+        age = int((captured - verified).total_seconds() // 60)
     return {
         'bookmaker': bookmaker, 'bookmaker_id': bookmaker_id,
         'contract_id': contract, 'opening_odd': opening, 'opening_at': opening_at,
         'opening_observation_type': 'first_observed_not_bookmaker_opening' if opening is not None else None,
         'official_opening_odd': source.get('opening_odd'),
         'last_odd': last, 'last_at': last_at, 'quote_age_minutes': age,
+        'verified_at': verified.isoformat() if verified else None, 'changed_at': source.get('quote_changed_at'),
+        'attempted_at': source.get('quote_attempted_at'), 'confirmation': source.get('confirmation'),
         'confirmation_status': state, 'second_homologous_quote_missing': not homologous,
     }
 
@@ -149,6 +157,18 @@ def _policy(snapshot, pick, row):
             or 'policy_non_serializzata')
 
 
+def segment(snapshot, key, role):
+    row = (snapshot.get('markets') or {}).get(key) or {}
+    track = (row.get('triad_rank') or {}).get(role) or {}
+    period = json.loads(key).get('period') if key else None
+    sides = (snapshot.get('unused_field_signals') or {}).get('ht' if period == 'sh' else period) or {}
+    samples = [(sides.get(s) or {}).get('sample') for s in ('home','away')]
+    age = (row.get('quote') or {}).get('quote_age_minutes')
+    return {'market': track.get('market'), 'field': snapshot.get('statistics_basis'),
+            'sample': min(samples) if all(finite(v) for v in samples) else None,
+            'quote_age': ('0-60' if age <= 60 else '61-240' if age <= 240 else '241+') if finite(age) else None}
+
+
 def build_records(ledger, v7_archive, day, commit_sha=None):
     """Return one row per (fixture_id, role) from the latest validated publication."""
     result_fixtures = (v7_archive or {}).get('fixtures') or {}
@@ -158,11 +178,17 @@ def build_records(ledger, v7_archive, day, commit_sha=None):
         result = (result_fixtures.get(fid) or {}).get('result') or {}
         triad = snapshot.get('triad') or {}
         selected_ids = {role: (pick or {}).get('market_id') for role, pick in triad.items()}
-        for role, universe in TRIAD_MARKETS.items():
+        analysis = studies(snapshot, result)
+        market_rows = snapshot.get('markets') or {}
+        ordered = snapshot.get('ranked_policy') == RANKED_POLICY
+        for role, legacy in TRIAD_MARKETS.items():
+            universe = ({key for key, row in market_rows.items() if role in (row.get('triad_evaluation') or {})}
+                        if ordered else legacy & market_rows.keys())
+            if selected_ids.get(role) in market_rows:
+                universe = set(universe) | {selected_ids[role]}
             selected = selected_ids.get(role)
             other_selected = [market for other_role, market in selected_ids.items()
                               if other_role != role and market]
-            market_rows = snapshot.get('markets') or {}
             candidates = []
             for market_id in sorted(universe):
                 row = market_rows.get(market_id) or {}
@@ -176,7 +202,13 @@ def build_records(ledger, v7_archive, day, commit_sha=None):
                 candidates.append({
                     'market_id': market_id, 'label': row.get('label'),
                     'selected': market_id == selected,
-                    'exclusion_reason': _reason(row, market_id, selected, other_selected),
+                    'exclusion_reason': (None if market_id == selected else (row.get('triad_evaluation') or {}).get(role)
+                                         or _reason(row, market_id, selected, other_selected)),
+                    'documented_rejection': ordered and (row.get('triad_evaluation') or {}).get(role)
+                                            not in (None, 'pubblicata', 'alternativa', 'prodotto_escluso', 'fuori_fascia',
+                                                    'probabilita_assente', 'prezzo_assente'),
+                    'outcome': settlement({'market_id': market_id, 'odd': odd}, result),
+                    'rank_input': (row.get('triad_rank') or {}).get(role),
                     'P_v7': p if finite(p) else None, 'P_fair': fair if finite(fair) else None,
                     'break_even_pct': 100 / odd if odd else None,
                     'ev_pct': ev_pct if finite(ev_pct) else None,
@@ -203,6 +235,12 @@ def build_records(ledger, v7_archive, day, commit_sha=None):
                 'selection': {'market_id': selected, 'tier': pick.get('tier'),
                               'no_bet_reason': pick.get('no_bet_reason'), 'policy_id': policy_id},
                 'candidate_count': len(candidates), 'comparable_count': comparable,
+                'fixture_updated_at': fixture.get('fixture_updated_at'), 'scan_attempted_at': fixture.get('scan_attempted_at'),
+                'preserved_reason': fixture.get('preserved_reason'), 'publication_at': source_record.get('captured_at'),
+                'studies': analysis[role], 'unused_field_signals': snapshot.get('unused_field_signals'),
+                'field_signal_at': snapshot.get('statistics_at'), 'field_signal_source': snapshot.get('statistics_basis'),
+                'home_price_group': snapshot.get('home_price_group'), 'replacement': pick.get('replacement'),
+                'segment': segment(snapshot, selected, role),
                 'candidates': candidates,
                 'outcome': {
                     'status': result.get('status'),
@@ -236,7 +274,8 @@ def write_prospective_export(root, day, ledger, v7_archive, commit_sha=None):
     return {
         'schema_version': 1, 'path': path.relative_to(root).as_posix(),
         'sha256': hashlib.sha256(raw).hexdigest(), 'row_count': len(rows),
-        'dedupe_key': ['fixture_id', 'role'],
+        'dedupe_key': ['fixture_id', 'role'], 'studies': summaries(rows),
+        'prospective_policy': RANKED_POLICY, 'first_half_study': summarize_half(rows, day),
         'snapshot_policy': 'latest_validated_publication_snapshot_before_kickoff',
         'commit_sha': commit_sha or os.getenv('GITHUB_SHA'),
         'policy_ids': sorted({row['policy_id'] for row in rows}),

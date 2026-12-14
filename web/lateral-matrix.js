@@ -1702,7 +1702,79 @@
   return '<div class="mx-candidate-audit" data-v7-candidate-count="'+candidates.length+'" data-v7-comparable-count="'+comparable+'">'+
    header+(!summaryOnly&&list?'<details><summary>Motivi di scarto delle candidate</summary><ul>'+list+'</ul></details>':'')+'</div>';
  }
+ const rankedPositions=new Map();
+ function rankedBoard(view,match){
+  const v=view.v7||{}, fid=String(match?.fixture?.fixture_id||v.fixture_id||'');
+  const inactive=INACTIVE.includes(match?.fixture?.status_short), stats=v.statistics||{};
+  const group=v.home_price_group;
+  const live=group?.opening_in_range&&group.group==='down'&&!inactive?
+   '<p class="mx-ranked-live" data-triad-live="'+esc(fid)+'">Over 0,5 PT · sotto osservazione dal 30′</p>':'';
+  return live+'<ul class="mx-ranked-board" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
+   const official=v.triad?.[role], saved=official?.market_id?[official,...(official.alternatives||[])].slice(0,3):[];
+   const id=fid+'|'+role+'|'+(v.captured_at||''), index=Math.min(rankedPositions.get(id)||0,Math.max(0,saved.length-1));
+   const header='<div class="mx-triad-heading"><b>'+esc(title)+'</b></div>';
+   if(inactive||!saved.length)return '<li data-v7-slot="'+role+'" data-level="NO_BET">'+header+'<p><b>'+
+    (inactive?'Gara '+esc(match.fixture.status_long||match.fixture.status_short):'NO BET')+'</b> · '+
+    esc(inactive?'Proposte sospese':official?.no_bet_reason||official?.motivation||'Nessuna scelta verificabile')+'</p></li>';
+   const panes=saved.map((s,i)=>{
+    const rec=v.markets?.[s.market_id]||{},q=s.quote||rec.quote||{};
+    const spec=triadMarketSpec(s)||{}, period={ht:'PT',sh:'ST',ft:'FT'}[spec.period]||s.horizon||'';
+    const when=Object.hasOwn(q,'quote_verified_at')?q.quote_verified_at:q.quote_observed_at, age=Date.now()-Date.parse(when);
+    const archived=Date.parse(v.kickoff)<=Date.now();
+    const failed=['fixtures_api_unavailable','empty_refresh_guard','fixture_refresh_failed','odds_api_unavailable'].includes(match?.fixture?.preserved_reason);
+    const confirmed=!inactive&&(archived||!failed)&&(!v.ranked_policy||q.confirmation==='confirmed')&&
+     (archived||(Number.isFinite(age)&&age>=0&&age<=PREMATCH_WINDOW_MS));
+    const priced=confirmed&&Number.isFinite(s.odd)&&s.odd>1, ev=priced&&Number.isFinite(s.ev)?s.ev:null;
+    const value=ev===null?'EV non disponibile':ev===0?'EV neutro':s.tier==='BLU'?
+     (ev>0?'BLU · Valore':'BLU · Osservazione'):(ev>0?'EV positivo':'EV negativo');
+    const suffix=spec.period==='sh'?'st':spec.period, home=stats['home_'+suffix], away=stats['away_'+suffix];
+    const total=Number.isFinite(home)&&Number.isFinite(away)?home+away:rec.lambda_profile?.basis==='period_total'?rec.lambda_profile.value:null;
+    const lambda=spec.kind==='btts'&&Number.isFinite(home)&&Number.isFinite(away)?
+     'λ casa '+num(home,2)+' · λ ospiti '+num(away,2):Number.isFinite(total)?'λ totale '+period+' '+num(total,2):'';
+    const origin={PREVALENZA_MERCATO:'Mercato',PREVALENZA_CAMPO:'Campo',CONVERGENZA_AB:'Convergenza',STUDIO:'Studio'}[s.decision_origin]||'Studio';
+    const why=s.choice_explanation?.selection_reason||s.motivation||'Motivazione non registrata';
+    const fair=s.fair??rec.fair;
+    return '<div class="mx-ranked-pane" data-choice-pane="'+i+'"'+(i!==index?' hidden inert':'')+'>'+
+     '<div class="mx-triad-market"><b>'+esc(s.label||rec.label)+'</b><strong>'+(priced?num(s.odd,2):'Quota non confermata')+'</strong></div>'+
+     '<p class="mx-triad-meta">'+esc(origin)+' · P V7 '+v7Estimate(s.probability??rec.calibrated)+(lambda?' · '+esc(lambda):'')+'</p>'+
+     '<p>'+esc(why)+'</p><details><summary data-value-state="'+(ev===null?'unknown':ev>0?'positive':ev<0?'negative':'neutral')+'">'+
+     esc(value)+'</summary><small>'+esc(s.tier||'')+' · P fair '+v7Estimate(fair)+' · 1/Q '+v7Estimate(priced?1/s.odd:null)+
+     ' · EV '+(ev===null?'n/d':signed(ev*100)+'%')+(when?' · verifica '+triadTime(when):'')+'</small></details>'+
+     (match&&s.market_id?triadOutcomeSlot(match,spec,false):'')+'</div>';
+   }).join('');
+   const control=saved.length>1?'<nav class="mx-ranked-nav" aria-label="Scelte '+esc(title)+'">'+
+    '<button type="button" data-choice-step="-1" aria-label="Scelta precedente">‹</button><span aria-live="polite">'+(index+1)+'ª di '+saved.length+'</span>'+
+    '<button type="button" title="Scelta successiva" data-choice-step="1">'+((index+1)%saved.length+1)+'ª scelta ›</button></nav>':'';
+   return '<li data-v7-slot="'+role+'" data-choice-id="'+esc(id)+'" data-choice-index="'+index+'" data-choice-count="'+saved.length+'">'+
+    header+'<div class="mx-ranked-window">'+panes+'</div>'+control+'</li>';
+  }).join('')+'</ul>';
+ }
+ function showRanked(slot,index){
+  const count=Number(slot.dataset.choiceCount);if(!count)return;
+  index=(index+count)%count;slot.dataset.choiceIndex=String(index);rankedPositions.set(slot.dataset.choiceId,index);
+  slot.querySelectorAll('[data-choice-pane]').forEach((el,i)=>{el.hidden=i!==index;el.inert=i!==index;});
+  const nav=slot.querySelector('.mx-ranked-nav');if(!nav)return;
+  nav.querySelector('span').textContent=(index+1)+'ª di '+count;
+  const next=nav.querySelector('[data-choice-step="1"]');next.textContent=((index+1)%count+1)+'ª scelta ›';
+  next.title='Mostra '+next.textContent;next.setAttribute('aria-label',next.title);
+  nav.querySelector('[data-choice-step="-1"]').title='Mostra '+((index+count-1)%count+1)+'ª scelta';
+ }
+ function rankedStep(target,step){
+  const slot=target.closest?.('[data-choice-id]');if(slot)showRanked(slot,Number(slot.dataset.choiceIndex)+step);
+ }
+ let swipe=null;
+ if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
+  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-choice-step]');if(b)rankedStep(b,Number(b.dataset.choiceStep));});
+  document.addEventListener('keydown',e=>{if(e.target.closest?.('.mx-ranked-nav')&&['ArrowLeft','ArrowRight'].includes(e.key)){
+   e.preventDefault();rankedStep(e.target,e.key==='ArrowRight'?1:-1);}});
+  document.addEventListener('touchstart',e=>{const slot=e.target.closest?.('[data-choice-id]');
+   const t=e.changedTouches[0];swipe=slot&&{slot,x:t.clientX,y:t.clientY};},{passive:true});
+  document.addEventListener('touchend',e=>{const start=swipe;swipe=null;if(!start)return;
+   const t=e.changedTouches[0], dx=t.clientX-start.x;
+   if(Math.abs(dx)>40&&Math.abs(dx)>1.5*Math.abs(t.clientY-start.y))rankedStep(start.slot,dx<0?1:-1);},{passive:true});
+ }
  function triadPanel(view,compact=false,match=null){
+  if(view.v7?.ranked_policy||match?.gold_triad_layout==='ranked'||payload?.gold_triad_layout==='ranked')return rankedBoard(view,match);
   const saved=view.v7?.triad;
   const commitments=view.v7?.triad_commitments||view.commitments||{};
   const frozenSlots=Object.fromEntries(Object.keys(TRIAD).map(role=>[role,
@@ -2059,7 +2131,7 @@
   p=scopePayload(p);payload=p;host=h;helpers=services;
   const all=p.matches||[],rows=all.flatMap(rowsOf),matches=selectMatches(p,state,Date.now(),services.phase||phase);
   const activeMatches=[],inactiveMatches=[];
-  for(const m of matches)(inactiveWithoutAnalysis(m)?inactiveMatches:activeMatches).push(m);
+  for(const m of matches)((p.gold_triad_layout==='ranked'?INACTIVE.includes(m.fixture?.status_short):inactiveWithoutAnalysis(m))?inactiveMatches:activeMatches).push(m);
   const active=all.some(m=>m.multimarket?.matrix?.publication_model===V7);
   const count=key=>key==='all'?all.length:all.filter(m=>matchingRows(m,{...state,category:key,family:'all',period:'all'},Date.now(),services.phase||phase).length).length;
   const options=(items,chosen)=>Object.entries(items).map(([v,l])=>'<option value="'+v+'" '+(v===chosen?'selected':'')+'>'+esc(l)+'</option>').join('');

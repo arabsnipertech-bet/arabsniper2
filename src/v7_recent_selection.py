@@ -21,6 +21,9 @@ def save(triad, captured_at, previous):
         for key in ('ev_recovery', 'selection_policy', 'choice_explanation', 'pattern_id', 'factors_triggered'):
             if pick.get(key):
                 slot[key] = deepcopy(pick[key])
+        if 'alternatives' in pick:
+            for field in ('alternatives', 'quote', 'display_status', 'fair', 'probability', 'ev', 'decision_origin'):
+                slot[field] = deepcopy(pick.get(field))
         if 'playable' in pick:
             slot.update(playable=pick['playable'],tier=pick['tier'],badge=pick['badge'],
                         no_bet_reason=pick.get('no_bet_reason'))

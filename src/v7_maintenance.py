@@ -83,8 +83,10 @@ def upcoming_targets(day, now):
 
 def complete_price_pages(api, fid, can_request):
     payload = api.get('odds', {'fixture': fid, 'page': 1}, use_cache=False)
-    if not payload or not payload.get('response'):
+    if not payload or payload.get('errors') or not isinstance(payload.get('response'), list):
         return None
+    if not payload['response'] and (payload.get('paging') or {}).get('total', 0) <= 1:
+        return {**payload, 'collection': {'complete': True, 'pages_fetched': 1, 'pages_total': 1}}
     paging = payload.get('paging') or {}
     pages = paging.get('total', 1)
     if type(pages) is not int or not 1 <= pages <= 6 or paging.get('current', 1) != 1:
@@ -111,7 +113,7 @@ def price_boards(root, now):
             yield path,day
 
 
-def incremental(root, api=None, clock=local_now, budget=65):
+def incremental(root, api=None, clock=local_now, budget=65, *, attempted=None):
     root, now = Path(root), clock()
     if not price_window(root, now) or budget <= 0:
         return 0
@@ -144,6 +146,7 @@ def incremental(root, api=None, clock=local_now, budget=65):
     prices.seed_matrix({'matrix_quotes': {fid: value for fid, value in state.get('matrix_quotes', {}).items()
                                          if fid in target_ids}})
     refreshed = 0
+    attempted_ids = attempted if attempted is not None else set()
     try:
         for match in targets:
             if not can_request():
@@ -152,10 +155,18 @@ def incremental(root, api=None, clock=local_now, budget=65):
             fid = int(meta['fixture_id'])
             payload = complete_price_pages(api, fid, can_request)
             at = clock()
-            if not payload or at >= stamp(meta['kickoff']):
+            if at >= stamp(meta['kickoff']):
                 continue
             from uuid import uuid4
             observed = utc(at)
+            attempted_ids.add(fid)
+            meta['scan_attempted_at'] = observed
+            if not payload or not payload['response']:
+                meta.update(data_freshness='preserved', preserved_reason='empty_refresh_guard' if payload else 'odds_api_unavailable')
+                for row in (assessment.get('matrix') or {}).get('rows', []):
+                    row.update(quote_confirmation='unconfirmed', quote_attempted_at=observed)
+                continue
+            meta.update(fixture_updated_at=observed, data_freshness='fresh', preserved_reason=None)
             payload['collection']['acquisition_id'] = uuid4().hex
             for row in payload['response']:
                 row['_observed_at'] = observed
@@ -169,6 +180,7 @@ def incremental(root, api=None, clock=local_now, budget=65):
     if refreshed:
         prices.save_openings(targets, utc(clock()))
         write_store(state_path, state)
+    if attempted_ids:
         for path,day in boards:
             write_store(path,day)
     return refreshed
@@ -194,8 +206,9 @@ def price_pass(storage, bucket, root, budget, clock=local_now):
     now = clock()
     restore_for_fixtures(storage, bucket, root, index,
                          [m['fixture']['fixture_id'] for _,day in price_boards(root,now) for m in upcoming_targets(day,now)])
-    count = incremental(root, clock=clock, budget=budget)
-    if not count:
+    attempted = set()
+    count = incremental(root, clock=clock, budget=budget, attempted=attempted)
+    if not attempted:
         return 0
     from refresh_opportunities import main as reprice
     from audit_journal import capture_policies

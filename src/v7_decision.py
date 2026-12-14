@@ -8,6 +8,7 @@ import json
 from math import isclose
 from zoneinfo import ZoneInfo
 
+import v7_ranked as ranked
 from adaptive_pricing import BASE_FIELDS, reprice
 from context_analysis import congruence_triggers
 from gold_competitions import national_competition
@@ -2125,7 +2126,7 @@ def _prematch_field(assessment, as_of):
     return build_field_verdict(profiles)
 
 
-def elect_strict(records, sources, assessment, rates, favorite, table, as_of, kickoff, preferences=None):
+def elect_strict(records, sources, assessment, rates, favorite, table, as_of, kickoff, preferences=None, previous=None):
     from selected_qualification import premium_until
     from v7_patterns import POLICY, cell, pattern, relation
     from v7_probability import movement_relation
@@ -2138,7 +2139,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         f.update(fair_log_move=observed.get('fair_log_move'), margin_log_move=observed.get('margin_log_move'),
                  without_peak_pct=peak_pct(assessment,spec['period']),
                  bookmakers_count=source.get('bookmakers_count', 1 if row['quote'] else 0))
-        if source.get('historical_oci') or f.get('oci') is None and finite(source.get('last_confirmed_oci')):
+        if f.get('oci_state') != 'stale_cleared' and (source.get('historical_oci') or f.get('oci') is None and finite(source.get('last_confirmed_oci'))):
             f.update(oci_state='historical', oci=None)
         f.setdefault('oci_state','missing')
         row['ft_over'] = (spec['kind']=='total' and spec['period']=='ft' and spec['side']=='over' and spec.get('line') in (2.5,3.5))
@@ -2184,23 +2185,26 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         preferred, fallback = goal_priorities()
         decision_paths.update(election_policy=MARKET_FIRST_POLICY, priority_markets=list(preferred + fallback))
         slot_selections = elect_market_first(records, sources, favorite, decision_paths, as_of=as_of, kickoff=kickoff,
-                                             certify_candidate=certify_candidate)
+                                             certify_candidate=certify_candidate, previous=previous)
     else:
         slot_selections = elect_two_track_slots(records, rates, favorite, decision_paths,
                                                 preferences=preferences, certify_candidate=certify_candidate)
-    for role in SIGNAL_ROLES:
-        selection = slot_selections[role]
+    ordered = ranked.active(as_of)
+    if ordered:
+        decision_paths.update(election_policy=ranked.POLICY,
+                              priority_markets=list(dict.fromkeys((*preferred, *fallback, *ranked.CATALOG))))
+
+    def publish_choice(role, selection, official):
         key, event, reason = selection['key'], selection['event'], selection['reason']
         origin = selection['origin']
         if key is None:
-            triad[role] = dict(tier='NO_BET', playable=False, badge=BADGES['NO_BET'],
+            return dict(tier='NO_BET', playable=False, badge=BADGES['NO_BET'],
                 market_id=None, source_market_id=None, odd=None, ev=None, quote_state='no_offer',
                 label=reason, motivation=reason, no_bet_reason=reason, fallback_level=3,
                 decision_origin=None, decision_origin_label=None,
                 field_verdict=field_path.get('verdict'), market_verdict=market_path.get('verdict'),
                 niche_id=None, horizon=None, study_only=True, observation_only=True)
-            continue
-        row = records[key]
+        row = records[key] if official else dict(records[key])
         f = row['features']
         decision = selection['decision']
         decision_basis = decision['decision_basis']
@@ -2213,7 +2217,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
                    market_accreditation=decision.get('market_accreditation') or market_path.get('accreditation'))
         row['decision_bases'] = {**(row.get('decision_bases') or {}), role: decision_basis}
         level = DECISION_ORIGIN_ORDER[origin] + 1
-        proof = selection['proof']
+        proof = selection.get('proof') or certify_candidate(key, event, row, origin, decision)
         source = sources[row['source_market_id']]
         until = utc(source.get('cache_expires_at') if source.get('quote_status') == 'cached_stable'
                     and source.get('cache_expires_at') else premium_until(source.get('provider_updated_at'),kickoff))
@@ -2250,6 +2254,15 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
                     pattern_id=row['pattern_id'], factors_triggered=row['factors_triggered'],
                     price_label='Quota bookmaker', selection_policy=dict(id=MARKET_FIRST_POLICY if new_policy else POLICY),
                     badge=BADGES[tier])
+        if ordered:
+            pick.update(display_status=ranked.display_status(tier, row.get('ev')), fair=row.get('fair'),
+                        quote=row.get('quote'), selection_policy={'id': ranked.POLICY})
+        return pick
+
+    for role, selection in slot_selections.items():
+        pick = publish_choice(role, selection, True)
+        if ordered:
+            pick['alternatives'] = [publish_choice(role, c, False) for c in selection.get('alternatives', ())]
         triad[role] = pick
     return triad, {name:triad[role] if role in triad and triad[role]['tier'] in ('GOLD','PLATINUM') else None
                    for role,name in SIGNAL_ROLES.items()}, decision_paths
@@ -2338,6 +2351,13 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
         quote = ({**{k: row.get(k) for k in ('first_odd', 'opening_odd', 'bookmaker', 'bookmaker_id', 'quote_status')},
                   **{k: utc(row.get(k)) for k in ('first_observed_at', 'quote_observed_at',
                                                   'provider_updated_at')}} if usable else None)
+        if quote is not None and ranked.active(at):
+            verified = stamp(row.get('quote_verified_at'))
+            quote.update(bet_id=row.get('bet_id'), odds_1x2=row.get('selected_market_odds') if key == RESULTS['1'] else None,
+                         quote_verified_at=utc(verified),
+                         quote_changed_at=row.get('quote_changed_at'), quote_attempted_at=row.get('quote_attempted_at'),
+                         confirmation=row.get('quote_confirmation'), quote_age_minutes=(
+                             int((at-verified).total_seconds() // 60) if verified and verified <= at else None))
         evidence = features(row, usable, as_of)
         quote_state = ('stable' if usable and (row['quote_status'] == 'cached_stable' or row.get('first_odd') == odd)
                        else 'moving' if evidence.get('net_delta_pct') else 'observed' if usable else 'missing')
@@ -2399,7 +2419,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
             row['reference_legs'] = [dict(market_id=leg, label=records[leg]['label'], odd=records[leg]['odd'],
                                           quote=records[leg]['quote']) for leg in legs]
 
-    price_upgrades = upgrade_equivalent_prices(records, sources, as_of, meta['kickoff'])
+    price_upgrades = [] if ranked.active(as_of) else upgrade_equivalent_prices(records, sources, as_of, meta['kickoff'])
     decision_paths = None
 
     rome = ZoneInfo('Europe/Rome')
@@ -2413,7 +2433,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
         from v7_learning import pattern_table, track_preferences
         from v7_triad import favorite_price
         triad, signals, decision_paths = elect_strict(records, sources, assessment, calibrated, favorite_price(fair_rows),
-                               pattern_table(as_of),as_of,meta['kickoff'],track_preferences(as_of))
+                               pattern_table(as_of),as_of,meta['kickoff'],track_preferences(as_of),previous=previous_commitments)
         signals.update(observations=observed_patterns)
         for key, name, reason in ((GOAL['over25_ft'],'radar_conversione','gg_pt_sale_over25_ft_scende'),
                                   (GG,'radar_sorprese','quota_alta_in_salita')):
@@ -2500,6 +2520,19 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                                                 as_of=as_of,kickoff=meta['kickoff'],profiles=profiles,
                                                 ev_recoveries=recoveries,qualified_alternatives=alternative_roles,
                                                 statistical_rates=stats,statistics_at=utc(statistics_at))
+    if ranked.active(at):
+        from os import getenv
+        payload.update(ranked_policy=ranked.POLICY, commit_sha=getenv('GITHUB_SHA'), unused_field_signals=ranked.field_signals(assessment),
+                       home_price_group=ranked.home_price_group(records.get(RESULTS['1']), meta['kickoff']))
+        previous = previous_commitments or {}
+        for role, pick in triad.items():
+            prior = previous.get(role) or {}
+            key = prior.get('market_id')
+            old_row = records.get(key) or {}
+            if key and key != pick.get('market_id') and not ranked.observed_quote(sources.get(old_row.get('source_market_id')) or {}):
+                pick['replacement'] = {'previous_market_id': key, 'at': utc(at), 'reason': 'quota_non_confermata'}
+                if not pick.get('market_id'):
+                    pick['no_bet_reason'] = 'Quota non confermata'
     from official_selections import trace_snapshot
     trace_snapshot(payload, sources, profiles)
     return {**payload, 'sha256': fingerprint(payload)}

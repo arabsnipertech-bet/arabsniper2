@@ -176,11 +176,20 @@ def refresh_day(day, state, as_of):
         fixture = state.get('matrix_quotes', {}).get(str(meta.get('fixture_id')))
         if fixture:
             captured = captured_prices(fixture, rows)
-            offers = ledger_offers(state, meta['fixture_id'], captured, as_of, meta['kickoff'])
+            # This path only replays the ledger. An API confirmation can originate only in attach().
+            cached = {k: {**v, '_no_new_observation': True} for k, v in captured.items()}
+            offers = ledger_offers(state, meta['fixture_id'], cached, as_of, meta['kickoff'])
             history = fixture.setdefault('confirmed_oci', {})
             for row in rows:
                 preserve_confirmed_oci(row, history, as_of)
+                prior_contract = tuple(row.get(k) for k in ('bookmaker_id','bet_id','odd'))
                 analyse_prices(row, offers.get(row['id'], []), as_of, meta['kickoff'], allow_cached=True)
+                from v7_ranked import active as ranked_active
+                if ranked_active(as_of):
+                    if tuple(row.get(k) for k in ('bookmaker_id','bet_id','odd')) != prior_contract:
+                        row.update(quote_confirmation='unconfirmed', quote_verified_at=None, quote_changed_at=None)
+                    if row.get('prematch_stable') and not row.get('oci_observed_at'):
+                        row.update(oci=None, oci_state='stale_cleared', delta_pct=None)
                 preserve_confirmed_oci(row, history, as_of)
         expire(a, meta, as_of)
         matrix['opportunity_refreshed_at'] = as_of

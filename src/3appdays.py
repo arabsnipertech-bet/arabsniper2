@@ -2000,7 +2000,8 @@ def _write_daily_gold_feed(path: Path, payload: Mapping[str, Any]) -> Dict[str, 
     """Deduplicate by actual Rome kickoff before persisting a daily Gold feed."""
     from fixture_snapshots import deduplicate_day
     clean = json.loads(json.dumps(payload))
-    clean["matches"] = deduplicate_day(clean.get("matches") or [], clean.get("date"))
+    clean["matches"] = sorted(deduplicate_day(clean.get("matches") or [], clean.get("date")),
+                              key=lambda m: (m.get("fixture") or {}).get("status_short") in {"PST", "CANC", "ABD"})
     atomic_write_json(path, clean)
     return clean
 
@@ -2026,6 +2027,9 @@ def _preserve_existing_match(
     fixture["data_freshness"] = "preserved"
     fixture["preserved_reason"] = reason
     fixture["preserved_at"] = iso_now()
+    if reason != "out_of_refresh_scope":
+        fixture["scan_attempted_at"] = fixture["preserved_at"]
+    fixture.setdefault("fixture_updated_at", (preserved.get("multimarket", {}).get("matrix") or {}).get("as_of"))
     return preserved
 
 
@@ -2153,7 +2157,9 @@ def scan_dates(
             try:
                 result = build_fixture_output(client, fixture_row, state, league_cache)
                 if result:
-                    result.setdefault("fixture", {})["data_freshness"] = "fresh"
+                    seen_at = iso_now()
+                    result.setdefault("fixture", {}).update(data_freshness="fresh", preserved_reason=None,
+                                                             scan_attempted_at=seen_at, fixture_updated_at=seen_at)
                     refreshed_matches.append(result)
                     refreshed_ids.add(fid)
                 else:
@@ -2177,12 +2183,16 @@ def scan_dates(
             current_status = str((((status_row or {}).get("fixture", {}) or {}).get("status", {}) or {}).get("short") or "")
             if fid in failed_ids:
                 reason = "fixture_refresh_failed"
-            elif current_status and current_status != "NS":
+            elif current_status in {"PST", "CANC", "ABD"}:
+                reason = f"fixture_{current_status}"
+            elif not response_rows:
+                reason = "empty_refresh_guard"
+            elif current_status and current_status not in {"NS", "TBD"}:
                 reason = f"fixture_{current_status.lower()}"
             elif fid not in status_rows:
                 reason = "fixture_missing_from_response"
             else:
-                reason = "fixture_not_refreshed"
+                reason = "out_of_refresh_scope"
             refreshed_matches.append(_preserve_existing_match(old_item, status_row, reason))
             preserved_count += 1
 

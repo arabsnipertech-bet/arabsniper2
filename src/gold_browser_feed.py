@@ -133,7 +133,9 @@ def project(value, upload, page_bytes=PAGE_BYTES, *, triad_history=None):
         pages.append({**upload_part(raw, upload), 'count': len(pending)})
         pending, size = [], 2
 
-    for match in sorted(matches, key=inactive_without_analysis):
+    result['gold_triad_layout'] = 'ranked'
+    for match in sorted(matches, key=lambda m: ((m.get('fixture') or {}).get('status_short') in INACTIVE,
+                                               inactive_without_analysis(m))):
         previous = earlier_versions(match, triad_history) if triad_history else {}
         if previous:
             match = {**match, TRIAD_HISTORY: previous}

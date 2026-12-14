@@ -5,6 +5,7 @@ from math import isclose
 
 from v7_probability import finite, movement_relation, price_identity, price_usable, stamp
 from v7_patterns import POLICY, cell, certify, pattern, relation
+import v7_ranked as ranked
 
 
 MARKET_FIRST_POLICY = 'V7_TRIAD_MARKET_FIRST_20261209_V2'
@@ -99,7 +100,7 @@ def field_track(row, event, field, market_probability):
     return {'state': state, 'probability': p}
 
 
-def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, certify_candidate):
+def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, certify_candidate, previous=None):
     """Maximise the jointly compatible quoted slots from the two independent tracks."""
     from v7_decision import RESULTS, SIGNAL_ROLES, is_coherent_with_selected
 
@@ -108,21 +109,41 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
     field, market = paths['field'], paths['market']
     favored = [p for p in (favorite, (market.get('favorite') or {}).get('odd')) if finite(p) and p > 1]
     guard = {**market, 'favorite': {'odd': min(favored)}} if favored else market
+    ordered = ranked.active(as_of)
+    if ordered:
+        priority = {m: i for i, m in enumerate(dict.fromkeys((*primary, *alternatives, *ranked.CATALOG)))}
     options = {role: [None] for role in SIGNAL_ROLES}
     quotes_in_band = set()
     for key, row in records.items():
         event = row.get('price_upgrade_control_market') or key
         probability, odd = row.get('calibrated'), row.get('odd')
+        if ordered:
+            invalid = ('prodotto_escluso' if key != event or event not in ranked.CATALOG else
+                       'probabilita_assente' if not finite(probability) or not 0 < probability <= 1 else None)
+            row['triad_evaluation'] = {role: invalid for role in SIGNAL_ROLES} if invalid else {}
         if (event not in priority or row.get('price_replaced_by')
                 or not finite(probability) or not 0 < probability <= 1):
             continue
-        roles = [role for role in SIGNAL_ROLES if market_first_band(role, event, odd)]
+        role_band = ranked.band if ordered else market_first_band
+        roles = [role for role in SIGNAL_ROLES if role_band(role, event, odd)]
+        source = sources.get(row.get('source_market_id')) or {}
+        if ordered:
+            reasons = row['triad_evaluation']
+            for role in SIGNAL_ROLES:
+                reasons[role] = 'prezzo_assente' if not finite(odd) else 'fuori_fascia' if role not in roles else 'quota_non_confermata'
+            if (source.get('quote_source') in ('asian_halfline', 'synthetic_combo') or key != event):
+                reasons.update(dict.fromkeys(SIGNAL_ROLES, 'prodotto_escluso'))
+                continue
+            if not ranked.observed_quote(source):
+                continue
         if not roles:
             continue
-        source = sources.get(row.get('source_market_id')) or {}
         evidence = market_track(source, row, as_of, kickoff)
         if not evidence:
             continue
+        if ordered:
+            for role in roles:
+                reasons[role] = 'sostegno_insufficiente'
         quotes_in_band.update(roles)
         campo = field_track(row, event, field, evidence['probability'])
         move, data = evidence['state'], campo['state']
@@ -143,9 +164,21 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
                     'independent_tracks': {'market': evidence, 'field': campo, 'break_even': 1 / odd}}
         for role in roles:
             if goal_balance_blocked(role, event, row, field, guard):
+                if ordered:
+                    reasons[role] = 'veto_scenario'
                 continue
-            options[role].append({'key': key, 'event': event, 'row': row, 'reason': None,
-                                  'origin': origin, 'decision': decision, 'track_pair': None})
+            spec = json.loads(event)
+            if ordered and (spec['side'] in ('under', 'no', 'x') and origin == 'STUDIO'
+                            or spec['kind'] not in ('total','result','btts') and source.get('quote_executable') is not True):
+                continue
+            option = {'key': key, 'event': event, 'row': row, 'reason': None,
+                      'origin': origin, 'decision': decision, 'track_pair': None}
+            if ordered:
+                option.update(probability=probability, priority=priority[event], market=move, field=data)
+                reasons[role] = 'idonea'
+                row.setdefault('triad_rank', {})[role] = {k: option[k] for k in
+                    ('key', 'event', 'probability', 'priority', 'market', 'field', 'origin')}
+            options[role].append(option)
 
     def coherent(board):
         events = [c['event'] for c in board]
@@ -162,12 +195,37 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
                 -sum(t['field']['state'] == 'fair' for t in tracks),
                 tuple((priority[c['event']], -c['row']['fair'], c['key']) if c else (len(priority), 0, '') for c in board))
 
-    board = min((board for board in product(*options.values()) if coherent([c for c in board if c])), key=rank)
+    if ordered:
+        pool = {r: opts[1:] for r, opts in options.items()}
+        promotions = {}
+        for role, incumbent in (previous or {}).items():
+            incumbent = incumbent or {}
+            former = records.get(incumbent.get('market_id')) or {}
+            if not ranked.observed_quote(sources.get(former.get('source_market_id')) or {}):
+                promotions[role] = {p['market_id']: i for i,p in enumerate(incumbent.get('alternatives') or []) if p.get('market_id')}
+        for role, order in promotions.items():
+            for option in pool.get(role, []):
+                if option['event'] in order:
+                    option['row']['triad_rank'][role]['prior_alternative_rank'] = order[option['event']]
+        chosen = ranked.elect_pool(pool, promotions)
+        lists = ranked.alternatives(pool, chosen)
+        board = tuple(chosen.values())
+        for role, opts in pool.items():
+            first = chosen[role]
+            for option in opts:
+                test = [option if r == role else chosen[r] for r in chosen]
+                option['row']['triad_evaluation'][role] = ('pubblicata' if option is first else
+                    'alternativa' if any(option is o for o in lists[role]) else
+                    'ranking_finale' if ranked.coherent(test) else 'incompatibilita_slot')
+    else:
+        board = min((board for board in product(*options.values()) if coherent([c for c in board if c])), key=rank)
     result = {}
     for role, choice in zip(options, board):
         if choice:
             result[role] = {**choice, 'proof': certify_candidate(choice['key'], choice['event'], choice['row'],
                                                                   choice['origin'], choice['decision'])}
+            if ordered:
+                result[role]['alternatives'] = lists[role][1:]
         else:
             reason = ('Nessuna quota verificabile in fascia' if role not in quotes_in_band else
                       'Nessun mercato coerente con la Triade' if len(options[role]) > 1 else
@@ -185,9 +243,8 @@ def priorities():
 
 
 def in_band(role, odd):
-    if role == 'most_probable':
-        return 1.45 <= odd <= 2.15
-    return 1.85 <= odd <= 3.50 if role == 'recommended_alternative' else odd >= 3.00
+    bounds = ranked.BANDS.get(role)
+    return bool(bounds and finite(odd) and bounds[0] <= odd <= bounds[1])
 
 
 def peak_pct(assessment, period):

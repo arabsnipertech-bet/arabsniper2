@@ -229,6 +229,30 @@ jobs:
           python-version: '3.11'
       - run: pip install requests ijson==3.6.0 cryptography 'Pillow>=11,<13' 'PyNaCl>=1.5,<2'
       - run: python -m unittest discover -s tests -v
+      - name: Reconcile the original Gold triad on closed published archives
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && github.event.pull_request.head.ref == 'feature/triade-gold-shadow-20261214'
+        timeout-minutes: 18
+        env:
+          R2_ACCOUNT_ID: dfdb02b4139b31c0ab4456a50eb371a2
+          R2_BUCKET: arabsniper-gold
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          python -m pip install boto3
+          python -u auditor/verify_ranked_history.py
+      - name: Verify the provider catalog for the Gold first-half observation
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && github.event.pull_request.head.ref == 'feature/triade-gold-shadow-20261214'
+        env:
+          API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          import {halfMarkets} from './workers/live-scores/gold-half.mjs';
+          const response=await fetch('https://v3.football.api-sports.io/odds/live/bets',{headers:{'x-apisports-key':process.env.API_SPORTS_KEY},signal:AbortSignal.timeout(20000)});
+          const catalog=await response.json();
+          const ids=halfMarkets(catalog.response);
+          const possible=(catalog.response||[]).filter(r=>/half/i.test(r.name)&&/over|under|goal line|total goal/i.test(r.name)).map(r=>[r.id,r.name]);
+          console.log('GOLD_LIVE_CATALOG',JSON.stringify({status:response.status,ids,possible}));
+          JS
       - name: Compare both Triade policies on saved Gold prices
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'arabsnipertech-bet/arabsniper2' && github.event.pull_request.head.ref == 'fix/gold-triade-copertura-20261209'
         timeout-minutes: 8
@@ -311,7 +335,9 @@ jobs:
       - name: Check statistics-first dashboard
         run: NODE_PATH=/tmp/arabsniper-browser/node_modules node tests/browser_statistics_first.cjs
       - name: Check universal lateral matrix dashboard
-        run: NODE_PATH=/tmp/arabsniper-browser/node_modules node tests/browser_lateral_matrix.cjs
+        run: |
+          NODE_PATH=/tmp/arabsniper-browser/node_modules node tests/browser_lateral_matrix.cjs
+          NODE_PATH=/tmp/arabsniper-browser/node_modules node tests/browser_ranked_gold.cjs
       - name: Check public Publisher on desktop and mobile
         run: NODE_PATH=/tmp/arabsniper-browser/node_modules node tests/browser_publisher_v71.cjs
       - name: Check Gold Explorer
