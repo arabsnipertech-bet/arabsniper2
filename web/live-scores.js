@@ -80,7 +80,7 @@
       let text='Over 0,5 PT · sotto osservazione dal 30′';
       if(entry){
         text='Live · '+entry.elapsed+'′ · 0–0 · Over 0,5 PT · quota '+entry.odd.toLocaleString('it-IT',{minimumFractionDigits:2})+
-          ' · '+entry.source+' · '+new Date(entry.published_at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Rome'});
+          ' · '+entry.source+(entry.bookmaker?' · '+entry.bookmaker:'')+' · letta '+new Date(entry.provider_at||entry.at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Rome'});
         if(row.settlement)text+=' · '+({won:'Vinta',lost:'Persa',void:'Rimborsata'}[row.settlement.status]||'Chiusa');
         else if(fresh)text+=' · attuale '+latest.odd.toLocaleString('it-IT',{minimumFractionDigits:2});
         else text+=' · ingresso registrato';

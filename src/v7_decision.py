@@ -2126,7 +2126,7 @@ def _prematch_field(assessment, as_of):
     return build_field_verdict(profiles)
 
 
-def elect_strict(records, sources, assessment, rates, favorite, table, as_of, kickoff, preferences=None):
+def elect_strict(records, sources, assessment, rates, favorite, table, as_of, kickoff, preferences=None, previous=None):
     from selected_qualification import premium_until
     from v7_patterns import POLICY, cell, pattern, relation
     from v7_probability import movement_relation
@@ -2185,7 +2185,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         preferred, fallback = goal_priorities()
         decision_paths.update(election_policy=MARKET_FIRST_POLICY, priority_markets=list(preferred + fallback))
         slot_selections = elect_market_first(records, sources, favorite, decision_paths, as_of=as_of, kickoff=kickoff,
-                                             certify_candidate=certify_candidate)
+                                             certify_candidate=certify_candidate, previous=previous)
     else:
         slot_selections = elect_two_track_slots(records, rates, favorite, decision_paths,
                                                 preferences=preferences, certify_candidate=certify_candidate)
@@ -2433,7 +2433,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
         from v7_learning import pattern_table, track_preferences
         from v7_triad import favorite_price
         triad, signals, decision_paths = elect_strict(records, sources, assessment, calibrated, favorite_price(fair_rows),
-                               pattern_table(as_of),as_of,meta['kickoff'],track_preferences(as_of))
+                               pattern_table(as_of),as_of,meta['kickoff'],track_preferences(as_of),previous=previous_commitments)
         signals.update(observations=observed_patterns)
         for key, name, reason in ((GOAL['over25_ft'],'radar_conversione','gg_pt_sale_over25_ft_scende'),
                                   (GG,'radar_sorprese','quota_alta_in_salita')):
@@ -2521,7 +2521,8 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
                                                 ev_recoveries=recoveries,qualified_alternatives=alternative_roles,
                                                 statistical_rates=stats,statistics_at=utc(statistics_at))
     if ranked.active(at):
-        payload.update(ranked_policy=ranked.POLICY, unused_field_signals=ranked.field_signals(assessment),
+        from os import getenv
+        payload.update(ranked_policy=ranked.POLICY, commit_sha=getenv('GITHUB_SHA'), unused_field_signals=ranked.field_signals(assessment),
                        home_price_group=ranked.home_price_group(records.get(RESULTS['1']), meta['kickoff']))
         previous = previous_commitments or {}
         for role, pick in triad.items():

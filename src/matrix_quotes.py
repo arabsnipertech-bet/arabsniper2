@@ -459,7 +459,8 @@ def ledger_offers(state, fid, captured, observed_at, kickoff):
             first = openings[token]
             observation = observations.get(token, {})
             old_seen = stamp(observation.get('verified_at'))
-            direct = (not incoming.get('_reused_price') and incoming.get('quote_source') != 'synthetic_combo'
+            direct = (not incoming.get('_reused_price') and not incoming.get('_no_new_observation')
+                      and incoming.get('quote_source') != 'synthetic_combo'
                       and at is not None and (not before or at >= before)
                       and incoming['odds'].get(token) == group['odds'][token]
                       and (not old_seen or seen >= old_seen))

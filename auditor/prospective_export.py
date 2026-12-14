@@ -205,7 +205,8 @@ def build_records(ledger, v7_archive, day, commit_sha=None):
                     'exclusion_reason': (None if market_id == selected else (row.get('triad_evaluation') or {}).get(role)
                                          or _reason(row, market_id, selected, other_selected)),
                     'documented_rejection': ordered and (row.get('triad_evaluation') or {}).get(role)
-                                            not in (None, 'pubblicata', 'alternativa'),
+                                            not in (None, 'pubblicata', 'alternativa', 'prodotto_escluso', 'fuori_fascia',
+                                                    'probabilita_assente', 'prezzo_assente'),
                     'outcome': settlement({'market_id': market_id, 'odd': odd}, result),
                     'rank_input': (row.get('triad_rank') or {}).get(role),
                     'P_v7': p if finite(p) else None, 'P_fair': fair if finite(fair) else None,

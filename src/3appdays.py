@@ -2027,7 +2027,8 @@ def _preserve_existing_match(
     fixture["data_freshness"] = "preserved"
     fixture["preserved_reason"] = reason
     fixture["preserved_at"] = iso_now()
-    fixture["scan_attempted_at"] = fixture["preserved_at"]
+    if reason != "out_of_refresh_scope":
+        fixture["scan_attempted_at"] = fixture["preserved_at"]
     fixture.setdefault("fixture_updated_at", (preserved.get("multimarket", {}).get("matrix") or {}).get("as_of"))
     return preserved
 
@@ -2191,7 +2192,7 @@ def scan_dates(
             elif fid not in status_rows:
                 reason = "fixture_missing_from_response"
             else:
-                reason = "fixture_not_refreshed"
+                reason = "out_of_refresh_scope"
             refreshed_matches.append(_preserve_existing_match(old_item, status_row, reason))
             preserved_count += 1
 

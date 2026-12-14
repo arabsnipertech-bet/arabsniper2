@@ -100,7 +100,7 @@ def field_track(row, event, field, market_probability):
     return {'state': state, 'probability': p}
 
 
-def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, certify_candidate):
+def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, certify_candidate, previous=None):
     """Maximise the jointly compatible quoted slots from the two independent tracks."""
     from v7_decision import RESULTS, SIGNAL_ROLES, is_coherent_with_selected
 
@@ -197,7 +197,13 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
 
     if ordered:
         pool = {r: opts[1:] for r, opts in options.items()}
-        chosen = ranked.elect_pool(pool)
+        promotions = {}
+        for role, incumbent in (previous or {}).items():
+            incumbent = incumbent or {}
+            former = records.get(incumbent.get('market_id')) or {}
+            if not ranked.observed_quote(sources.get(former.get('source_market_id')) or {}):
+                promotions[role] = {p['market_id']: i for i,p in enumerate(incumbent.get('alternatives') or []) if p.get('market_id')}
+        chosen = ranked.elect_pool(pool, promotions)
         lists = ranked.alternatives(pool, chosen)
         board = tuple(chosen.values())
         for role, opts in pool.items():

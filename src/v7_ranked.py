@@ -70,11 +70,13 @@ def coherent(items, *, ordered=True):
             and compatible_events(tuple(sorted(events))))
 
 
-def elect_pool(pool):
+def elect_pool(pool, promotions=None):
     """The same ranking is used before and after the Shadow price filter."""
     def rank(board):
         real = [c for c in board if c]
-        return (-len(real), -sum(c['market'] == 'confirmed' for c in real),
+        prior = [(promotions or {}).get(role, {}) for role in BANDS]
+        promoted = [order[c['event']] for c, order in zip(board, prior) if c and c['event'] in order]
+        return (-len(real), -len(promoted), sum(promoted), -sum(c['market'] == 'confirmed' for c in real),
                 -sum(c['field'] == 'price' for c in real), -sum(c['field'] == 'fair' for c in real),
                 tuple(sort_key(c) if c else (1, True, 999, '') for c in board))
     return dict(zip(BANDS, min((b for b in product(*([None, *pool.get(r, [])] for r in BANDS))

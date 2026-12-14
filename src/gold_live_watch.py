@@ -8,7 +8,7 @@ def update_watch(previous, matches, published_at):
     out = dict(previous)
     for match in matches:
         f = match.get('fixture') or {}
-        v = (match.get('multimarket') or {}).get('matrix', {}).get('v7') or {}
+        v = ((match.get('multimarket') or {}).get('matrix') or {}).get('v7') or {}
         fid = str(f.get('fixture_id') or '')
         ko, captured = stamp(v.get('kickoff')), stamp(v.get('captured_at'))
         if (not fid.isdecimal() or not ko or not captured or not captured <= published_at < ko
@@ -29,8 +29,8 @@ def update_watch(previous, matches, published_at):
 
 def publish_watch(s3, bucket, day, now):
     matches = day.get('matches') or []
-    if not any((m.get('multimarket') or {}).get('matrix', {}).get('v7', {}).get('ranked_policy') == POLICY
-               for m in matches if isinstance((m.get('multimarket') or {}).get('matrix', {}).get('v7'), dict)):
+    snapshots = [((m.get('multimarket') or {}).get('matrix') or {}).get('v7') for m in matches]
+    if not any(isinstance(v, dict) and v.get('ranked_policy') == POLICY for v in snapshots):
         return
     key = 'gold-live/watch/' + day['date'] + '.json'
     for attempt in range(3):

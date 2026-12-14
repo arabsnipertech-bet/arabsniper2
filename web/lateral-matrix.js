@@ -1719,9 +1719,10 @@
    const panes=saved.map((s,i)=>{
     const rec=v.markets?.[s.market_id]||{},q=s.quote||rec.quote||{};
     const spec=triadMarketSpec(s)||{}, period={ht:'PT',sh:'ST',ft:'FT'}[spec.period]||s.horizon||'';
-    const when=q.quote_verified_at||q.quote_observed_at, age=Date.now()-Date.parse(when);
+    const when=Object.hasOwn(q,'quote_verified_at')?q.quote_verified_at:q.quote_observed_at, age=Date.now()-Date.parse(when);
     const archived=Date.parse(v.kickoff)<=Date.now();
-    const confirmed=!inactive&&(!v.ranked_policy||q.confirmation==='confirmed')&&
+    const failed=['fixtures_api_unavailable','empty_refresh_guard','fixture_refresh_failed','odds_api_unavailable'].includes(match?.fixture?.preserved_reason);
+    const confirmed=!inactive&&(archived||!failed)&&(!v.ranked_policy||q.confirmation==='confirmed')&&
      (archived||(Number.isFinite(age)&&age>=0&&age<=PREMATCH_WINDOW_MS));
     const priced=confirmed&&Number.isFinite(s.odd)&&s.odd>1, ev=priced&&Number.isFinite(s.ev)?s.ev:null;
     const value=ev===null?'EV non disponibile':ev===0?'EV neutro':s.tier==='BLU'?

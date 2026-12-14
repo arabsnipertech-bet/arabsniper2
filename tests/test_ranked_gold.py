@@ -32,10 +32,10 @@ def fixture():
     return json.loads(json.dumps(rec).replace('2026-12-11','2026-12-15'))
 
 
-def elect(rec):
+def elect(rec, previous=None):
     matrix = rec['multimarket']['matrix']
     return elect_market_first(matrix['v7']['markets'],{x['id']:x for x in matrix['rows']},1.65,
-                              {'field':{},'market':{}},as_of=AT,kickoff=KO,certify_candidate=lambda *args:{'tier':'BLU'})
+                              {'field':{},'market':{}},as_of=AT,kickoff=KO,certify_candidate=lambda *args:{'tier':'BLU'}, previous=previous)
 
 
 class RankedGold(unittest.TestCase):
@@ -58,7 +58,10 @@ class RankedGold(unittest.TestCase):
         self.assertTrue(all('alternatives' in p for p in snapshot['triad'].values()))
         for row in source['rows']:
             if row['id']==first['event']:row['quote_confirmation']='unconfirmed'
-        self.assertEqual(elect(rec)['most_probable']['event'],GG_FT)
+        old={'most_probable':{'market_id':first['event'],'alternatives':[{'market_id':GG_FT}]}}
+        self.assertEqual(elect(rec,old)['most_probable']['event'],GG_FT)
+        rep=capture(a,meta,AT,commitments=old)
+        self.assertEqual(rep['ranked_policy'],POLICY)
 
     def test_contradictions_both_directions_and_coherent_goal_markets(self):
         under15=market_id(specification('total','ft','under',1.5))
