@@ -601,7 +601,8 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
     const a=await probability.boundingBox(),b=await badge.boundingBox();
     assert(b.x>=a.x+a.width+5||b.y>=a.y+a.height,'P and badge separated at '+width);
    }
-   assert.doesNotMatch(await slot.innerText(),/\bEV\b/);
+   assert.match(await slot.innerText(),/Profilo storico: BLU · controllo economico separato/);
+   assert.match(await slot.innerText(),/EV al prezzo mostrato \+10,2%/);
    await slot.locator('.ck-slot-detail summary').first().click();
    assert.match(await slot.innerText(),/EV \+10,2%/);
    await slot.locator('.ck-slot-detail summary').first().click();
