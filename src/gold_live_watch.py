@@ -32,6 +32,15 @@ def publish_watch(s3, bucket, day, now):
     snapshots = [((m.get('multimarket') or {}).get('matrix') or {}).get('v7') for m in matches]
     if not any(isinstance(v, dict) and v.get('ranked_policy') == POLICY for v in snapshots):
         return
+    published = [v for v in snapshots if isinstance(v, dict) and v.get('ranked_policy') == POLICY and v.get('sha256')]
+    if published:
+        def counts(v):
+            return {r: 1 + len(p.get('alternatives') or []) if p and p.get('market_id') else 0
+                    for r,p in (v.get('triad') or {}).items()}
+        sample = max(published, key=lambda v: sum(counts(v).values()))
+        print('GOLD_RANKED_PUBLICATION', json.dumps(dict(day=day['date'],fixtures=len(published),
+              fixture_id=sample.get('fixture_id'),forecast_sha256=sample['sha256'],captured_at=sample.get('captured_at'),
+              role_counts=counts(sample))),flush=True)
     key = 'gold-live/watch/' + day['date'] + '.json'
     for attempt in range(3):
         try:

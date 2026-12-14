@@ -20,6 +20,8 @@ test('First-half catalog, 29/30, 1.99/2, stoppage time and ambiguous or stale fe
   assert.equal(observe(raw(30,'1.99')).state,'below_threshold');
   assert.equal(observe(raw(30,'2.00')).state,'eligible');
   assert.equal(observe(raw(47)).state,'eligible');
+  const alternate=raw();alternate.odds[0].values[0].main=false;
+  assert.equal(observe(alternate).state,'eligible');
   let r=raw();r.status.stopped=true;assert.equal(observe(r).state,'suspended');
   r=raw();r.odds[0].name='Total Goals';assert.equal(observe(r).state,'market_missing');
   r=raw();r.update=new Date(now-61000).toISOString();assert.equal(observe(r).state,'stale_or_missing');

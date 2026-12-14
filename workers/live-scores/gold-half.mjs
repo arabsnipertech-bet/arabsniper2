@@ -45,7 +45,7 @@ export function observeHalf(raw, score, ids, now){
       const over=nameOf(value)==='over'&&Number(v.handicap)===.5||/^over\s+0[.,]5$/i.test(value)&&
         (v.handicap==null||Number(v.handicap)===.5);
       const odd=Number(v.odd);
-      if(over&&v.suspended===false&&Number.isFinite(odd)&&odd>1&&v.main!==false)
+      if(over&&v.suspended===false&&Number.isFinite(odd)&&odd>1)
         offers.push({odd,bet_id:market.id,provider_at:raw.update,source:'API-Football',bookmaker:raw.bookmaker?.name||null});
     }
   }
@@ -76,7 +76,7 @@ export function updateHalf(previous, group, score, observation, now){
   return state;
 }
 
-export async function collectHalf(env, store, state, api, now){
+export async function collectHalf(env, store, state, api, now, clock=()=>now){
   if(!env.OFFICIAL_RESULTS||!state.quota)return;
   const bucket=env.OFFICIAL_RESULTS;
   const dates=[dateRome(now),dateRome(now-day)];
@@ -104,13 +104,13 @@ export async function collectHalf(env, store, state, api, now){
         }
         if(state.gold_ids?.length){
           const data=await api('odds/live?fixture='+encodeURIComponent(id));
-          observation=observeHalf(data.response?.find(r=>String(r.fixture?.id)===id),score,state.gold_ids,now);
+          observation=observeHalf(data.response?.find(r=>String(r.fixture?.id)===id),score,state.gold_ids,clock());
         }else observation={state:'catalog_missing',at:iso(now)};
       }
     }
     if(!old&&!observation&&!finalHalf.has(score.status)&&!voidStatus.has(score.status))continue;
     const priorSummary=JSON.stringify([old?.score_status,old?.settlement,old?.halftime]);
-    const record=updateHalf(old,g,score,observation,now);
+    const record=updateHalf(old,g,score,observation,clock());
     if(!observation&&!old?.archive_pending&&priorSummary===JSON.stringify([record.score_status,record.settlement,record.halftime]))continue;
     // The durable record is the authenticated publication. A failed archive copy is retried.
     await store.put(storageKey,{...record,archive_pending:true});

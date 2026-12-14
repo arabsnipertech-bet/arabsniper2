@@ -79,6 +79,30 @@ class RankedGold(unittest.TestCase):
         self.assertEqual([display_status('BLU',x) for x in (.02,0,-.01,None)],
                          ['BLU_VALORE','EV_NEUTRO','BLU_OSSERVAZIONE_EV_NEG','EV_NON_DISPONIBILE'])
 
+    def test_exact_tie_and_protected_sign(self):
+        from v7_ranked import elect_pool
+        pool={role:[] for role in BANDS}
+        key='most_probable'
+        def option(event,p):
+            return dict(key=event,event=event,priority=0,probability=p,market='confirmed',field='price')
+        goal,sign=option(GG_FT,.64),option(RESULTS['1'],.64000001)
+        pool[key]=[goal,sign]
+        self.assertEqual(elect_pool(pool)[key]['event'],RESULTS['1'])
+        sign['probability']=.64
+        self.assertEqual(elect_pool(pool)[key]['event'],GG_FT)
+
+    def test_preserved_fixture_ages_and_explicit_reasons(self):
+        from importlib import import_module
+        preserve=import_module('3appdays')._preserve_existing_match
+        original={'fixture':{'fixture_id':'11','fixture_updated_at':AT,'scan_attempted_at':AT}}
+        for reason in ('fixtures_api_unavailable','empty_refresh_guard','fixture_PST','fixture_CANC','fixture_ABD','out_of_refresh_scope'):
+            status=reason.split('_')[-1] if reason.startswith('fixture_') else 'NS'
+            item=preserve(original,{'fixture':{'status':{'short':status}}},reason)['fixture']
+            self.assertEqual(item['preserved_reason'],reason)
+            self.assertEqual(item['fixture_updated_at'],AT)
+            self.assertEqual(item['status_short'],status)
+            self.assertEqual(item['scan_attempted_at']==AT,reason=='out_of_refresh_scope')
+
     def test_identical_api_price_and_missing_contract(self):
         at1, at2='2026-12-15T12:00:00Z','2026-12-15T12:05:00Z'
         payload=feed([bet(5,2.5)],at=at1)

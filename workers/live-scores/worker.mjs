@@ -488,7 +488,7 @@ export class ScoreStore {
         s.status === 'live_daily_cap' ? reset : now + (s.status === 'quota_reserve' ? HOUR : backoff));
     } finally {
       if(!(s.retry_at>now)&&s.quota&&now-s.quota.checked_at<=HOUR&&s.calls<cap&&remaining()>threshold()){
-        try{await collectHalf(this.env,store,s,api,now);}
+        try{await collectHalf(this.env,store,s,api,now,Date.now);}
         catch(error){s.gold_error={at:iso(now),reason:String(error.message).slice(0,80)};}
       }
       let overdue = 0, missingHalftime = 0, staleLive = 0, trackingLive = 0, providerPending = 0;

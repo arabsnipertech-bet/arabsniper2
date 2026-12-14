@@ -203,6 +203,10 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
             former = records.get(incumbent.get('market_id')) or {}
             if not ranked.observed_quote(sources.get(former.get('source_market_id')) or {}):
                 promotions[role] = {p['market_id']: i for i,p in enumerate(incumbent.get('alternatives') or []) if p.get('market_id')}
+        for role, order in promotions.items():
+            for option in pool.get(role, []):
+                if option['event'] in order:
+                    option['row']['triad_rank'][role]['prior_alternative_rank'] = order[option['event']]
         chosen = ranked.elect_pool(pool, promotions)
         lists = ranked.alternatives(pool, chosen)
         board = tuple(chosen.values())

@@ -71,7 +71,9 @@ def studies(snapshot, result):
                 if qualifies(snapshot, k, *limits):
                     for role, option in (row.get('triad_rank') or {}).items():
                         pools[role].append(option)
-        chosen = elect_pool(pools) if provenance else {}
+        promotions = {role:{o['event']:o['prior_alternative_rank'] for o in offers if 'prior_alternative_rank' in o}
+                      for role,offers in pools.items()}
+        chosen = elect_pool(pools, promotions) if provenance else {}
         for role in BANDS:
             official = triad.get(role) or {}
             key = official.get('market_id')
@@ -89,7 +91,9 @@ def studies(snapshot, result):
 def summaries(rows):
     acc = defaultdict(lambda: dict(slots=0, bets=0, settled=0, net_units=0., replacements=0,
                                    unavailable=0, won=0, lost=0, void=0, pending=0, unpriced=0, ungradable=0))
+    fixtures = defaultdict(set)
     def add(label, item, replaced=False):
+        fixtures[label].add(row['fixture_id'])
         a = acc[label]
         a['slots'] += 1
         if item is None:
@@ -122,7 +126,8 @@ def summaries(rows):
         segment = row.get('segment') or {}
         for dim, value in segment.items():
             add(role+'/'+dim+'/'+str(value or 'unknown'), official)
-    for a in acc.values():
+    for label, a in acc.items():
+        a['fixtures'] = len(fixtures[label])
         a['roi_pct'] = 100*a['net_units']/a['settled'] if a['settled'] else None
         a['coverage_pct'] = 100*a['bets']/a['slots'] if a['slots'] else None
     return dict(acc)

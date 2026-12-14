@@ -238,6 +238,7 @@ def build_records(ledger, v7_archive, day, commit_sha=None):
                 'fixture_updated_at': fixture.get('fixture_updated_at'), 'scan_attempted_at': fixture.get('scan_attempted_at'),
                 'preserved_reason': fixture.get('preserved_reason'), 'publication_at': source_record.get('captured_at'),
                 'studies': analysis[role], 'unused_field_signals': snapshot.get('unused_field_signals'),
+                'field_signal_at': snapshot.get('statistics_at'), 'field_signal_source': snapshot.get('statistics_basis'),
                 'home_price_group': snapshot.get('home_price_group'), 'replacement': pick.get('replacement'),
                 'segment': segment(snapshot, selected, role),
                 'candidates': candidates,

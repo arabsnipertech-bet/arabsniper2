@@ -76,7 +76,8 @@
   function showHalfOffers(){
     for(const el of root.document?.querySelectorAll?.('[data-triad-live]')||[]){
       const row=halfOffers[el.dataset.triadLive], entry=row?.entry, latest=row?.current;
-      const fresh=latest?.state==='eligible'&&row.status==='1H'&&Date.now()-Date.parse(latest.at)<=60000;
+      const age=Date.now()-Date.parse(latest?.provider_at);
+      const fresh=latest?.state==='eligible'&&row.status==='1H'&&age>=0&&age<=60000;
       let text='Over 0,5 PT · sotto osservazione dal 30′';
       if(entry){
         text='Live · '+entry.elapsed+'′ · 0–0 · Over 0,5 PT · quota '+entry.odd.toLocaleString('it-IT',{minimumFractionDigits:2})+
