@@ -6,6 +6,25 @@ import {createHash} from 'node:crypto';
 import {explorerRoute} from '../workers/stripe-access/explorer.mjs';
 import {sessionEmail} from '../workers/stripe-access/auth.mjs';
 import {matches,rank,goalRows,outcome,statistics,historyRows,romeDay,qualifiedTier} from '../web/explorer-core.mjs';
+import {quoteAudit} from '../web/gold-explorer-quote-audit.mjs';
+test('quote freshness requires matching bookmaker, contract and two ordered observations',()=>{
+ const asOf=Date.parse('2026-12-14T12:00:00Z');
+ const paired={odd:2,first_odd:2.1,bookmaker:'Book QA',bookmaker_id:'book-a',
+  first_bookmaker_id:'book-a',last_bookmaker_id:'book-a',contract_id:'total-ft-over-25',
+  first_contract_id:'total-ft-over-25',last_contract_id:'total-ft-over-25',
+  first_observed_at:'2026-12-14T05:00:00Z',quote_observed_at:'2026-12-14T06:40:00Z'};
+ const verified=quoteAudit(paired,asOf);
+ assert.equal(verified.confirmed,true);
+ assert.equal(verified.age,'5h 20m');
+ assert.equal(verified.stale,true);
+ assert.equal(quoteAudit({...paired,last_bookmaker_id:'book-b'},asOf).confirmed,false);
+ assert.equal(quoteAudit({...paired,last_contract_id:'other-contract'},asOf).confirmed,false);
+ const sourceMarket=quoteAudit({...paired,contract_id:undefined,first_contract_id:undefined,last_contract_id:undefined,
+  source_market_id:'total-ft-over-25',market_id:undefined},asOf,'total-ft-over-25');
+ assert.equal(sourceMarket.confirmed,true);
+ const single=quoteAudit({...paired,first_observed_at:null},asOf);
+ assert.equal(single.label,'Conferma non verificabile');
+});
 test('Individual grade expires without rewriting an archived tier or its offered price',()=>{
  const p={tier:'PLATINUM',odd:2.1,selected_qualification:{policy_id:'SELECTED_VALUE_AND_PRICE_EVIDENCE_20261129_V1',gold_valid_until:'2026-11-29T15:00:00Z',platinum_valid_until:'2026-11-29T14:45:00Z'}};
  const saved=JSON.stringify(p);

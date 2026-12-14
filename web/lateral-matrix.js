@@ -672,17 +672,44 @@
    '<small>Ultimo OCI confermato <b>'+signed(last.value)+'</b> · '+
    esc(helpers.timestamp?.(last.observed_at)||last.observed_at)+'</small>'+signal;
  }
+ function quoteAudit(row={},asOf=Date.now()){
+  const quote=row.quote&&typeof row.quote==='object'?row.quote:{};
+  const bookmakerId=row.bookmaker_id??quote.bookmaker_id;
+  const firstBook=row.first_bookmaker_id??quote.first_bookmaker_id??bookmakerId;
+  const lastBook=row.last_bookmaker_id??quote.last_bookmaker_id??bookmakerId;
+  const contract=row.contract_id??quote.contract_id??row.bet_id??quote.bet_id??row.source_market_id??quote.market_id??row.id;
+  const firstContract=row.first_contract_id??quote.first_contract_id??contract;
+  const lastContract=row.last_contract_id??quote.last_contract_id??contract;
+  const firstOdd=Number.isFinite(row.first_odd)?row.first_odd:quote.first_odd;
+  const lastOdd=Number.isFinite(row.odd)?row.odd:quote.odd;
+  const firstAt=row.first_observed_at??quote.first_observed_at;
+  const lastAt=row.quote_observed_at??quote.quote_observed_at??row.provider_updated_at??quote.provider_updated_at;
+  const start=Date.parse(firstAt),end=Date.parse(lastAt),now=Number.isFinite(asOf)?asOf:Date.now();
+  const confirmed=Number.isFinite(firstOdd)&&firstOdd>1&&Number.isFinite(lastOdd)&&lastOdd>1&&
+   Number.isFinite(start)&&Number.isFinite(end)&&start<end&&firstBook!=null&&lastBook!=null&&
+   String(firstBook)===String(lastBook)&&firstContract!=null&&lastContract!=null&&
+   String(firstContract)===String(lastContract);
+  const minutes=Number.isFinite(end)?Math.max(0,Math.floor((now-end)/60000)):null;
+  const age=minutes==null?'Età non verificabile':minutes<60?minutes+' min':Math.floor(minutes/60)+'h '+(minutes%60)+'m';
+  return {confirmed,bookmaker:row.bookmaker||quote.bookmaker||'Bookmaker non specificato',
+   bookmakerId,lastAt,age,ageMinutes:minutes,stale:minutes!=null&&minutes>=240,
+   reason:confirmed?'Movimento confermato':'Conferma non verificabile · seconda quota omologa non disponibile'};
+ }
+ function freshnessMarkup(row,asOf=Date.now()){
+  const audit=quoteAudit(row,asOf),observed=audit.lastAt?triadTime(audit.lastAt):'non disponibile';
+  return '<small class="mx-quote-freshness'+(audit.stale?' is-stale':'')+'" data-quote-age="'+
+   (audit.ageMinutes==null?'unknown':audit.ageMinutes)+'" data-quote-confirmed="'+audit.confirmed+'">'+
+   esc(audit.bookmaker)+' · ultimo aggiornamento '+observed+' · Età quota '+esc(audit.age)+' · '+esc(audit.reason)+'</small>';
+ }
  function movementSignal(row,saved=false){
+  const proof=quoteAudit(row);
+  if(!proof.confirmed)return '<div class="mx-net mx-net-unknown" data-movement-confirmation="unverified"><b>Conferma non verificabile</b><small>Seconda quota omologa sullo stesso contratto e bookmaker non disponibile.</small></div>';
   const fromOpening=row.opening_delta_pct??row.delta_pct;
   const delta=(priced(row)||saved)&&Number.isFinite(fromOpening)?fromOpening:null;
-  const first=Date.parse(row.first_observed_at),last=Date.parse(row.quote_observed_at);
-  if(delta===0&&Number.isFinite(first)&&first===last&&row.first_odd===row.odd){
-   return '<div class="mx-net mx-net-unknown"><b>Prima rilevazione</b><small>In attesa di una seconda osservazione dello stesso bookmaker.</small></div>';
-  }
   const magnitude=delta==null?null:Math.abs(delta),level=magnitude==null?'unknown':magnitude>=8?'red':magnitude>=3?'yellow':'green';
   const direction=delta==null?'Storico assente':Math.abs(delta)<.005?'Invariata':delta<0?'Discesa':'Salita';
   const arrow=delta==null?'—':Math.abs(delta)<.005?'→':delta<0?'↓':'↑';
-  return '<div class="mx-net mx-net-'+level+'" aria-label="'+esc(direction+(delta==null?'':' '+signed(delta)+'%'))+'"><b>'+arrow+' '+(delta==null?'—':signed(delta)+'%')+'</b><small>'+direction+' · '+(level==='red'?'forte':level==='yellow'?'media':level==='green'?'lieve':'da osservare')+'</small></div>';
+  return '<div class="mx-net mx-net-'+level+'" data-movement-confirmation="verified" aria-label="'+esc(direction+(delta==null?'':' '+signed(delta)+'%'))+'"><b>'+arrow+' '+(delta==null?'—':signed(delta)+'%')+'</b><small>'+direction+' · '+(level==='red'?'forte':level==='yellow'?'media':level==='green'?'lieve':'da osservare')+'</small></div>';
  }
  function quoteCell(row,title,helpers={},study=null){
   row=row||{};
@@ -695,13 +722,16 @@
    '<span>Statistica <b>'+pct(row.statistical_pct)+'</b></span>';
   const priceLabel=saved?'Ultima osservata':row.quote_status==='cached_stable'?'Quota stabile da cache':recent?'Attuale':Number.isFinite(row.last_odd)?'Ultima quota · da confermare':'Quota non ricevuta';
   const observed=saved?flow.quote_observed_at:flow.provider_updated_at;
-  return '<section class="mx-quote-cell"><h4>'+esc(title)+'</h4><div class="mx-quote-pair"><span title="Prima quota reale osservata presso lo stesso operatore; non apertura ufficiale">Prima osservata<b>'+num(flow.first_odd,2)+'</b></span><span>'+priceLabel+'<b>'+num(saved||recent?flow.odd:row.last_odd,2)+'</b></span></div>'+movementSignal(flow,!!saved)+
+  const quoteAsOf=saved?(Date.parse(study?.captured_at||study?.as_of||flow.quote_observed_at)||Date.now()):Date.now();
+  const proof=quoteAudit(flow,quoteAsOf);
+  const movementLabel=proof.confirmed?displayOci(pressure).label:'Conferma non verificabile · seconda quota omologa non disponibile';
+  return '<section class="mx-quote-cell"><h4>'+esc(title)+'</h4><div class="mx-quote-pair"><span title="Prima quota reale osservata presso lo stesso operatore; non apertura ufficiale">Prima osservata<b>'+num(flow.first_odd,2)+'</b></span><span>'+priceLabel+'<b>'+num(saved||recent?flow.odd:row.last_odd,2)+'</b></span></div>'+movementSignal(flow,!!saved)+freshnessMarkup(flow,quoteAsOf)+
    '<div class="mx-quote-metrics">'+statistics+'<span>'+(saved||older?'Ultimo OCI osservato':'OCI')+' <b>'+signed(displayOci(pressure).value)+'</b></span><span>Aggio mediano <b>'+pct(flow.margin_pct)+'</b> '+esc(band)+'</span><span>Δ aggio <b>'+signed(flow.margin_delta_pp)+' pt</b></span>'+
    (study&&row.quality&&QUALITY[row.quality]?'<span>'+esc(QUALITY[row.quality])+'</span>':'')+
    (study&&Number.isFinite(flow.speed_pp_per_hour)?'<span>Velocità <b>'+num(flow.speed_pp_per_hour,1)+' pp/ora</b></span>':'')+
    (study&&Number.isFinite(flow.fair_delta_pp)?'<span>Δ P fair nella finestra osservata <b>'+signed(flow.fair_delta_pp)+' pp</b></span>':'')+'</div>'+
    '<small class="mx-quote-source">'+(saved?'Flusso storico · ':!recent?esc(quoteAvailability(row))+' · ':'')+(study&&flow.quote_source==='synthetic_combo'?'Combo stimata · ':'')+esc(flow.bookmaker||'Fonte non disponibile')+(observed?' · '+esc(helpers.timestamp?.(observed)||observed):'')+'</small>'+
-   '<small class="mx-quote-consensus">'+esc(displayOci(pressure).label)+' · '+esc(pressure.agreeing_books??0)+'/'+esc(pressure.paired_books??0)+' operatori concordi'+(pressure.oci_previous==null?'':' · prima '+signed(pressure.oci_previous))+(older?' · '+esc(older.bookmaker||older.bookmaker_id)+' · '+esc(helpers.timestamp?.(older.quote_observed_at)||older.quote_observed_at):'')+'</small></section>';
+   '<small class="mx-quote-consensus">'+esc(movementLabel)+' · '+esc(pressure.agreeing_books??0)+'/'+esc(pressure.paired_books??0)+' operatori concordi'+(pressure.oci_previous==null?'':' · prima '+signed(pressure.oci_previous))+(older?' · '+esc(older.bookmaker||older.bookmaker_id)+' · '+esc(helpers.timestamp?.(older.quote_observed_at)||older.quote_observed_at):'')+'</small></section>';
  }
  function quoteBoard(rows,helpers,study=null){
   const find=(kind,period,side,line)=>{
@@ -1601,6 +1631,71 @@
    '<small>'+evidence+' · '+price+' · storico '+num(reserve.historical_n,0)+'</small></aside>';
  }
 
+ function triadPriceAudit(p,signal,manual,recordedOdd){
+  const source=p?.source||{},record=p?.record||{};
+  const current=!manual&&!p?.frozen&&!p?.expired&&source.quote_executable===true&&Number.isFinite(source.odd)&&source.odd>1?source.odd:null;
+  const displayed=current??(Number.isFinite(recordedOdd)&&recordedOdd>1?recordedOdd:record.odd);
+  const ev=current!==null?(Number.isFinite(source.ev)?source.ev:Number.isFinite(signal?.ev)&&current===signal.odd?signal.ev:
+   Number.isFinite(record.ev)&&current===record.odd?record.ev:null):null;
+  const fair=Number.isFinite(displayed)&&displayed>1?1/displayed:null;
+  const profile=['GOLD','PLATINUM'].includes(signal?.tier)?'Profilo storico accreditato: '+signal.tier:'Profilo storico: '+(signal?.tier||'non accreditato');
+  const priceState=current!==null?'Quota corrente verificata':'Quota dello snapshot · aggiornamento corrente non verificabile';
+  const evState=ev===null?'unknown':ev<0?'negative':'positive';
+  const evLabel=ev===null?'EV al prezzo mostrato non verificabile':'EV al prezzo mostrato '+(ev>=0?'+':'')+pct(100*ev);
+  return '<div class="mx-profile-price" data-ev-state="'+evState+'"><small>'+esc(profile)+' · controllo economico separato</small>'+
+   '<small>'+priceState+' '+num(displayed,2)+' · '+evLabel+' · Pareggio 1/Quota '+pct(100*fair)+'</small></div>';
+ }
+ function triadRoleAllows(role,spec){
+  if(!spec)return false;
+  if(spec.kind==='total'){
+   if(role==='most_probable')return spec.side==='over'&&((spec.period==='ft'&&spec.line===2.5)||(spec.period==='sh'&&spec.line===1.5));
+   if(role==='recommended_alternative')return spec.side==='over'&&((spec.period==='ht'&&spec.line===1.5)||(spec.period==='ft'&&spec.line===3.5));
+   if(role==='high_odds_shot')return spec.side==='over'&&((spec.period==='ht'&&spec.line===2.5)||(spec.period==='sh'&&spec.line===2.5));
+  }
+  if(spec.kind==='btts'){
+   if(role==='most_probable')return spec.period==='ft'&&spec.side==='yes';
+   if(role==='recommended_alternative')return spec.period==='sh'&&spec.side==='yes';
+   if(role==='high_odds_shot')return spec.period==='ht'&&spec.side==='yes';
+  }
+  if(spec.kind==='result'){
+   if(role==='most_probable')return spec.period==='ft'&&['1','x','2'].includes(spec.side);
+   if(role==='high_odds_shot')return spec.period==='ft'&&spec.side==='2';
+  }
+  if(spec.kind==='halves_total')return role==='most_probable';
+  if(spec.kind==='pt_ft_total')return role==='recommended_alternative';
+  if(['both_halves','pt_btts_ft_total'].includes(spec.kind))return role==='high_odds_shot';
+  return false;
+ }
+ function triadCandidateAudit(view,role,selectedId=null,summaryOnly=false){
+  const markets=view?.v7?.markets||{},otherIds=Object.entries(view?.v7?.triad||{})
+   .filter(([other,pick])=>other!==role&&pick?.market_id).map(([,pick])=>pick.market_id);
+  const labels={prezzo_assente:'prezzo assente',paletto:'paletto',veto_scenario:'veto scenario',
+   incompatibilita_slot:'incompatibilità tra slot',ranking_finale:'ranking finale'};
+  const candidates=Object.entries(markets).filter(([id,row])=>{
+   let spec=row?.spec;
+   if(!spec){try{spec=JSON.parse(id);}catch{return false;}}
+   return triadRoleAllows(role,spec);
+  }).map(([id,row])=>{
+   const selected=id===selectedId;let reason=null;
+   if(!selected){
+    const quote=row?.quote||{};
+    if(!(Number.isFinite(row?.odd)&&row.odd>1)||row.quote_executable===false||quote.quote_executable===false)reason='prezzo_assente';
+    else if(row.opposite_conflict_flag===true||row.choice_explanation?.mathematics_market?.ev_state==='opposite_conflict')reason='veto_scenario';
+    else if([row.edge_exclusions,row.policy_exclusions,row.platinum_exclusions].some(v=>Array.isArray(v)?v.length>0:!!v))reason='paletto';
+    else if(otherIds.includes(id))reason='incompatibilita_slot';
+    else reason='ranking_finale';
+   }
+   return {id,row,selected,reason};
+  });
+  const comparable=candidates.filter(x=>Number.isFinite(x.row?.calibrated)&&Number.isFinite(x.row?.odd)&&x.row.odd>1&&
+   x.row.quote_executable!==false&&x.row.quote?.quote_executable!==false).length;
+  const counts={};for(const item of candidates)if(item.reason)counts[item.reason]=(counts[item.reason]||0)+1;
+  const summary=Object.entries(counts).map(([code,n])=>n+' '+labels[code]).join(' · ');
+  const header='<small>'+candidates.length+' candidate slot · '+comparable+' comparabili valutate · '+(summary||'nessun candidato scartato')+'</small>';
+  const list=candidates.filter(x=>!x.selected).map(x=>'<li><b>'+esc(x.row.label||x.id)+'</b> · '+esc(labels[x.reason]||'selezionata')+'</li>').join('');
+  return '<div class="mx-candidate-audit" data-v7-candidate-count="'+candidates.length+'" data-v7-comparable-count="'+comparable+'">'+
+   header+(!summaryOnly&&list?'<details><summary>Motivi di scarto delle candidate</summary><ul>'+list+'</ul></details>':'')+'</div>';
+ }
  function triadPanel(view,compact=false,match=null){
   const saved=view.v7?.triad;
   const commitments=view.v7?.triad_commitments||view.commitments||{};
@@ -1631,6 +1726,7 @@
     if(compact&&!tierMatches(state.category,filterTier))return '';
     if(tier==='NO_BET'&&(!p||savedPick?.quote_state==='no_offer')){
      return '<li data-v7-slot="'+role+'" data-level="NO_BET"><div class="mx-triad-heading"><span>'+title+'</span>'+levelBadge('no_bet',BADGES.no_bet)+'</div><small>'+esc(savedPick?.no_bet_reason||'Prezzo sfavorevole')+'</small>'+
+      triadCandidateAudit(view,role,savedPick?.market_id||null,true)+
       (compact&&savedPick?.quote_state==='no_offer'?studioReserve(match,view,role,commitment):'')+
       (compact&&match?alternativeChips(match,view,role,official):'')+'</li>';
     }
@@ -1661,12 +1757,14 @@
      (!manual?triadOutcomeSlot(match,p?.source.spec||triadMarketSpec(commitment)):'')+'</div>'+
      (manual?'<small class="mx-alternative-preview">Anteprima alternativa'+(savedPick?.tier==='NO_BET'?' · segnale ufficiale NO BET':'')+'</small>':'')+
      (p?'<div class="mx-triad-market"><b>'+esc(proposalLabel(p.record.label,p.source.spec))+'</b>'+(estimate?'':'<strong>'+num(hasRecordedOdd?recordedOdd:p.record.odd,2)+'</strong>')+'</div>'+
+      freshnessMarkup({...p.source,quote:p.record.quote,contract_id:p.source.bet_id||p.source.id||s?.market_id})+
+      triadPriceAudit(p,s,manual,recordedOdd)+
       (p.frozen?'<small class="mx-frozen-state">Quota da aggiornare · Quota congelata '+triadTime(commitment.captured_at)+'</small>':'')+
       (hasRecordedOdd?'<small>Quota alla selezione · '+triadTime(view.v7.captured_at)+'</small>':'')+
       (estimate?'<small>'+(s.choice_explanation?'[Quota Equa V7] '+num(p.record.model_fair_odd,2):'Quota in attesa · equa '+num(p.record.model_fair_odd,2))+'</small>':'')+
       '<div class="mx-triad-meta">'+decisionOriginBadge(s)+'<span>'+esc(s.horizon_label)+'</span></div>'+
       (detailed?compactMetrics(p,role,estimate?null:recordedOdd??p.record.odd):'')+
-      (detailed?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:context?.rates,statistics:context?.statistics,showMargin:false})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary><small>EV '+(Number.isFinite(auditEv)?signed(100*auditEv)+'%':'—')+'</small>'+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:context?.rates,statistics:context?.statistics})||''):'')+
+      (detailed?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:context?.rates,statistics:context?.statistics,showMargin:false})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary><small>EV storico archiviato '+(Number.isFinite(auditEv)?signed(100*auditEv)+'%':'—')+'</small>'+triadPriceAudit(p,s,manual,recordedOdd)+triadCandidateAudit(view,role,s?.market_id||null)+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:context?.rates,statistics:context?.statistics})||''):'')+
       (qualifications?.render(p.record,{presentation:detailed?'detail':'gold',tier:s.tier,expired:p.expired,statistics:context?.statistics,spec:p.source.spec,
        evidence:context?.measurement?.markets?.[s.market_id],evidence_protocol:context?.measurement?.protocol})||
        '<small>P V7 '+v7Estimate(p.record.calibrated)+(!compact&&Number.isFinite(s.ev)?' · EV '+signed(100*s.ev)+'%':'')+'</small>')+
@@ -2052,7 +2150,7 @@
   h.onchange=e=>{const fid=e.target.dataset?.mxInlineInstrument;if(fid!==undefined){inlineInstruments.set(fid,e.target.value||null);const m=(payload.matches||[]).find(x=>String(x.fixture?.fixture_id)===fid);if(m){e.target.closest('.mx-cockpit').outerHTML=cockpit(m,helpers,true);[...h.querySelectorAll('[data-mx-inline-instrument]')].find(x=>x.dataset.mxInlineInstrument===fid)?.focus();}return;}const key=e.target.dataset?.mxFilter;if(key&&key in state){state[key]=e.target.value;render(payload,host,helpers);}};
   updateModal();
  }
- const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,esc};
+ const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,esc};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.ArabMatrix=api;
 })(typeof window!=='undefined'?window:globalThis);

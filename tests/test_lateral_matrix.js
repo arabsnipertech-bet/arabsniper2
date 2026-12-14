@@ -1,5 +1,34 @@
 const assert=require('node:assert/strict');
 const api=require('../web/lateral-matrix.js');
+const auditNow=Date.parse('2026-12-14T12:00:00Z');
+const pairedQuote={odd:2,first_odd:2.1,bookmaker:'Book QA',bookmaker_id:'book-a',
+ first_bookmaker_id:'book-a',last_bookmaker_id:'book-a',source_market_id:'total-ft-over-25',
+ first_observed_at:'2026-12-14T05:00:00Z',quote_observed_at:'2026-12-14T06:40:00Z'};
+const quoteProof=api.quoteAudit(pairedQuote,auditNow);
+assert.equal(quoteProof.confirmed,true);
+assert.equal(quoteProof.age,'5h 20m');
+assert.equal(quoteProof.stale,true);
+assert.equal(api.quoteAudit({...pairedQuote,last_bookmaker_id:'book-b'},auditNow).confirmed,false);
+assert.match(api.freshnessMarkup(pairedQuote,auditNow),/data-quote-age="320"/);
+assert.match(api.freshnessMarkup(pairedQuote,auditNow),/is-stale/);
+assert.match(api.movementSignal({...pairedQuote,delta_pct:10},true),/Movimento confermato/);
+assert.match(api.movementSignal({...pairedQuote,first_observed_at:null,delta_pct:10},true),/Conferma non verificabile/);
+const currentNegative=api.triadPriceAudit({source:{odd:2,quote_executable:true,ev:-.05},
+ record:{odd:2,ev:-.05}}, {tier:'GOLD'},false,null);
+assert.match(currentNegative,/Profilo storico accreditato: GOLD/);
+assert.match(currentNegative,/EV al prezzo mostrato -5,0%/);
+assert.match(currentNegative,/Pareggio 1\/Quota 50,0%/);
+assert.match(currentNegative,/data-ev-state="negative"/);
+const slotAudit=api.triadCandidateAudit({v7:{triad:{},markets:{
+ '{"kind":"total","period":"ft","side":"over","line":2.5}':{label:'Over 2,5 FT',odd:2,calibrated:.55,policy_exclusions:['margin_limit']},
+ '{"kind":"total","period":"sh","side":"over","line":1.5}':{label:'Over 1,5 ST',odd:null,calibrated:.4},
+ '{"kind":"btts","period":"ft","side":"yes"}':{label:'GG FT',odd:2,calibrated:.5}
+}}},'most_probable');
+assert.match(slotAudit,/data-v7-candidate-count="3"/);
+assert.match(slotAudit,/data-v7-comparable-count="2"/);
+assert.match(slotAudit,/paletto/);
+assert.match(slotAudit,/prezzo assente/);
+
 // A changed whitelist cannot be shipped under an already cached script URL.
 const fs=require('node:fs'),{createHash}=require('node:crypto');
 const releaseHtml=fs.readFileSync('web/gold-dashboard-live.html','utf8');

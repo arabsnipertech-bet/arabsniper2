@@ -489,3 +489,18 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
  body.cockpit[data-gold-ui] .mx-compact-triad .mx-alternative-row{grid-column:1/-1;grid-row:auto}
 }
 
+
+.mx-quote-freshness{display:block;color:#aab8ca;font-size:.73rem;line-height:1.45;margin:.35rem 0}
+.mx-quote-freshness.is-stale{color:#ffd27a;background:#3a2a12;border-left:3px solid #e8ad42;padding:.3rem .45rem;border-radius:4px}
+.mx-net-unknown{color:#c4cbd7}
+.mx-profile-price{display:grid;gap:.22rem;margin:.4rem 0;padding:.4rem .5rem;border:1px solid #3b4658;border-radius:6px;background:#141a23}
+.mx-profile-price small{font-size:.76rem;line-height:1.4;color:#c5cfdd}
+.mx-profile-price[data-ev-state=negative]{border-color:#87494b;background:#29191c}
+.mx-profile-price[data-ev-state=positive]{border-color:#3d765b;background:#15241d}
+.mx-profile-price[data-ev-state=unknown]{border-color:#596273}
+.mx-candidate-audit{margin:.4rem 0;padding:.35rem .5rem;border-left:2px solid #73849c;background:#171d27}
+.mx-candidate-audit small{display:block;font-size:.73rem;line-height:1.4;color:#ccd5e2}
+.mx-candidate-audit details{margin-top:.25rem}
+.mx-candidate-audit summary{cursor:pointer;font-size:.74rem;color:#91c5ff}
+.mx-candidate-audit ul{margin:.3rem 0;padding-left:1.1rem}
+.mx-candidate-audit li{font-size:.73rem;margin:.2rem 0}

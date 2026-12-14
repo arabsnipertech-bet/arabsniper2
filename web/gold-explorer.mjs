@@ -2,10 +2,35 @@ import {officialGoldRecords} from './explorer-official-records.mjs';
 import './gold-explorer-qualification.js?v=abe5299b542e';
 import {archiveLoader,currentPageHashes} from './explorer-loader.mjs?v=4c5be96bbe7b';
 import {categories,modes,text,numeric,romeDay,fresh,qualifiedTier,matches,rank,goalRows,goalMarketLabels,outcome,statistics,historyRows} from './explorer-core.mjs?v=846ee02175a9';
+import {quoteAudit} from './gold-explorer-quote-audit.mjs?v=8cdc1ad7300a';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 $('numbersHelp').innerHTML=globalThis.ArabV7Qualification.help();
 const number=(v,d=2)=>numeric(v)?v.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
 const percent=v=>numeric(v)?number(v*100,1)+'%':'—';
+function quoteAuditMarkup(row,{historical=false}={}){
+ const q=row.quote&&typeof row.quote==='object'?row.quote:{};
+ const anchor=historical?Date.parse(row.captured_at||row.snapshot_captured_at||q.captured_at):Date.now();
+ const audit=quoteAudit(row,Number.isFinite(anchor)?anchor:Date.now(),row.market_id||row.market||row.id||'selected-market');
+ const stamp=audit.lastAt?date(audit.lastAt):'non disponibile';
+ return '<small class="selection-quote-audit'+(audit.stale?' is-stale':'')+'" data-quote-age="'+
+  (audit.ageMinutes==null?'unknown':audit.ageMinutes)+'" data-quote-confirmed="'+audit.confirmed+'">'+
+  esc(audit.bookmaker)+' · ultimo aggiornamento '+stamp+' · Età quota '+esc(audit.age)+' · '+
+  (audit.confirmed?'Movimento confermato':'Conferma non verificabile · seconda quota omologa non disponibile')+'</small>';
+}
+function priceProfileMarkup(row,tier,{historical=false}={}){
+ const stored=row.selected_qualification?.tier||row.tier||tier;
+ const profile=['GOLD','PLATINUM'].includes(stored)?'Profilo storico accreditato: '+stored:
+  'Profilo storico: '+(stored||'non accreditato');
+ const price=row.quote_state==='model_estimate'||!numeric(row.odd)||row.odd<=1?null:row.odd;
+ const ev=price!==null&&price===row.odd&&numeric(row.ev)?row.ev:null;
+ const be=price!==null?1/price:null,state=ev===null?'unknown':ev<0?'negative':'positive';
+ return '<div class="selection-price-audit" data-ev-state="'+state+'"><small>'+esc(profile)+
+  ' · convenienza valutata separatamente</small><small>'+
+  (historical?'EV dello snapshot prematch':'EV corrente al prezzo mostrato')+' '+
+  (price===null?'non verificabile':'')+(ev===null?'':' · '+(ev>=0?'+':'')+percent(ev))+
+  ' · Pareggio 1/Quota '+percent(be)+'</small></div>';
+}
+globalThis.ArabExplorerQuoteAudit=quoteAudit;
 const date=v=>v?new Date(v).toLocaleString('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
 const state={rows:[],searches:[],limit:10,viewRows:new Map(),objects:new Map(),snapshots:new Map(),history:[],historyLimit:10,legacyLimit:10,favorites:[],next:0};
 const requestedFixture=new URLSearchParams(location.search).get('fixture');
@@ -111,7 +136,8 @@ function cards(rows,node,options={}){
  const rates=fixtureRates(options.historical?rows:state.rows);
  node.innerHTML=rows.map(row=>{
   const key=row.id+'-'+(row.object||'current')+'-'+(options.favorite?'favorite':'view');state.viewRows.set(key,{row,...options});
-  const tier=qualifiedTier(row,Date.now(),!!options.historical||Date.parse(row.kickoff)<=Date.now());
+  const historical=!!options.historical||Date.parse(row.kickoff)<=Date.now();
+  const tier=qualifiedTier(row,Date.now(),historical);
   if(row.quote_state==='no_offer')return `<article class="selection" data-level="NO_BET" data-v7-slot="${esc(row.roles?.[0]||'')}"><div><span class="badge">⊘ NO BET</span><h3>${esc(text(row.home))} — ${esc(text(row.away))}</h3></div><div><strong>${esc(roleNames[row.roles?.[0]]||'')}</strong><p>${esc(row.no_bet_reason)}</p></div></article>`;
   const ctx={spec:marketSpec(row),tier},stats=rates.get(row.fixture_id+'|'+row.forecast_sha256)||{}, f=row.selection_facts||{};
   const sum=k=>numeric(stats['home_'+k])&&numeric(stats['away_'+k])?stats['home_'+k]+stats['away_'+k]:null;
@@ -119,7 +145,7 @@ function cards(rows,node,options={}){
   const legacy=!row.choice_explanation&&row.confirmation;
   const facts=globalThis.ArabV7Qualification.chips(row,{...ctx,showMargin:false})+(legacy?globalThis.ArabV7Qualification.render(row,{...ctx,compactFacts:true}):'')+
    (legacy&&row.observation_only?'':telemetry(row,stats));
-  return `<article class="selection" data-level="${esc(tier||'')}" data-v7-slot="${esc(row.roles?.[0]||'')}"><div>${row.roles?.length && ['GOLD','PLATINUM'].includes(tier) && !row.observation_only ? `<span class="badge" data-tier="${tier}">${tier}</span> ` : ''}<span class="badge ${esc(row.category)}">${esc(tier==='NO_BET'?'⊘ NO BET':row.observation_only?'BLU':categories[row.category]||'Archivio')}</span><p class="small">${esc(text(row.league))} · ${date(row.kickoff)}</p><h3>${esc(text(row.home))} — ${esc(text(row.away))}</h3>${quoteContext(row,{historical:Date.parse(row.kickoff)<=Date.now()})}${profile}</div><div><strong class="market">${esc(displayMarket(row)??row.label)}</strong>${facts}${proposalCoherence(row)}${row.roles?.length?`<p class="small selection-role" data-role-source="gold">${esc(row.roles.map(r=>roleNames[r]||r).join(', '))}</p>`:''}${row.outcome?`<b class="${row.outcome.win===1?'won':row.outcome.loss===1?'lost':''}">${esc(row.outcome.label)}</b>`:options.historical?'<span class="small">Esito non verificato</span>':''}</div><div class="numbers"><div><strong>${number(row.quote_state==='model_estimate'?row.model_fair_odd:row.odd)}</strong><small>${row.quote_state==='model_estimate'?'[Quota Equa V7]':row.official_original?'Quota ufficiale originale':options.historical?'Quota snapshot':fresh(row)?'Quota':'Quota storica / scaduta'}</small>${roleMarketGaps(row)}</div></div><div class="actions"><button data-detail="${key}">ⓘ Dettagli / Precedenti</button><button ${options.favorite?'data-remove':'data-favorite'}="${key}" aria-label="${options.favorite?'Rimuovi preferito':'Salva preferito'}">${options.favorite?'Rimuovi':'☆'}</button></div></article>`;
+  return `<article class="selection" data-level="${esc(tier||'')}" data-v7-slot="${esc(row.roles?.[0]||'')}"><div>${row.roles?.length && ['GOLD','PLATINUM'].includes(tier) && !row.observation_only ? `<span class="badge" data-tier="${tier}">${tier}</span> ` : ''}<span class="badge ${esc(row.category)}">${esc(tier==='NO_BET'?'⊘ NO BET':row.observation_only?'BLU':categories[row.category]||'Archivio')}</span><p class="small">${esc(text(row.league))} · ${date(row.kickoff)}</p><h3>${esc(text(row.home))} — ${esc(text(row.away))}</h3>${quoteContext(row,{historical})}${profile}</div><div><strong class="market">${esc(displayMarket(row)??row.label)}</strong>${facts}${proposalCoherence(row)}${row.roles?.length?`<p class="small selection-role" data-role-source="gold">${esc(row.roles.map(r=>roleNames[r]||r).join(', '))}</p>`:''}${row.outcome?`<b class="${row.outcome.win===1?'won':row.outcome.loss===1?'lost':''}">${esc(row.outcome.label)}</b>`:options.historical?'<span class="small">Esito non verificato</span>':''}</div><div class="numbers"><div><strong>${number(row.quote_state==='model_estimate'?row.model_fair_odd:row.odd)}</strong><small>${row.quote_state==='model_estimate'?'[Quota Equa V7]':row.official_original?'Quota ufficiale originale':options.historical?'Quota snapshot':fresh(row)?'Quota':'Quota storica / scaduta'}</small>${quoteAuditMarkup(row,{historical})}${priceProfileMarkup(row,tier,{historical})}${roleMarketGaps(row)}</div></div><div class="actions"><button data-detail="${key}">ⓘ Dettagli / Precedenti</button><button ${options.favorite?'data-remove':'data-favorite'}="${key}" aria-label="${options.favorite?'Rimuovi preferito':'Salva preferito'}">${options.favorite?'Rimuovi':'☆'}</button></div></article>`;
  }).join('');
 }
 function render(){
@@ -242,7 +268,7 @@ async function certificate(scan,h){
 }
 function detail(row){
  const fast=row.latest_fast||row.fast_reference;
- $('detailBody').innerHTML='<h2>'+esc(displayMarket(row)??row.label)+'</h2><p>'+esc(text(row.home)+' — '+text(row.away))+'</p><p>Quota '+number(row.official_references?.recommended_alternative?.odd??row.odd)+'</p>'+quoteContext(row,{historical:Date.parse(row.kickoff)<=Date.now()})+proposalOrigin(row)+globalThis.ArabV7Qualification.lambdaDetails(row,{spec:marketSpec(row)})+globalThis.ArabV7Qualification.render(row,{spec:marketSpec(row),tier:qualifiedTier(row,Date.now(),Date.parse(row.kickoff)<=Date.now())})+(marketSpec(row)?.kind==='handicap'?'<p>Quota disponibile su '+esc(row.execution_label||row.label)+'</p>':'')+'<details><summary>Dati della selezione</summary><dl>'+[
+ $('detailBody').innerHTML='<h2>'+esc(displayMarket(row)??row.label)+'</h2><p>'+esc(text(row.home)+' — '+text(row.away))+'</p><p>Quota '+number(row.official_references?.recommended_alternative?.odd??row.odd)+'</p>'+quoteContext(row,{historical:Date.parse(row.kickoff)<=Date.now()})+quoteAuditMarkup(row,{historical:Date.parse(row.kickoff)<=Date.now()})+priceProfileMarkup(row,qualifiedTier(row,Date.now(),Date.parse(row.kickoff)<=Date.now()),{historical:Date.parse(row.kickoff)<=Date.now()})+proposalOrigin(row)+globalThis.ArabV7Qualification.lambdaDetails(row,{spec:marketSpec(row)})+globalThis.ArabV7Qualification.render(row,{spec:marketSpec(row),tier:qualifiedTier(row,Date.now(),Date.parse(row.kickoff)<=Date.now())})+(marketSpec(row)?.kind==='handicap'?'<p>Quota disponibile su '+esc(row.execution_label||row.label)+'</p>':'')+'<details><summary>Dati della selezione</summary><dl>'+[
  ['Categoria Explorer',categories[row.category]],['Ruolo originale Gold',originalRoles(row)],['Quota originale Consigliata Gold',row.roles?.includes('recommended_alternative')?number(row.official_references?.recommended_alternative?.odd):'—'],['Registrazione Consigliata Gold',row.roles?.includes('recommended_alternative')?date(row.official_references?.recommended_alternative?.captured_at):'—'],['Probabilità V7',percent(row.probability)],['Apertura',number(row.opening)],['Prima quota osservata',number(row.first_odd)],['Quota del riferimento',number(row.odd)],['Quota Night',row.night_reference?number(row.night_reference.odd)+' · '+date(row.night_reference.captured_at):'Non disponibile'],['Ultima quota Fast valida',fast?number(fast.odd)+' · '+date(fast.captured_at)+(Date.parse(fast.quote_valid_until)>Date.now()?'':' · storica / scaduta'):'Nessun aggiornamento Fast documentato'],['EV / EV_low',percent(row.ev)+' / '+percent(row.ev_low)],['OCI',number(row.oci)],['Affidabilità',row.reliability==='supported'?'Supporto statistico V7':'Limitata'],['Fonte',text(row.quote?.bookmaker)||row.quote?.bookmaker_id||'Non disponibile'],['Quota osservata',date(row.quote?.quote_observed_at)],['Aggiornata dalla fonte',date(row.quote?.provider_updated_at)],['Utilizzabile fino a',date(row.quote_valid_until)],['Snapshot V7',date(row.captured_at)],['Registrazione Explorer',row.legacy_v7?'Archivio V7 precedente':date(row.published_at)],['Salvata tra i preferiti',row.saved_at?date(row.saved_at*1000):'—'],['Riferimento finale',row.fallback_night?'Night: Fast successivo assente':row.reference||'Corrente'],['Esito',row.outcome?.label||'Non verificato'],['Risultato FT',row.outcome&&numeric(row.result?.result?.home_ft)&&numeric(row.result?.result?.away_ft)?row.result.result.home_ft+' – '+row.result.result.away_ft:'Non disponibile'],['Risultato PT',row.outcome&&numeric(row.result?.result?.home_ht)&&numeric(row.result?.result?.away_ht)?row.result.result.home_ht+' – '+row.result.result.away_ht:'Non disponibile'],['Motivi di attenzione',(row.exclusions||[]).join(', ')||'—'],['Impronta snapshot',row.forecast_sha256]
  ].map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl></details><button id="allAlternatives">Altre analisi della partita</button>';
  $('allAlternatives').onclick=()=>action(async()=>{

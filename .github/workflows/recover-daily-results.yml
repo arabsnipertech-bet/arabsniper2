@@ -111,6 +111,14 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
         run: python auditor/recover_daily.py prepare --date "$DAY"
+      - name: Attach certification and prospective audit export
+        if: steps.recover.outputs.digest != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: auditor-prospettico-${{ steps.day.outputs.date }}
+          path: ${{ github.workspace }}/auditor-artifacts/${{ steps.day.outputs.date }}/*
+          if-no-files-found: error
+          retention-days: 90
   publish:
     needs: prepare
     if: needs.prepare.outputs.digest != ''

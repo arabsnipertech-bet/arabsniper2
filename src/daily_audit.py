@@ -162,6 +162,13 @@ def markdown(report):
     lines = [f"# Audit {report['audit_date']}", '', report['note'], '',
              f"Generated: {report['generated_at']} | Revision: {report['source_revision']}", '',
              f"Invalid records excluded: {len(report['excluded_records'])}", '']
+    export = report.get('prospective_export')
+    if isinstance(export, dict):
+        lines += ['', '## Export prospettico certificato',
+                  f"JSONL: {export.get('path', 'non disponibile')} · righe: {export.get('row_count', 0)}",
+                  f"SHA-256: {export.get('sha256', 'non disponibile')} · deduplica: fixture_id + ruolo",
+                  f"Commit run: {export.get('commit_sha', 'non disponibile')} · policy: "
+                  + ', '.join(export.get('policy_ids') or [])]
     lines += [f"Policy: {report.get('policy_id', 'unavailable')}",
               'gold_certificate: prima Gold di rango 1 osservata; latest_prematch_gold: ultima proposta prematch.',
               'all_eligible_markets: tutti i ranghi ammissibili; published_social_picks: solo ricevute di invio.',

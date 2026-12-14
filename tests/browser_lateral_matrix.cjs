@@ -419,6 +419,43 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
     Object.assign(v7.markets[source.id],origin);
    }
   }
+  const auditPayload=structuredClone(activePayload),auditMatrix=auditPayload.matches[0].multimarket.matrix;
+  const auditPick=auditMatrix.v7.triad.most_probable;
+  const auditSource=auditMatrix.rows.find(r=>r.id===auditPick.source_market_id);
+  const auditRecord=auditMatrix.v7.markets[auditPick.market_id];
+  auditPick.tier='GOLD';auditPick.badge='● GOLD';auditPick.ev=-.05;auditSource.ev=-.05;
+  const lastAuditAt=new Date(Date.now()-320*60000).toISOString();
+  const firstAuditAt=new Date(Date.now()-350*60000).toISOString();
+  Object.assign(auditSource,{odd:2,first_odd:2.1,first_observed_at:firstAuditAt,
+   quote_observed_at:lastAuditAt,provider_updated_at:lastAuditAt,quote_executable:true,
+   bookmaker:'Book QA',bookmaker_id:'book-a',first_bookmaker_id:'book-a',last_bookmaker_id:'book-a'});
+  Object.assign(auditRecord,{odd:2,ev:-.05,quote:{bookmaker:'Book QA',bookmaker_id:'book-a',
+   first_bookmaker_id:'book-a',last_bookmaker_id:'book-a',contract_id:auditSource.id,
+   first_contract_id:auditSource.id,last_contract_id:auditSource.id,first_odd:2.1,
+   first_observed_at:firstAuditAt,odd:2,quote_observed_at:lastAuditAt}});
+  const palettoSpec={kind:'total',period:'ft',side:'over',line:2.5};
+  const missingSpec={kind:'total',period:'sh',side:'over',line:1.5};
+  auditMatrix.v7.markets[JSON.stringify(palettoSpec)]={label:'Over 2,5 FT alternativo',odd:2.1,calibrated:.51,
+   policy_exclusions:['margin_limit'],quote_executable:true};
+  auditMatrix.v7.markets[JSON.stringify(missingSpec)]={label:'Over 1,5 ST non offerta',odd:null,calibrated:.42,
+   quote_executable:false};
+  for(const width of [1280,390,360]){
+   await page.setViewportSize({width,height:900});
+   await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},auditPayload);
+   const auditSlot=page.locator('.mx-card [data-v7-slot="most_probable"]');
+   assert.match(await auditSlot.locator('.mx-quote-freshness').innerText(),/Book QA.*Età quota 5h 20m/);
+   assert(await auditSlot.locator('.mx-quote-freshness').evaluate(el=>el.classList.contains('is-stale')));
+   assert.equal(await auditSlot.locator('.mx-profile-price').getAttribute('data-ev-state'),'negative');
+   assert.match(await auditSlot.locator('.mx-profile-price').innerText(),/Profilo storico accreditato: GOLD[\s\S]*EV al prezzo mostrato -5,0%/);
+   const detail=auditSlot.locator('.ck-slot-detail');
+   await detail.locator('summary').click();
+   const candidateAudit=detail.locator('.mx-candidate-audit');
+   assert.match(await candidateAudit.innerText(),/candidate slot[\s\S]*paletto[\s\S]*prezzo assente/);
+   assert(await candidateAudit.evaluate(el=>el.scrollWidth<=el.clientWidth||el.scrollWidth<=el.parentElement.clientWidth));
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Audit detail fits '+width);
+   await detail.locator('summary').click();
+  }
+  await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},activePayload);
   // Complete V7 matrix fixture for lazy Cartesian rendering and manual role previews.
   const simulatorPayload=structuredClone(activePayload),simulatorMatch=simulatorPayload.matches[0];
   const simulatorMatrix=simulatorMatch.multimarket.matrix,simulatorV7=simulatorMatrix.v7;
@@ -675,6 +712,8 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
     assert.equal(await slots.count(),3);
     for(const slot of await slots.all()){
      assert(await slot.getByText('⊘ NO BET',{exact:true}).isVisible());
+     assert.equal(await slot.locator('.mx-candidate-audit').count(),1);
+     assert.match(await slot.locator('.mx-candidate-audit').innerText(),/candidate slot/);
      assert.match(await slot.innerText(),/Nessuna quota in fascia/);
      assert.doesNotMatch(await slot.innerText(),/Quota da aggiornare|In attesa di una singola/);
     }

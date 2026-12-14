@@ -1,0 +1,243 @@
+"""Compact prospective audit export from frozen V7 publication snapshots.
+
+This exporter reads validated prematch publications and never rewrites them.
+"""
+from datetime import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+
+from audit_storage import atomic_bytes
+from v7_archive import valid_snapshot
+from v7_decision import TRIAD_MARKETS, compatible
+from v7_probability import finite, VERSION
+
+
+REASON_CODES = ('prezzo_assente', 'paletto', 'veto_scenario',
+                'incompatibilita_slot', 'ranking_finale')
+
+
+def _stamp(value):
+    try:
+        parsed = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        return parsed if parsed.tzinfo else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _records(ledger):
+    if hasattr(ledger, 'records'):
+        return ledger.records()
+    return iter(ledger)
+
+
+def _published(ledger, day):
+    latest = {}
+    for collection, key, record in _records(ledger):
+        if collection != 'analysis_updates' or record.get('publication_snapshot') is not True:
+            continue
+        if record.get('retrospective'):
+            continue
+        fixture = record.get('fixture') or {}
+        matrix = (record.get('multimarket') or {}).get('matrix') or {}
+        snapshot = matrix.get('v7') or {}
+        fid = str(fixture.get('fixture_id') or snapshot.get('fixture_id') or '')
+        kickoff = _stamp(snapshot.get('kickoff') or fixture.get('kickoff'))
+        published_at = _stamp(record.get('captured_at'))
+        if not fid or not kickoff or kickoff.date().isoformat() != str(day) or not published_at:
+            continue
+        if not valid_snapshot(snapshot, fixture, record.get('captured_at')):
+            continue
+        order = (published_at, _stamp(snapshot.get('captured_at')) or published_at)
+        if fid not in latest or order > latest[fid][0]:
+            latest[fid] = (order, record, snapshot)
+    return {fid: value[1:] for fid, value in sorted(latest.items())}
+
+
+def _quote(row, captured_at):
+    source = row.get('quote') if isinstance(row.get('quote'), dict) else {}
+    bookmaker = source.get('bookmaker') or row.get('bookmaker')
+    bookmaker_id = source.get('bookmaker_id') or row.get('bookmaker_id')
+    first_book = source.get('first_bookmaker_id') or row.get('first_bookmaker_id') or bookmaker_id
+    last_book = source.get('last_bookmaker_id') or row.get('last_bookmaker_id') or bookmaker_id
+    contract = (source.get('contract_id') or source.get('bet_id') or source.get('provider_market_id')
+                or source.get('market_id') or row.get('contract_id') or row.get('bet_id')
+                or row.get('provider_market_id') or row.get('market_id') or row.get('source_market_id'))
+    first_contract = source.get('first_contract_id') or row.get('first_contract_id') or contract
+    last_contract = source.get('last_contract_id') or row.get('last_contract_id') or contract
+    opening = source.get('first_odd')
+    if opening is None:
+        opening = row.get('first_odd', row.get('opening_odd'))
+    opening_at = source.get('first_observed_at') or row.get('first_observed_at') or row.get('opening_at')
+    last = source.get('odd')
+    if last is None:
+        last = row.get('odd', row.get('last_odd'))
+    last_at = source.get('quote_observed_at') or row.get('quote_observed_at') or row.get('last_at')
+    if not finite(opening) or opening <= 1:
+        opening = None
+    if not finite(last) or last <= 1:
+        last = None
+    first_at, last_time, captured = _stamp(opening_at), _stamp(last_at), _stamp(captured_at)
+    homologous = bool(opening is not None and last is not None and first_at and last_time
+                     and first_at < last_time and first_book is not None and last_book is not None
+                     and str(first_book) == str(last_book) and first_contract is not None
+                     and last_contract is not None and str(first_contract) == str(last_contract))
+    if homologous:
+        state = 'verified_homologous'
+    elif opening is None and last is not None:
+        state = 'missing_first_homologous_quote'
+    elif last is None:
+        state = 'missing_second_homologous_quote'
+    elif not first_at or not last_time or first_at == last_time:
+        state = 'single_observation'
+    elif first_book is None or last_book is None:
+        state = 'missing_bookmaker_identity'
+    else:
+        state = 'different_contract_or_bookmaker'
+    age = None
+    if captured and last_time:
+        age = max(0, int((captured - last_time).total_seconds() // 60))
+    return {
+        'bookmaker': bookmaker, 'bookmaker_id': bookmaker_id,
+        'contract_id': contract, 'opening_odd': opening, 'opening_at': opening_at,
+        'opening_observation_type': 'first_observed_not_bookmaker_opening' if opening is not None else None,
+        'official_opening_odd': source.get('opening_odd'),
+        'last_odd': last, 'last_at': last_at, 'quote_age_minutes': age,
+        'confirmation_status': state, 'second_homologous_quote_missing': not homologous,
+    }
+
+
+def _reason(row, market_id, selected, other_selected):
+    if selected == market_id:
+        return None
+    quote = _quote(row, row.get('quote', {}).get('quote_observed_at')
+                   if isinstance(row.get('quote'), dict) else None)
+    if (row.get('odd') is None or quote['last_odd'] is None or row.get('quote_executable') is False
+            or (row.get('quote') or {}).get('quote_executable') is False):
+        return 'prezzo_assente'
+    exclusions = []
+    for field in ('edge_exclusions', 'policy_exclusions', 'platinum_exclusions'):
+        value = row.get(field)
+        if isinstance(value, (list, tuple, set)):
+            exclusions.extend(str(item) for item in value)
+        elif value:
+            exclusions.append(str(value))
+    scenario = row.get('opposite_conflict_flag') is True or any(
+        any(word in reason.casefold() for word in ('scenario', 'veto', 'opposite_conflict', 'incompatib'))
+        for reason in exclusions)
+    if scenario:
+        return 'veto_scenario'
+    if exclusions:
+        return 'paletto'
+    if other_selected:
+        try:
+            if not compatible(market_id, *other_selected):
+                return 'incompatibilita_slot'
+        except (TypeError, ValueError, KeyError):
+            return 'incompatibilita_slot'
+    return 'ranking_finale'
+
+
+def _policy(snapshot, pick, row):
+    explanation = (pick or {}).get('choice_explanation') or row.get('choice_explanation') or {}
+    explanation = explanation if isinstance(explanation, dict) else {}
+    selection_policy = (pick or {}).get('selection_policy') or {}
+    selection_policy = selection_policy if isinstance(selection_policy, dict) else {}
+    return (explanation.get('policy_id') or selection_policy.get('id')
+            or snapshot.get('decision_quality_policy') or snapshot.get('selected_badge_policy')
+            or 'policy_non_serializzata')
+
+
+def build_records(ledger, v7_archive, day, commit_sha=None):
+    """Return one row per (fixture_id, role) from the latest validated publication."""
+    result_fixtures = (v7_archive or {}).get('fixtures') or {}
+    exports = []
+    for fid, (source_record, snapshot) in _published(ledger, day).items():
+        fixture = source_record.get('fixture') or {}
+        result = (result_fixtures.get(fid) or {}).get('result') or {}
+        triad = snapshot.get('triad') or {}
+        selected_ids = {role: (pick or {}).get('market_id') for role, pick in triad.items()}
+        for role, universe in TRIAD_MARKETS.items():
+            selected = selected_ids.get(role)
+            other_selected = [market for other_role, market in selected_ids.items()
+                              if other_role != role and market]
+            market_rows = snapshot.get('markets') or {}
+            candidates = []
+            for market_id in sorted(universe):
+                row = market_rows.get(market_id) or {}
+                quote = _quote(row, snapshot.get('captured_at'))
+                odd = row.get('odd') if finite(row.get('odd')) and row.get('odd') > 1 else None
+                p = row.get('calibrated')
+                fair = row.get('fair')
+                features = row.get('features') or {}
+                ev = row.get('ev')
+                ev_pct = 100 * ev if finite(ev) else row.get('ev_pct')
+                candidates.append({
+                    'market_id': market_id, 'label': row.get('label'),
+                    'selected': market_id == selected,
+                    'exclusion_reason': _reason(row, market_id, selected, other_selected),
+                    'P_v7': p if finite(p) else None, 'P_fair': fair if finite(fair) else None,
+                    'break_even_pct': 100 / odd if odd else None,
+                    'ev_pct': ev_pct if finite(ev_pct) else None,
+                    'margin_pct': features.get('margin_pct') if finite(features.get('margin_pct')) else None,
+                    'oci': features.get('oci') if finite(features.get('oci')) else None,
+                    'oci_state': features.get('oci_state'), 'quote': quote,
+                    'exclusion_evidence': {
+                        'edge_exclusions': row.get('edge_exclusions') or [],
+                        'policy_exclusions': row.get('policy_exclusions') or [],
+                        'opposite_conflict_flag': row.get('opposite_conflict_flag') is True,
+                    },
+                })
+            comparable = sum(1 for candidate in candidates
+                            if candidate['P_v7'] is not None and candidate['quote']['last_odd'] is not None)
+            pick = triad.get(role) or {}
+            policy_id = _policy(snapshot, pick, market_rows.get(selected) or {})
+            exports.append({
+                'schema_version': 1, 'date': str(day), 'fixture_id': fid, 'role': role,
+                'fixture': {
+                    'home': fixture.get('home'), 'away': fixture.get('away'),
+                    'league': fixture.get('league'), 'kickoff': snapshot.get('kickoff'),
+                    'captured_at': snapshot.get('captured_at'), 'forecast_sha256': snapshot.get('sha256'),
+                },
+                'selection': {'market_id': selected, 'tier': pick.get('tier'),
+                              'no_bet_reason': pick.get('no_bet_reason'), 'policy_id': policy_id},
+                'candidate_count': len(candidates), 'comparable_count': comparable,
+                'candidates': candidates,
+                'outcome': {
+                    'status': result.get('status'),
+                    'pt': {'home': result.get('home_ht'), 'away': result.get('away_ht'),
+                           'available': all(type(result.get(k)) is int for k in ('home_ht', 'away_ht'))},
+                    'ft': {'home': result.get('home_ft'), 'away': result.get('away_ft'),
+                           'available': all(type(result.get(k)) is int for k in ('home_ft', 'away_ft'))},
+                },
+                'commit_sha': snapshot.get('commit_sha') or source_record.get('commit_sha') or commit_sha,
+                'commit_sha_source': ('forecast_snapshot' if snapshot.get('commit_sha')
+                                      else 'publication_record' if source_record.get('commit_sha')
+                                      else 'audit_run'),
+                'audit_run_commit_sha': commit_sha or os.getenv('GITHUB_SHA'),
+                'forecast_commit_sha': snapshot.get('commit_sha') or source_record.get('commit_sha'),
+                'config_sha256': (snapshot.get('measurement') or {}).get('config_sha256'),
+                'policy_id': policy_id, 'model_version': snapshot.get('version') or VERSION,
+            })
+    unique = {}
+    for item in exports:
+        unique[(item['fixture_id'], item['role'])] = item
+    return [unique[key] for key in sorted(unique)]
+
+
+def write_prospective_export(root, day, ledger, v7_archive, commit_sha=None):
+    rows = build_records(ledger, v7_archive, day, commit_sha or os.getenv('GITHUB_SHA'))
+    path = Path(root) / f'auditarchive/prematch_{day}_prospective.jsonl'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = ''.join(json.dumps(row, ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n'
+                  for row in rows).encode('utf-8')
+    atomic_bytes(path, raw)
+    return {
+        'schema_version': 1, 'path': path.relative_to(root).as_posix(),
+        'sha256': hashlib.sha256(raw).hexdigest(), 'row_count': len(rows),
+        'dedupe_key': ['fixture_id', 'role'],
+        'snapshot_policy': 'latest_validated_publication_snapshot_before_kickoff',
+        'commit_sha': commit_sha or os.getenv('GITHUB_SHA'),
+        'policy_ids': sorted({row['policy_id'] for row in rows}),
+    }

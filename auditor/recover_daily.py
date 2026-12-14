@@ -197,15 +197,25 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
     index = previous_manifest(storage, bucket)
     if complete_day(index, day) and not refresh:
         status = recovery_status(day)
-        needed = [f'auditarchive/prematch_{day}_checkpoint.json']
+        export_path = f'auditarchive/prematch_{day}_prospective.jsonl'
+        needed = [f'auditarchive/prematch_{day}_checkpoint.json',
+                  *(path for path in evidence_paths(day) if path in index)]
         if evidence_receipt_path(day) in index:
             needed.append(evidence_receipt_path(day))
         if status in index:
             needed.append(status)
+        if export_path in index:
+            needed.append(export_path)
         restore_subset(storage, bucket, root, index, needed)
         legacy = read_store(root/status, {}) if status in index else {}
         receipt = read_store(root/f'auditarchive/prematch_{day}_checkpoint.json')
-        if receipt.get('pending') is False and legacy.get('status') != 'partial_v51_skip':
+        daily = read_store(root/f'auditarchive/prematch_{day}_daily.json', {})
+        manifest = daily.get('prospective_export') or {}
+        export_ok = (export_path in index and manifest.get('path') == export_path
+                     and manifest.get('sha256') == index[export_path].get('sha256')
+                     and verified_evidence(root, day) is not None)
+        if (receipt.get('pending') is False and legacy.get('status') != 'partial_v51_skip'
+                and export_ok):
             return 'existing'
     checkpoint = checkpoint_sources(index, day) if existing_forecasts else {}
     dated = root / f'auditordata/prematch_{day}.json'
@@ -439,6 +449,31 @@ def install(storage, bucket, root, day, digest, now):
     return publish_results(root, now)
 
 
+def copy_artifacts(root, day):
+    """Keep verified certification files in the prepare job for upload."""
+    workspace = os.getenv('GITHUB_WORKSPACE')
+    if not workspace:
+        return None
+    destination = Path(workspace) / 'auditor-artifacts' / str(day)
+    destination.mkdir(parents=True, exist_ok=True)
+    paths = [
+        f'auditordata/prematch_{day}.json',
+        f'auditarchive/prematch_{day}_daily.json',
+        f'auditarchive/prematch_{day}_daily.md',
+        f'auditarchive/prematch_{day}_results.json',
+        f'auditarchive/prematch_{day}_v7.json',
+        f'auditarchive/prematch_{day}_prospective.jsonl',
+        f'auditarchive/prematch_{day}_v7_evidence.json',
+        f'auditarchive/prematch_{day}_v51_status.json',
+    ]
+    import shutil
+    for relative in paths:
+        source = Path(root) / relative
+        if source.is_file():
+            shutil.copyfile(source, destination / Path(relative).name)
+    return destination
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=['plan','prepare','publish'])
@@ -459,6 +494,7 @@ def main():
         elif args.mode == 'prepare':
             digest = prepare(storage, bucket, root, args.date, now, refresh=os.getenv('RECOVERY_REFRESH') == 'true',
                              recheck_results=os.getenv('RECOVERY_RECHECK_RESULTS') == 'true', existing_forecasts=True)
+            copy_artifacts(root, args.date)
             with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
                 out.write('digest='+digest+'\n')
             from auditor_history_chunks import receipt_path

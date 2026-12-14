@@ -17,7 +17,7 @@ FAST_DATA = (WEIGHTS, 'data/'+OPENING_SNAPSHOT, 'data/arab_quote_*.json')
 def sha(data): return hashlib.sha256(data).hexdigest()
 def allowed(path):
     if path in ('data/arab_calibration_weights.json', 'data/'+OPENING_SNAPSHOT): return True
-    return path not in PUBLIC and bool(re.fullmatch(r'(data/arab_quote_[a-zA-Z0-9_]+\.json|(auditordata|auditarchive)/prematch_[a-zA-Z0-9_.-]+\.(json|md)|(data|data/private|auditordata|auditarchive)/_audit_parts/[a-f0-9]{64}\.json\.gz)',path))
+    return path not in PUBLIC and bool(re.fullmatch(r'(data/arab_quote_[a-zA-Z0-9_]+\.json|auditordata/prematch_[a-zA-Z0-9_.-]+\.json|auditarchive/prematch_[a-zA-Z0-9_.-]+\.(json|md|jsonl)|(data|data/private|auditordata|auditarchive)/_audit_parts/[a-f0-9]{64}\.json\.gz)',path))
 
 def checkpoint_files(root, verified=None, *, patterns=None):
     """Yield checkpoint files without retaining the historical archive in memory."""

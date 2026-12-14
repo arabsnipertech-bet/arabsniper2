@@ -246,6 +246,12 @@ class LightweightAuditor(unittest.TestCase):
             index = previous_manifest(storage, 'test')
             receipt = read_receipt(root, DAY)
             self.assertTrue(remote_receipt(index, receipt, DAY))
+            export = f'auditarchive/prematch_{DAY}_prospective.jsonl'
+            index[export] = {'sha256': 'c'*64}
+            receipt['sha256'][export] = 'c'*64
+            self.assertTrue(remote_receipt(index, receipt, DAY))
+            receipt['sha256'].pop(export)
+            self.assertFalse(remote_receipt(index, receipt, DAY))
             index[f'auditordata/prematch_{DAY}.json']['sha256'] = 'b'*64
             self.assertFalse(remote_receipt(index, receipt, DAY))
 
