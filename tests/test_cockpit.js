@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const api=require('../web/lateral-matrix.js');
-const row={id:'a',label:'Over 2,5 FT',family:'totals',period:'ft',spec:{kind:'total',period:'ft',side:'over',line:2.5},category:'mature',market_behavior:'convergence',ev_pct:18,ev_low_pct:5,quote_status:'recent',quality:'supported',selected_margin_pct:0,oci:0,delta_pct:0,odd:1.85,first_odd:1.85,statistical_pct:64,opportunity:{policy_id:'gold-goals-v5',eligible:true,rank:1,priority:0,min_probability_pct:35,min_ev_pct:0,min_ev_low_pct:2,structural_supported:true,market_checks_passed:true,signal:'convergence',reasons:[]}};
+const row={id:'a',label:'Over 2,5 FT',family:'totals',period:'ft',spec:{kind:'total',period:'ft',side:'over',line:2.5},category:'mature',market_behavior:'convergence',ev_pct:18,ev_low_pct:5,quote_status:'recent',quality:'supported',selected_margin_pct:0,oci:0,delta_pct:0,odd:1.85,first_odd:1.85,bookmaker_id:'book-1',first_observed_at:'2026-10-26T19:00:00Z',quote_observed_at:'2026-10-26T19:30:00Z',statistical_pct:64,opportunity:{policy_id:'gold-goals-v5',eligible:true,rank:1,priority:0,min_probability_pct:35,min_ev_pct:0,min_ev_low_pct:2,structural_supported:true,market_checks_passed:true,signal:'convergence',reasons:[]}};
 const match={fixture:{kickoff:'2026-10-26T20:00:00Z'},multimarket:{matrix:{rows:[row]}}};
 const before=JSON.stringify(match);
 assert.equal(api.cockpitTier(match).name,'GOLD');
