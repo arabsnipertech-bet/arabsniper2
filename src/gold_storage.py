@@ -343,11 +343,15 @@ def checkpoint_results(storage, bucket, root, day):
     if verified_evidence(root, day) is None:
         raise ValueError('Unverified daily results')
     paths = evidence_paths(day) | {receipt_path(day)}
+    daily = read_store(Path(root)/f'auditarchive/prematch_{day}_daily.json', {})
+    export = (daily.get('prospective_export') or {}).get('path') if isinstance(daily, dict) else None
+    if isinstance(export, str) and (Path(root)/export).is_file():
+        paths.add(export)
     promo = f'auditarchive/prematch_{day}_promo.json'
     if (Path(root)/promo).is_file():
         paths.add(promo)
     publish(storage, bucket, root, checkpoint_only=True, selected_paths=sorted(paths))
-    print(f'Daily forecasts and results saved independently: {day}', flush=True)
+    print(f'Daily forecasts, results and prospective export saved independently: {day}', flush=True)
 
 
 def write_manifest(s3, bucket, index):
