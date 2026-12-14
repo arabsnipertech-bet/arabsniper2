@@ -71,13 +71,13 @@ jobs:
       - run: pip install requests boto3 ijson==3.6.0
       - name: Find the next closed day requiring verification
         id: plan
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || github.event_name == 'push'
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: python auditor/recover_daily.py plan
       - id: day
-        if: github.event_name != 'schedule' || steps.plan.outputs.date != ''
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run' || steps.plan.outputs.date != ''
         env:
           REQUESTED_DAY: ${{ inputs.date || steps.plan.outputs.date }}
           AUDITOR_STARTED: ${{ github.event.workflow_run.run_started_at }}
