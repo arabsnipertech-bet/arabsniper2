@@ -626,7 +626,8 @@
   }
   if(!last)return null;
   const first=last.first_odd,delta=Number.isFinite(first)&&first>1?100*(last.odd/first-1):null;
-  return {...last,delta_pct:Number.isFinite(last.delta_pct)?last.delta_pct:delta};
+  const contract=last.contract_id??last.source_market_id??last.market_id??row.contract_id??row.source_market_id??row.id;
+  return {...last,...(contract==null?{}:{contract_id:last.contract_id??contract}),delta_pct:Number.isFinite(last.delta_pct)?last.delta_pct:delta};
  }
  function studyHeader(study){
   const teams=['home','away'].map(side=>{
@@ -822,17 +823,22 @@
   const stats=base?'<strong>'+pct(base.probability)+'</strong><small>Poisson prematch · Quota equa '+num(base.fair,2)+' · '+esc(QUALITY[row.quality]||'Stima archiviata')+'</small>':
    '<strong>'+pct(row.statistical_pct)+'</strong><small>'+(row.probability_model===V7?'Quota equa V7':'Quota equa')+' '+num(row.fair_odd,2)+
    ' · '+esc(QUALITY[row.quality]||'Stima archiviata')+'</small>';
-  const prices=observed?'<strong>'+num(observed.odd,2)+'</strong><small>Ultima osservata · prima osservata '+num(observed.first_odd,2)+' · '+signed(observed.delta_pct)+'%</small>':price(row);
-  const priceTime=observed?.quote_observed_at||row.provider_updated_at;
+  const priceTime=observed?.quote_observed_at||row.provider_updated_at||row.quote_observed_at;
   const reading=options.study&&!Number.isFinite((observed||row).oci)?studyObservation(row,options.study,true):null;
   const flow=reading||observed||row;
+  const quoteAsOf=options.study?(Number.isFinite(options.study.now)?options.study.now:
+   Date.parse(options.study.captured_at||options.study.as_of||flow.quote_observed_at)||Date.now()):Date.now();
+  const proof=quoteAudit(flow,quoteAsOf),oci=displayOci(flow);
+  const confirmation=proof.confirmed?oci.label:'Conferma non verificabile · seconda quota omologa sullo stesso contratto e bookmaker non disponibile';
+  const prices=observed?'<strong>'+num(observed.odd,2)+'</strong><small>Ultima osservata · prima osservata '+num(observed.first_odd,2)+
+   (proof.confirmed?' · '+signed(observed.delta_pct)+'%':' · Conferma non verificabile')+'</small>':price(row);
   const comboReference=isCombo(row)&&row.probability_model!==V7;
   const studyFlowLabel=reading||observed?'Ultimo OCI osservato · '+esc(flow.bookmaker||flow.bookmaker_id)+' · '+esc(helpers.timestamp?.(flow.quote_observed_at)||flow.quote_observed_at):'OCI del mercato';
   return '<div class="mx-market-row" role="row"><div class="mx-market-name" role="cell"><b>'+esc(row.label)+'</b>'+(isCombo(row)?'<span class="mx-badge mx-combo-'+tone+'">'+(tone==='active'?'Combo Attiva':tone==='near'?'Sotto soglia · Vicina':row.combo?.policy_id===POLICY?'Sotto soglia':'Dati assenti')+'</span>'+(!comboActive(row)?'<small>'+esc(comboReasons(row))+'</small>':''):options.platinum?'<span class="mx-badge mx-platinum"><strong>PLATINUM</strong></span>':options.marketSignal?'<span class="mx-badge mx-market-signal" title="'+MARKET_SIGNAL_TEXT+'">Radar di Mercato · Solo studio</span>':badge(row))+range+'</div>'+
    '<div role="cell" data-title="Statistica">'+stats+(asian?'<small>Rimborsi inclusi nel valore</small>':'')+'</div>'+
-   '<div role="cell" data-title="Prima → attuale">'+prices+(priceTime?'<small>'+esc(helpers.timestamp?.(priceTime)||priceTime)+'</small>':'')+
+   '<div role="cell" data-title="Prima → attuale">'+prices+freshnessMarkup(flow,quoteAsOf)+
    originBadge(marketOrigin(row,options))+'</div>'+
-   '<div role="cell" data-title="OCI"><b>'+signed(comboReference&&!options.study?row.combo?.over25_ft_oci:displayOci(flow).value)+'</b><small>'+esc(displayOci(flow).label)+' · '+(options.study?studyFlowLabel+' · '+esc(flow.agreeing_books??0)+'/'+esc(flow.paired_books??0)+' operatori concordi'+(comboReference?' · Rif. Over 2,5 FT '+signed(row.combo?.over25_ft_oci):''):comboReference?'Riferimento Over 2,5 FT':esc(row.agreeing_books??0)+'/'+esc(row.paired_books??0)+' operatori concordi')+'</small>'+ociHistory(row,helpers,options.v7)+'</div>'+
+   '<div role="cell" data-title="OCI"><b>'+signed(comboReference&&!options.study?row.combo?.over25_ft_oci:oci.value)+'</b><small>'+esc(confirmation)+' · '+(options.study?studyFlowLabel+' · '+esc(flow.agreeing_books??0)+'/'+esc(flow.paired_books??0)+' operatori concordi'+(comboReference?' · Rif. Over 2,5 FT '+signed(row.combo?.over25_ft_oci):''):comboReference?'Riferimento Over 2,5 FT':esc(row.agreeing_books??0)+'/'+esc(row.paired_books??0)+' operatori concordi')+'</small>'+ociHistory(row,helpers,options.v7)+'</div>'+
    '<div role="cell" data-title="Aggio"><b>'+pct(row.selected_margin_pct)+'</b><small>'+(row.quote_source==='synthetic_combo'?'Massimo sui singoli PT/ST · '+(row.quote_provenance?.component_margins_pct||[]).map(pct).join(' / '):isCombo(row)&&!priced(row)?'Richiede una quota bookmaker':'Book selezionato · Δ '+signed(row.selected_margin_delta_pp)+' pt')+'</small>'+(!isCombo(row)?'<small>Mediana '+pct(row.margin_pct)+'</small>':'')+'</div>'+
    '<div role="cell" data-title="P fair"><b>'+pct(operatorFair(row))+'</b><small>Probabilità senza aggio dello stesso operatore</small></div></div>';
  }
