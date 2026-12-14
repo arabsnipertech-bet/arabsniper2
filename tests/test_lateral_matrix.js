@@ -394,7 +394,7 @@ assert(!/data-(market-signal|platinum|opportunity)-id/.test(partialPanel));
 
 const firstObservation={...priced,odd:2,first_odd:2,delta_pct:0,first_observed_at:'2026-10-31T06:00:00Z',quote_observed_at:'2026-10-31T06:00:00Z'};
 assert(api.movementSignal(firstObservation).includes('Prima rilevazione'));
-assert(api.movementSignal({...firstObservation,quote_observed_at:'2026-10-31T07:00:00Z'}).includes('Invariata'));
+assert(api.movementSignal({...firstObservation,quote_observed_at:'2026-10-31T07:00:00Z'}).includes('Conferma non verificabile'));
 const target=monitoredGoals.find(r=>r.id==='over35_ft');
 const asianBoard=api.quoteBoard([{...target,odd:null,quote_status:'missing'},
  {...target,id:'asian35',spec:{...target.spec,kind:'asian_total'},bookmaker:'Book della linea 3,5',odd:2.88,first_odd:2.75}],{});
