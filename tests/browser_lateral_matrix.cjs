@@ -604,7 +604,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    assert.match(await slot.innerText(),/Profilo storico: BLU · controllo economico separato/);
    assert.match(await slot.innerText(),/EV al prezzo mostrato \+10,2%/);
    await slot.locator('.ck-slot-detail summary').first().click();
-   assert.match(await slot.innerText(),/EV \+10,2%/);
+   assert.match(await slot.locator('.ck-slot-detail').innerText(),/EV al prezzo mostrato \+10,2%/);
    await slot.locator('.ck-slot-detail summary').first().click();
    if(width>=1000){
     assert.equal(await card.locator('..').evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length),1);
