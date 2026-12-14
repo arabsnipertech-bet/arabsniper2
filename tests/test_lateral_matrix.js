@@ -449,7 +449,7 @@ assert(asianBoard.includes('Book della linea 3,5')&&asianBoard.includes('2,88')&
   first_odd:2.4,odd:2.1,delta_pct:-12.5,oci:0,bookmaker:'Nuovo',paired_books:4,agreeing_books:2,
   opportunity:{...decision,eligible:false},platinum:{...platinumDecision,eligible:false}};
  const before=JSON.stringify(r),board=api.quoteBoard([r],{},study);
- for(const t of ['Analisi Statistica di Base','50,0%','Quota equa Poisson <b>2,00','xG medio FT 1,20','tiri in porta medi FT 0,0','&lt;A&gt;','OCI <b>0,0','-12,5%','2/4'])assert(board.includes(t),t);
+ for(const t of ['Analisi Statistica di Base','50,0%','Quota equa Poisson <b>2,00','xG medio FT 1,20','tiri in porta medi FT 0,0','&lt;A&gt;','OCI <b>0,0','Conferma non verificabile','2/4'])assert(board.includes(t),t);
  assert(!board.includes('65,0%'));
  assert(!api.quoteBoard([r],{}).includes('Analisi Statistica di Base'));
  assert.deepEqual(api.poissonEstimate({spec:r.spec,statistical_pct:25}),{probability:25,fair:4});
