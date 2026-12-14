@@ -459,6 +459,7 @@ def restore_v7_priority(storage, bucket, root, day):
     if not index:
         raise ValueError('Private checkpoint required for V7 priority')
     paths = {STATUS, MARKER, STATE, *v7_paths(day).values(), *evidence_paths(day), receipt_path(day),
+             f'auditarchive/prematch_{day}_prospective.jsonl',
              f'auditarchive/prematch_{day}_promo.json'}
     paths.update(day_path(Path('.'), day-timedelta(days=i)).as_posix() for i in range(1, WINDOW))
     selected = paths & index.keys()
