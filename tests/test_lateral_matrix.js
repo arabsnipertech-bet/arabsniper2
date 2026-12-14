@@ -21,7 +21,7 @@ assert.match(currentNegative,/Pareggio 1\/Quota 50,0%/);
 assert.match(currentNegative,/data-ev-state="negative"/);
 const currentPositive=api.triadPriceAudit({source:{odd:2,quote_executable:true,ev:.05},record:{odd:2,ev:.05}}, {tier:'GOLD'},false,null);
 assert.match(currentPositive,/data-ev-state="positive"/);
-assert.match(currentPositive,/EV al prezzo mostrato \\+5,0%/);
+assert(currentPositive.includes('EV al prezzo mostrato +5,0%'));
 const slotAudit=api.triadCandidateAudit({v7:{triad:{},markets:{
  '{"kind":"total","period":"ft","side":"over","line":2.5}':{label:'Over 2,5 FT',odd:2,calibrated:.55,policy_exclusions:['margin_limit']},
  '{"kind":"total","period":"sh","side":"over","line":1.5}':{label:'Over 1,5 ST',odd:null,calibrated:.4},
