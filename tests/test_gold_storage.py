@@ -192,4 +192,8 @@ class Storage(unittest.TestCase):
    publish(s,'test',root)
    self.assertEqual(read_triad_history(s,'test'),before)
 
+ def test_prospective_jsonl_is_allowed_in_private_checkpoints(self):
+  self.assertTrue(allowed('auditarchive/prematch_2026-12-14_prospective.jsonl'))
+  self.assertFalse(allowed('auditarchive/prematch_2026-12-14_prospective.csv'))
+
 if __name__=='__main__':unittest.main()

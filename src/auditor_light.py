@@ -33,9 +33,13 @@ def output(name, value):
 def remote_receipt(index, receipt, day):
     """Trust a saved receipt only while all named evidence pointers still match."""
     hashes = (receipt or {}).get('sha256', {})
+    expected = evidence_paths(day)
+    export = f'auditarchive/prematch_{day}_prospective.jsonl'
+    if export in index:
+        expected.add(export)
     return (isinstance(receipt, dict) and receipt.get('version') == 1
             and receipt.get('date') == str(day) and isinstance(hashes, dict)
-            and hashes.keys() == evidence_paths(day)
+            and hashes.keys() == expected
             and all(index.get(path, {}).get('sha256') == digest for path, digest in hashes.items()))
 
 
@@ -84,7 +88,7 @@ def record_day(root, day, now, progress):
     }
 
 
-def cycle(storage, bucket, root, started, deadline, command_runner, clock):
+def cycle(storage, bucket, root, started, deadline, command_runner, clock, phase_mode='all'):
     """The parent subprocess enforces the total deadline, including storage reads."""
     root = Path(root)
     today = started.astimezone(ROME).date()
@@ -97,9 +101,18 @@ def cycle(storage, bucket, root, started, deadline, command_runner, clock):
             or not isinstance(progress.get('days'), dict)):
         raise ValueError('Invalid lightweight Auditor progress')
     marker = read_store(root/MARKER, {})
-    if (marker.get('scope') == 'v7_daily' and marker.get('status') == 'complete'
-            and marker.get('date') == str(today) and v7_ready(root, today)):
+    certified = (marker.get('scope') == 'v7_daily' and marker.get('status') == 'complete'
+                and marker.get('date') == str(today) and v7_ready(root, today))
+    if phase_mode not in ('all', 'daily', 'secondary'):
+        raise ValueError('Unknown lightweight Auditor phase')
+    if phase_mode == 'secondary':
+        if not certified:
+            raise ValueError('Secondary Auditor phase requires the saved daily V7 certificate')
         output('v7_completed', True)
+    elif certified:
+        output('v7_completed', True)
+        if phase_mode == 'daily':
+            output('date', str(yesterday))
         return 'already_completed'
 
     def phase(*args, end=None):
@@ -112,22 +125,39 @@ def cycle(storage, bucket, root, started, deadline, command_runner, clock):
         write_store(root/PROGRESS, progress)
         publish(storage, bucket, root, checkpoint_only=True, selected_paths=[PROGRESS])
 
-    try:
+    if phase_mode != 'secondary':
+      try:
         ensure_priority(root, today, phase)
-    except (TimeoutError, subprocess.CalledProcessError) as error:
+      except (TimeoutError, subprocess.CalledProcessError) as error:
         if isinstance(error, subprocess.CalledProcessError) and error.returncode != PAUSED_EXIT:
             raise
-        # Frozen inputs have their independent checkpoint. Persist only the
-        # partial status; never certify incomplete results or overwrite feeds.
         progress['priority'] = {'date': str(yesterday), 'status': 'deferred_budget'}
         save_progress()
         print('Daily V7 paused at its budget; only saved evidence is retained', flush=True)
         return 'paused'
-    if not v7_ready(root, today) or verified_evidence(root, yesterday) is None:
+      if not v7_ready(root, today) or verified_evidence(root, yesterday) is None:
         raise ValueError('Daily V7 certification is incomplete')
-    output('v7_completed', True)
-    record_day(root, yesterday, started, progress)
-    save_progress()
+      output('v7_completed', True)
+      record_day(root, yesterday, started, progress)
+      save_progress()
+      if phase_mode == 'daily':
+        progress['cycle_date'] = str(today)
+        progress['recovery'] = {'date': None, 'status': 'deferred_secondary'}
+        write_store(root/LEGACY_STATUS, {'date': str(today), 'status': 'partial_v51_skip',
+                                        'reason': 'legacy_global_rebuild_deferred',
+                                        'evidence_saved': False})
+        write_store(root/PROGRESS, progress)
+        write_store(root/MARKER, {'schema_version': 1, 'status': 'complete', 'scope': 'v7_daily',
+                                 'date': str(today), 'started_at': started.isoformat(),
+                                 'completed_at': clock().isoformat(), 'run_id': os.getenv('GITHUB_RUN_ID'),
+                                 'pending_fixtures': progress['days'][str(yesterday)]['pending_fixtures'],
+                                 'recovery': progress['recovery'], 'legacy_status': 'deferred'})
+        publish(storage, bucket, root, checkpoint_only=True,
+                selected_paths=[PROGRESS, MARKER, LEGACY_STATUS])
+        output('date', str(yesterday))
+        output('v51_status', 'partial_v51_skip')
+        print('Daily V7 certified and checkpointed before secondary recovery work', flush=True)
+        return 'complete'
 
     # Only small receipts are inspected. No global forecast/history restore.
     receipt_paths = {receipt_path(day) for day in recoverable_dates(index, today)} & index.keys()
@@ -183,8 +213,11 @@ def main():
         raise ValueError('Lightweight Auditor requires the protected private production window')
     deadline = min(datetime.fromisoformat(os.environ['AUDITOR_LIGHT_DEADLINE']),
                    datetime.fromisoformat(gate['deadline']), started+WORK_BUDGET)
+    parser = __import__('argparse').ArgumentParser()
+    parser.add_argument('--phase', choices=('all', 'daily', 'secondary'), default='all')
+    args = parser.parse_args()
     result = cycle(client(), os.environ['R2_BUCKET'], Path(__file__).resolve().parents[1],
-                   started, deadline, run_command, lambda: datetime.now(ROME))
+                   started, deadline, run_command, lambda: datetime.now(ROME), args.phase)
     if result == 'paused':
         raise SystemExit(PAUSED_EXIT)
 

@@ -348,8 +348,8 @@ def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: 
         if checkpoint_results is not None:
             checkpoint_results(root, date)
         incomplete = disputes | {fid for fid in fixtures if needs_result(scores.get(fid))}
-        v7_signals = signal_diagnostics(archive_day(root, day, date, now, fetched,
-                                                   incomplete_fixtures=incomplete)['samples'])
+        v7_archive = archive_day(root, day, date, now, fetched, incomplete_fixtures=incomplete)
+        v7_signals = signal_diagnostics(v7_archive['samples'])
         progress(f'costruzione rapporto giornaliero {date}')
         daily = build_daily(day, str(date), now.isoformat(), os.environ.get('GITHUB_SHA'))
         try:
@@ -365,6 +365,9 @@ def settle_day(root, date, now, fetcher=fetch_results, progress=lambda message: 
             results_path.relative_to(root).as_posix(): digest(results_path)}
         daily['selection_studies'] = build_studies(daily)
         daily['v7_signals'] = v7_signals
+        from prospective_export import write_prospective_export
+        daily['prospective_export'] = write_prospective_export(
+            root, date, day, v7_archive, os.environ.get('GITHUB_SHA'))
         excluded = {fid for fid in incomplete - disputes if attempts.get(fid) == 2}
         daily['score_coverage'] = {
             'excluded_after_two_attempts': len(excluded),

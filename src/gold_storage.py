@@ -17,7 +17,7 @@ FAST_DATA = (WEIGHTS, 'data/'+OPENING_SNAPSHOT, 'data/arab_quote_*.json')
 def sha(data): return hashlib.sha256(data).hexdigest()
 def allowed(path):
     if path in ('data/arab_calibration_weights.json', 'data/'+OPENING_SNAPSHOT): return True
-    return path not in PUBLIC and bool(re.fullmatch(r'(data/arab_quote_[a-zA-Z0-9_]+\.json|(auditordata|auditarchive)/prematch_[a-zA-Z0-9_.-]+\.(json|md)|(data|data/private|auditordata|auditarchive)/_audit_parts/[a-f0-9]{64}\.json\.gz)',path))
+    return path not in PUBLIC and bool(re.fullmatch(r'(data/arab_quote_[a-zA-Z0-9_]+\.json|auditordata/prematch_[a-zA-Z0-9_.-]+\.json|auditarchive/prematch_[a-zA-Z0-9_.-]+\.(json|md|jsonl)|(data|data/private|auditordata|auditarchive)/_audit_parts/[a-f0-9]{64}\.json\.gz)',path))
 
 def checkpoint_files(root, verified=None, *, patterns=None):
     """Yield checkpoint files without retaining the historical archive in memory."""
@@ -343,11 +343,15 @@ def checkpoint_results(storage, bucket, root, day):
     if verified_evidence(root, day) is None:
         raise ValueError('Unverified daily results')
     paths = evidence_paths(day) | {receipt_path(day)}
+    daily = read_store(Path(root)/f'auditarchive/prematch_{day}_daily.json', {})
+    export = (daily.get('prospective_export') or {}).get('path') if isinstance(daily, dict) else None
+    if isinstance(export, str) and (Path(root)/export).is_file():
+        paths.add(export)
     promo = f'auditarchive/prematch_{day}_promo.json'
     if (Path(root)/promo).is_file():
         paths.add(promo)
     publish(storage, bucket, root, checkpoint_only=True, selected_paths=sorted(paths))
-    print(f'Daily forecasts and results saved independently: {day}', flush=True)
+    print(f'Daily forecasts, results and prospective export saved independently: {day}', flush=True)
 
 
 def write_manifest(s3, bucket, index):
@@ -459,6 +463,7 @@ def restore_v7_priority(storage, bucket, root, day):
     if not index:
         raise ValueError('Private checkpoint required for V7 priority')
     paths = {STATUS, MARKER, STATE, *v7_paths(day).values(), *evidence_paths(day), receipt_path(day),
+             f'auditarchive/prematch_{day}_prospective.jsonl',
              f'auditarchive/prematch_{day}_promo.json'}
     paths.update(day_path(Path('.'), day-timedelta(days=i)).as_posix() for i in range(1, WINDOW))
     selected = paths & index.keys()

@@ -25,13 +25,31 @@ def read_receipt(root, day):
     return receipt
 
 
+def _prospective_export(root, day):
+    root = Path(root)
+    daily = read_store(root / f'auditarchive/prematch_{day}_daily.json', {})
+    manifest = daily.get('prospective_export') if isinstance(daily, dict) else None
+    if not isinstance(manifest, dict):
+        return None
+    expected = f'auditarchive/prematch_{day}_prospective.jsonl'
+    if manifest.get('path') != expected or not isinstance(manifest.get('sha256'), str):
+        return None
+    return expected, manifest['sha256']
+
+
 def verified_evidence(root, day):
     receipt = read_receipt(root, day)
     paths = evidence_paths(day)
+    root = Path(root)
+    optional = _prospective_export(root, day)
+    if optional:
+        path, expected_hash = optional
+        if not (root/path).is_file() or digest(root/path) != expected_hash:
+            return None
+        paths.add(path)
     hashes = (receipt or {}).get('sha256', {})
     if not isinstance(hashes, dict) or hashes.keys() != paths:
         return None
-    root = Path(root)
     if any(not (root/path).is_file() or hashes[path] != digest(root/path) for path in paths):
         return None
     return receipt
@@ -39,8 +57,15 @@ def verified_evidence(root, day):
 
 def seal_evidence(root, day, now, fixtures, scores, pending):
     root = Path(root)
+    paths = evidence_paths(day)
+    optional = _prospective_export(root, day)
+    if optional:
+        path, expected_hash = optional
+        if not (root/path).is_file() or digest(root/path) != expected_hash:
+            raise ValueError('Prospective export does not match the daily report manifest')
+        paths.add(path)
     receipt = {'version': 1, 'date': str(day), 'checked_at': now.isoformat(),
-               'sha256': {path: digest(root/path) for path in sorted(evidence_paths(day))},
+               'sha256': {path: digest(root/path) for path in sorted(paths)},
                'fixtures': {fid: {'kickoff': kickoff, 'result': scores.get(fid), 'pending': fid in pending}
                             for fid, kickoff in sorted(fixtures.items())},
                'pending_fixtures': len(pending)}

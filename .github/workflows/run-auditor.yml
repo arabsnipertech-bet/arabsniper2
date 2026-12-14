@@ -39,7 +39,7 @@ jobs:
     needs: admission
     if: needs.admission.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     # Final checkpoint mutex; the runner also enforces an absolute 05:30 cutoff.
     concurrency:
       group: arabsniper-quote-data-writer
@@ -63,18 +63,36 @@ jobs:
           python-version: '3.11'
       - name: Install archive and storage dependencies
         run: pip install requests boto3 ijson==3.6.0
-      - name: Run and publish the daily Auditor
-        id: nightly
-        run: python src/nightly_auditor.py
+      - name: Certify and checkpoint the daily V7 report
+        id: daily
+        run: python src/nightly_auditor.py --phase daily
+      - name: Attach the daily certification before secondary work
+        if: steps.daily.outputs.v7_completed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: auditor-v7-${{ steps.daily.outputs.date }}
+          path: |
+            auditarchive/prematch_${{ steps.daily.outputs.date }}_daily.json
+            auditarchive/prematch_${{ steps.daily.outputs.date }}_daily.md
+            auditarchive/prematch_${{ steps.daily.outputs.date }}_results.json
+            auditarchive/prematch_${{ steps.daily.outputs.date }}_v7.json
+            auditarchive/prematch_${{ steps.daily.outputs.date }}_prospective.jsonl
+            auditarchive/prematch_${{ steps.daily.outputs.date }}_v7_evidence.json
+          if-no-files-found: error
+          retention-days: 90
       - name: Record verified daily Auditor completion
-        if: steps.nightly.outputs.completed == 'true'
-        run: echo "Daily V7 forecasts, results and learning verified in the published checkpoint; historical recovery and V5.1 status remain separate."
+        if: steps.daily.outputs.completed == 'true'
+        run: echo "Daily V7 forecasts, results, deduplicated export and certification saved before secondary work."
+      - name: Run deferred secondary historical recovery
+        id: secondary
+        if: steps.daily.outputs.v7_completed == 'true'
+        run: python src/nightly_auditor.py --phase secondary
       - name: Record the independent V7 checkpoint
-        if: always() && steps.nightly.outputs.v7_completed == 'true'
-        run: echo "V7 results, daily report and learning state verified in the published checkpoint." >> "$GITHUB_STEP_SUMMARY"
+        if: always() && steps.daily.outputs.v7_completed == 'true'
+        run: echo "V7 report, results and prospective audit export were certified and attached before secondary historical recovery." >> "$GITHUB_STEP_SUMMARY"
       - name: Record the legacy skip
-        if: always() && steps.nightly.outputs.v51_status == 'partial_v51_skip'
+        if: always() && steps.daily.outputs.v51_status == 'partial_v51_skip'
         run: echo "V5.1 skipped within its bounded window. The V7 checkpoint was saved independently." >> "$GITHUB_STEP_SUMMARY"
       - name: Record saved partial progress
-        if: steps.nightly.outputs.paused == 'true'
+        if: steps.daily.outputs.paused == 'true'
         run: echo "Auditor paused at its work budget. Only previously published blocks are retained; no full daily completion is claimed."

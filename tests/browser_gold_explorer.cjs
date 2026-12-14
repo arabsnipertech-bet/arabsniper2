@@ -193,7 +193,12 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   assert.deepEqual(await page.locator('#results .mx-market-gap').first().evaluate(el=>{const s=getComputedStyle(el);return [s.fontSize,s.fontWeight,s.padding,s.borderTopWidth]}),['13px','700','3px 8px','1px']);
   assert.equal(await page.locator('#results .mx-market-gap[data-tone="neutral"]').innerText(),'vs Mercato —');
  }
- const below={...samples[0],odd:2,probability:.49,ev:-.02,ev_low:null,quote_usable:true,
+ const below={...samples[0],tier:'GOLD',selected_qualification:{tier:'GOLD'},odd:2,probability:.49,ev:-.02,ev_low:null,quote_usable:true,
+  bookmaker:'Book QA',bookmaker_id:'book-a',first_bookmaker_id:'book-a',last_bookmaker_id:'book-a',
+  contract_id:'total-ft-over-25',first_contract_id:'total-ft-over-25',last_contract_id:'total-ft-over-25',
+  first_odd:2.1,first_observed_at:'2026-11-17T04:00:00Z',quote_observed_at:'2026-11-17T04:40:00Z',
+  quote:{bookmaker:'Book QA',bookmaker_id:'book-a',contract_id:'total-ft-over-25',
+   first_odd:2.1,first_observed_at:'2026-11-17T04:00:00Z',odd:2,quote_observed_at:'2026-11-17T04:40:00Z'},
   selected_market_fair_pct:50/1.07,
   selection_facts:{...samples[0].selection_facts,margin_pct:7}};
  currentOverride={pages:[add({version:1,rows:[below]})],count:1,generated_at:new Date(now).toISOString()};
@@ -206,6 +211,17 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   assert.equal(await card.locator('.mx-market-gap').getAttribute('data-tone'),'amber');
   assert.equal(await card.locator('.mx-price-gap').innerText(),'vs Pareggio -1,0 pp · soglia 50,0%');
   assert.equal(await card.locator('[data-margin-friction]').innerText(),'Aggio 7,0% · oltre 6,5%');
+  const quoteAudit=card.locator('.selection-quote-audit');
+  assert.match(await quoteAudit.innerText(),/Book QA.*Età quota 5h 20m.*Movimento confermato/);
+  assert.equal(await quoteAudit.getAttribute('data-quote-age'),'320');
+  assert(await quoteAudit.evaluate(el=>el.classList.contains('is-stale')));
+  const profile=card.locator('.selection-price-audit');
+  assert.equal(await profile.getAttribute('data-ev-state'),'negative');
+  assert.match(await profile.innerText(),/Profilo storico accreditato: GOLD/);
+  const profileText=await profile.innerText();
+  assert(profileText.includes('EV corrente al prezzo mostrato'));
+  assert(profileText.includes('-2,0%'));
+  assert(profileText.includes('Pareggio 1/Quota 50,0%'));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Price signals fit Explorer at '+width);
  }
  assert.deepEqual(errors,[]);

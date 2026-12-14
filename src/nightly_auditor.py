@@ -188,7 +188,7 @@ def run_legacy(root, clock=lambda: datetime.now(ROME), command_runner=run_comman
     return 'complete'
 
 
-def run(root, clock=lambda: datetime.now(ROME), command_runner=run_command, recovery_date=None):
+def run(root, clock=lambda: datetime.now(ROME), command_runner=run_command, recovery_date=None, phase='all'):
     if os.getenv('AUDITOR_MODE') == 'legacy':
         return run_legacy(root, clock, command_runner, recovery_date)
     from auditor_light import WORK_BUDGET, PAUSED_EXIT
@@ -202,7 +202,10 @@ def run(root, clock=lambda: datetime.now(ROME), command_runner=run_command, reco
     previous = os.environ.get('AUDITOR_LIGHT_DEADLINE')
     os.environ['AUDITOR_LIGHT_DEADLINE'] = deadline.isoformat()
     try:
-        command_runner(Path(root), [sys.executable, 'src/auditor_light.py'], deadline, clock)
+        command = [sys.executable, 'src/auditor_light.py']
+        if phase != 'all':
+            command.extend(['--phase', phase])
+        command_runner(Path(root), command, deadline, clock)
     except TimeoutError:
         print('Lightweight Auditor budget reached; only published blocks are retained', flush=True)
         return 'paused'
@@ -225,8 +228,9 @@ def main(argv=()):
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument('--recovery-date')
+    parser.add_argument('--phase', choices=('all', 'daily', 'secondary'), default='all')
     args = parser.parse_args(argv)
-    result = run(Path(__file__).resolve().parents[1], recovery_date=args.recovery_date)
+    result = run(Path(__file__).resolve().parents[1], recovery_date=args.recovery_date, phase=args.phase)
     # The external watchdog must distinguish a skipped admission from a real
     # published completion. Emit proof only after the runner verified it.
     if result not in ('complete', 'already_completed', 'paused', 'outside_audit_window'):

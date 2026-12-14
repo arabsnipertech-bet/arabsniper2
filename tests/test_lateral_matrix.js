@@ -1,5 +1,40 @@
 const assert=require('node:assert/strict');
 const api=require('../web/lateral-matrix.js');
+const auditNow=Date.parse('2026-12-14T12:00:00Z');
+const pairedQuote={odd:2,first_odd:2.1,bookmaker:'Book QA',bookmaker_id:'book-a',
+ first_bookmaker_id:'book-a',last_bookmaker_id:'book-a',source_market_id:'total-ft-over-25',
+ first_observed_at:'2026-12-14T05:00:00Z',quote_observed_at:'2026-12-14T06:40:00Z'};
+const quoteProof=api.quoteAudit(pairedQuote,auditNow);
+assert.equal(quoteProof.confirmed,true);
+assert.equal(quoteProof.age,'5h 20m');
+assert.equal(quoteProof.stale,true);
+assert.equal(api.quoteAudit({...pairedQuote,last_bookmaker_id:'book-b'},auditNow).confirmed,false);
+assert.match(api.freshnessMarkup(pairedQuote,auditNow),/data-quote-age="320"/);
+assert.match(api.freshnessMarkup(pairedQuote,auditNow),/is-stale/);
+const confirmedMovement=api.movementSignal({...pairedQuote,delta_pct:10},true);
+assert.match(confirmedMovement,/data-movement-confirmation="verified"/);
+assert.match(confirmedMovement,/Salita/);
+assert.match(api.freshnessMarkup(pairedQuote,auditNow),/Movimento confermato/);
+assert.match(api.movementSignal({...pairedQuote,first_observed_at:null,delta_pct:10},true),/Conferma non verificabile/);
+const currentNegative=api.triadPriceAudit({source:{odd:2,quote_executable:true,ev:-.05},
+ record:{odd:2,ev:-.05}}, {tier:'GOLD'},false,null);
+assert.match(currentNegative,/Profilo storico accreditato: GOLD/);
+assert.match(currentNegative,/EV al prezzo mostrato -5,0%/);
+assert.match(currentNegative,/Pareggio 1\/Quota 50,0%/);
+assert.match(currentNegative,/data-ev-state="negative"/);
+const currentPositive=api.triadPriceAudit({source:{odd:2,quote_executable:true,ev:.05},record:{odd:2,ev:.05}}, {tier:'GOLD'},false,null);
+assert.match(currentPositive,/data-ev-state="positive"/);
+assert(currentPositive.includes('EV al prezzo mostrato +5,0%'));
+const slotAudit=api.triadCandidateAudit({v7:{triad:{},markets:{
+ '{"kind":"total","period":"ft","side":"over","line":2.5}':{label:'Over 2,5 FT',odd:2,calibrated:.55,policy_exclusions:['margin_limit']},
+ '{"kind":"total","period":"sh","side":"over","line":1.5}':{label:'Over 1,5 ST',odd:null,calibrated:.4},
+ '{"kind":"btts","period":"ft","side":"yes"}':{label:'GG FT',odd:2,calibrated:.5}
+}}},'most_probable');
+assert.match(slotAudit,/data-v7-candidate-count="3"/);
+assert.match(slotAudit,/data-v7-comparable-count="2"/);
+assert.match(slotAudit,/paletto/);
+assert.match(slotAudit,/prezzo assente/);
+
 // A changed whitelist cannot be shipped under an already cached script URL.
 const fs=require('node:fs'),{createHash}=require('node:crypto');
 const releaseHtml=fs.readFileSync('web/gold-dashboard-live.html','utf8');
@@ -69,10 +104,11 @@ assert.equal(api.bestOpportunity([{...high,opportunity:{...decision,policy_id:'g
 assert.equal(api.bestOpportunity([{...priced,odd:4.2,opportunity:{...decision,odds_max:5.5}}]),null);
 assert(api.opportunityPanel([{...priced,odd:150}]).includes('Nessuna proposta supera i criteri'));
 assert(api.opportunityPanel([priced]).includes('Convergenza di Trend'));
-assert(api.movementSignal({...priced,delta_pct:-10}).includes('mx-net-red'));
-assert(api.movementSignal({...priced,delta_pct:5}).includes('↑ +5,0%'));
-assert(api.movementSignal({...priced,delta_pct:1}).includes('mx-net-green'));
-assert(api.movementSignal({...priced,delta_pct:10,quote_status:'stale'}).includes('Storico assente'));
+const verifiedPriced={...priced,first_odd:2.2,bookmaker_id:'book-a',first_bookmaker_id:'book-a',last_bookmaker_id:'book-a',source_market_id:'total-ft-over-25',first_observed_at:'2026-12-14T05:00:00Z',quote_observed_at:'2026-12-14T06:00:00Z'};
+assert(api.movementSignal({...verifiedPriced,delta_pct:-10}).includes('mx-net-red'));
+assert(api.movementSignal({...verifiedPriced,delta_pct:5}).includes('↑ +5,0%'));
+assert(api.movementSignal({...verifiedPriced,delta_pct:1}).includes('mx-net-green'));
+assert(api.movementSignal({...verifiedPriced,delta_pct:10,quote_status:'stale'}).includes('Storico assente'));
 const cell=api.quoteCell({...priced,first_odd:2.2,delta_pct:-9.09,margin_pct:4,oci:55},'1 · Casa');
 assert(cell.includes('Prima osservata'));assert(cell.includes('Attuale'));assert(cell.includes('2,20'));assert(cell.includes('OCI'));assert(cell.includes('Aggio'));
 assert(api.opportunityPanel([priced,asian]).includes('MIGLIOR VALORE STIMATO'));
@@ -364,8 +400,8 @@ assert(!partialPanel.includes('In attesa di quote'));
 assert(!/data-(market-signal|platinum|opportunity)-id/.test(partialPanel));
 
 const firstObservation={...priced,odd:2,first_odd:2,delta_pct:0,first_observed_at:'2026-10-31T06:00:00Z',quote_observed_at:'2026-10-31T06:00:00Z'};
-assert(api.movementSignal(firstObservation).includes('Prima rilevazione'));
-assert(api.movementSignal({...firstObservation,quote_observed_at:'2026-10-31T07:00:00Z'}).includes('Invariata'));
+assert(api.movementSignal(firstObservation).includes('Conferma non verificabile'));
+assert(api.movementSignal({...firstObservation,quote_observed_at:'2026-10-31T07:00:00Z'}).includes('Conferma non verificabile'));
 const target=monitoredGoals.find(r=>r.id==='over35_ft');
 const asianBoard=api.quoteBoard([{...target,odd:null,quote_status:'missing'},
  {...target,id:'asian35',spec:{...target.spec,kind:'asian_total'},bookmaker:'Book della linea 3,5',odd:2.88,first_odd:2.75}],{});
@@ -413,7 +449,7 @@ assert(asianBoard.includes('Book della linea 3,5')&&asianBoard.includes('2,88')&
   first_odd:2.4,odd:2.1,delta_pct:-12.5,oci:0,bookmaker:'Nuovo',paired_books:4,agreeing_books:2,
   opportunity:{...decision,eligible:false},platinum:{...platinumDecision,eligible:false}};
  const before=JSON.stringify(r),board=api.quoteBoard([r],{},study);
- for(const t of ['Analisi Statistica di Base','50,0%','Quota equa Poisson <b>2,00','xG medio FT 1,20','tiri in porta medi FT 0,0','&lt;A&gt;','OCI <b>0,0','-12,5%','2/4'])assert(board.includes(t),t);
+ for(const t of ['Analisi Statistica di Base','50,0%','Quota equa Poisson <b>2,00','xG medio FT 1,20','tiri in porta medi FT 0,0','&lt;A&gt;','OCI <b>0,0','Conferma non verificabile','2/4'])assert(board.includes(t),t);
  assert(!board.includes('65,0%'));
  assert(!api.quoteBoard([r],{}).includes('Analisi Statistica di Base'));
  assert.deepEqual(api.poissonEstimate({spec:r.spec,statistical_pct:25}),{probability:25,fair:4});
@@ -421,7 +457,7 @@ assert(asianBoard.includes('Book della linea 3,5')&&asianBoard.includes('2,88')&
  assert.equal(api.poissonEstimate({spec:{kind:'asian_total',line:2.25},statistical_pct:50,fair_odd:1.72}).fair,1.72);
  assert.equal(api.poissonEstimate({spec:{kind:'handicap',line:.25},statistical_pct:50}).fair,null);
  const snapshot={first_odd:2.4,odd:2.04,oci:32,first_observed_at:'2026-10-31T08:00:00+01:00',quote_observed_at:at,
-  provider_updated_at:at,bookmaker:'Archivio',paired_books:6,agreeing_books:4,speed_pp_per_hour:1.2,fair_delta_pp:1.4};
+  provider_updated_at:at,bookmaker:'Archivio',bookmaker_id:'archive-book',source_market_id:'total-ft-over-25',paired_books:6,agreeing_books:4,speed_pp_per_hour:1.2,fair_delta_pp:1.4};
  const stale={...r,odd:null,oci:null,quote_status:'stale',cached_quote:snapshot};
  const stored=api.quoteCell(stale,'Over 2,5 FT',{},study);
  for(const t of ['Ultima osservata','Ultimo OCI osservato','+32,0','-15,0%','4/6','Archivio',at,'Flusso storico','1,2 pp/ora'])assert(stored.includes(t),t);
@@ -590,8 +626,8 @@ assert.equal(api.displayOci({...oneBook,selected_movement:null}).value,null);
 assert.equal(api.displayOci({...oneBook,quote_source:'synthetic_combo'}).value,null);
 const invalid=structuredClone(oneBook);invalid.selected_movement.observed_to=invalid.selected_movement.observed_from;
 assert.equal(api.displayOci(invalid).value,null);
-assert(api.quoteCell(oneBook,'Test').includes('Singolo bookmaker'));
-assert(api.marketRow({...oneBook,spec:{kind:'total'},label:'Test'}).includes('Singolo bookmaker'));
+assert(api.quoteCell(oneBook,'Test').includes('Conferma non verificabile'));
+assert(api.marketRow({...oneBook,spec:{kind:'total'},label:'Test'}).includes('Conferma non verificabile'));
 assert.equal(JSON.stringify(oneBook),frozen);
 console.log('PASS matrix single-book OCI: cached history, zero, sign, invalid history, multi-book parity, table, quote panel and immutability');
 
@@ -631,7 +667,7 @@ const triadMatch={fixture:{fixture_id:'701',kickoff:triadStart},multimarket:{mat
 const triadHtml=api.card(triadMatch,{});
 assert.equal((triadHtml.match(/data-v7-slot=/g)||[]).length,3);
 assert.equal((triadHtml.match(/data-mx-origin-tooltip=/g)||[]).length,0,'Cards keep numerical evidence; the audit origin stays in the saved payload');
-for(const label of ['● GOLD','Over 1,5 ST','[2° TEMPO]','54,0%','EV +13,4%'])
+for(const label of ['● GOLD','Over 1,5 ST','[2° TEMPO]','54,0%','EV al prezzo mostrato +13,4%'])
  assert(triadHtml.includes(label),label);
 assert.match(triadHtml,/data-origin="PREVALENZA_CAMPO"/);
 assert(triadHtml.includes('📊 Prevalenza Campo'));
