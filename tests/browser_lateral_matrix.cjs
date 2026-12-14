@@ -456,7 +456,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    await detail.locator('summary').first().click();
    const candidateAudit=detail.locator('.mx-candidate-audit');
    await candidateAudit.locator('details > summary').click();
-   assert.match(await candidateAudit.innerText(),/candidate slot[\\s\\S]*paletto[\\s\\S]*prezzo assente/);
+   assert.match(await candidateAudit.innerText(),/candidate slot[\s\S]*paletto[\s\S]*prezzo assente/);
    assert(await candidateAudit.evaluate(el=>el.scrollWidth<=el.clientWidth||el.scrollWidth<=el.parentElement.clientWidth));
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Audit detail fits '+width);
    await detail.locator('summary').first().click();
