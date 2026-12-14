@@ -144,9 +144,10 @@ jobs:
         id: refresh
         env:
           EVENT_NAME: ${{ github.event_name }}
+          FAST_SCOPE: ${{ steps.fast_guard.outputs.scope }}
         run: |
           mode=full
-          if [ "$EVENT_NAME" = push ]; then
+          if [ "$EVENT_NAME" = push ] && [ "$FAST_SCOPE" != ranked_release ]; then
             # Compare with deployed main's first parent, including two-parent merges.
             mode=$(git diff --name-only HEAD^1 HEAD | python src/refresh_opportunities.py --classify-push)
           fi
@@ -171,10 +172,11 @@ jobs:
           python -c "import os; from datetime import datetime,timezone; open(os.environ['GITHUB_ENV'],'a').write('EXPLORER_SCAN_STARTED_AT='+datetime.now(timezone.utc).isoformat()+'\n')"
           python src/3appdays_runner.py --fast --fast-scope "$FAST_SCOPE" --fast-slot "$FAST_SLOT"
 
-      # Code releases migrate saved boards to the active policy. The normal
-      # Fast runner already builds boards for the dates it collects.
+      # Only refit collected dates. Replaying a different board cannot confirm its prices.
       - name: Refresh saved scan days to the active Gold policy (zero API calls)
         if: steps.fast_guard.outputs.run == 'true' && github.event_name == 'push'
+        env:
+          GOLD_RELEASE_REFRESH: ${{ steps.refresh.outputs.mode }}
         run: python src/refresh_opportunities.py
 
       - name: Preserve legacy model comparison archive
@@ -198,7 +200,7 @@ jobs:
         # Gold decisions and both shadow variants are frozen before publication.
         run: |
           if [ "$EVENT_NAME" = push ]; then
-            python src/audit_journal.py capture
+            python src/audit_journal.py capture --release
           else
             python src/audit_journal.py capture --fast
           fi

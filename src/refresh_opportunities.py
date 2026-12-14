@@ -159,7 +159,7 @@ def refresh_day(day, state, as_of):
     for match in day.get('matches', []):
         meta, a = match.get('fixture') or {}, match.get('multimarket') or {}
         kickoff = stamp(meta.get('kickoff'))
-        if (a.get('model_id') != MODEL_ID or not kickoff or kickoff <= now or
+        if (a.get('model_id') != MODEL_ID or meta.get('data_freshness') == 'preserved' or not kickoff or kickoff <= now or
                 meta.get('status_short') not in ('NS', 'TBD') or meta.get('result')): continue
         matrix = a.setdefault('matrix', {})
         # Save the published choice before repricing can expire its quote.
@@ -216,9 +216,17 @@ def main(directory='data'):
     refreshed, counters = {}, {}
     import os
     fast = os.getenv('ARAB_FAST_TWO_DAYS') == '1'
-    retain_third = fast and os.getenv('GITHUB_EVENT_NAME') != 'push'
-    for path in sorted(directory.glob('arab_quote_day[1-2].json' if retain_third else 'arab_quote_day[1-3].json')):
+    dashboard_path = directory/'arab_quote_dashboard.json'
+    dashboard = read_store(dashboard_path)
+    mode = os.getenv('GOLD_RELEASE_REFRESH')
+    collected = set(dashboard['fast_scan']['collected_dates']) if fast and mode == 'full' else None
+    retain_third = fast and (mode == 'cached' or os.getenv('GITHUB_EVENT_NAME') != 'push')
+    preserved = {}
+    for path in sorted(directory.glob('arab_quote_day[1-3].json')):
         day = read_store(path)
+        if (collected is not None and day['date'] not in collected) or (retain_third and path.name == 'arab_quote_day3.json'):
+            preserved[day['date']] = day
+            continue
         before_selection = selection_coverage(day, as_of)
         count = refresh_day(day, state, as_of)
         print('Prematch selection availability '+str(day.get('date'))+': '+str(
@@ -292,20 +300,13 @@ def main(directory='data'):
         counters[path.name]['radar_goal_quote_coverage'] = dict(coverage)
         print(f'{path.name}: {counters[path.name]}; policy {policy_version}; API calls: 0', flush=True)
     if not refreshed: raise RuntimeError('No day files restored; refusing publication')
-    dashboard_path = directory/'arab_quote_dashboard.json'
-    dashboard = read_store(dashboard_path)
-    # Rebuild from the authoritative day files: no stale fallback day can leak
-    # an excluded competition or an old recommendation into the dashboard.
-    if retain_third:
-        for saved in dashboard.get('days', [])[2:3]:
-            if saved.get('date'):
-                refreshed.setdefault(saved['date'], saved)
-    dashboard['days'] = sorted(refreshed.values(), key=lambda d: d['date'])
+    dashboard['days'] = sorted([*refreshed.values(), *preserved.values()], key=lambda d: d['date'])
     dashboard['updated_at'] = as_of
     from adaptive_calibration import calibration_status
     from v7_probability import VERSION
     dashboard['calibration_status'] = calibration_status(as_of=as_of)
-    dashboard['opportunity_refresh'] = {'policy_id': policy_version, 'at': as_of, 'api_calls': 0, 'days': counters}
+    dashboard['opportunity_refresh'] = {'policy_id': policy_version, 'at': as_of, 'api_calls': 0, 'days': counters,
+        'refreshed_dates': sorted(refreshed), 'preserved_dates': {date: 'outside_scan_scope' for date in preserved}}
     dashboard.setdefault('method', {}).setdefault('user_policy', {}).update(
         competition_policy=SCOPE_ID, universal_observation=False, romania_allowed=True,
         goals_only_proposals=not empirical_active(as_of), drought_probability_bonus=0)

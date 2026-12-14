@@ -240,11 +240,37 @@ class GoldV61(unittest.TestCase):
             self.assertTrue(all(d['v7_complete_triads_with_motivation']==0 and d['active_fixtures']==1
                                 for d in dashboard['opportunity_refresh']['days'].values()))
 
-    def test_fast_scan_refreshes_later_tabs_after_full_collection_too(self):
-        workflow=Path('.github/workflows/fast_scan.yml').read_text()
-        step=next(part for part in workflow.split('      - name: ') if 'run: python src/refresh_opportunities.py\n' in part)
-        self.assertIn("if: steps.fast_guard.outputs.run == 'true'",step)
-        self.assertNotIn('steps.refresh.outputs.mode',step,'Every full Fast must also migrate days 3-5')
+    def test_release_preserves_a_board_and_its_audit_outside_collected_dates(self):
+        from audit_journal import capture_policies
+        from audit_storage import read_store, write_store
+        from refresh_opportunities import main
+        dates = ['2026-12-14', '2026-12-15', '2026-12-16']
+        for mode in ('full', 'cached'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                data = root/'data'
+                data.mkdir()
+                for i, day in enumerate(dates, 1):
+                    match = {'fixture': {'fixture_id': str(i), 'kickoff': day+'T20:00:00Z', 'status_short': 'NS',
+                                         'scan_attempted_at': dates[0]+'T03:00:00Z'},
+                             'multimarket': {'model_id': 'example', 'matrix': {'rows': [{'odd': 2.1}]}}}
+                    write_store(data/f'arab_quote_day{i}.json', {'date': day, 'matches': [match]})
+                third = data/'arab_quote_day3.json'
+                original = third.read_bytes()
+                write_store(data/'arab_quote_state.json', {})
+                write_store(data/'arab_quote_dashboard.json', {'fast_scan': {'collected_dates': dates[:2]}})
+                env = {'GITHUB_EVENT_NAME': 'push', 'ARAB_FAST_TWO_DAYS': '1', 'GOLD_RELEASE_REFRESH': mode}
+                with patch.dict('os.environ', env), patch('refresh_opportunities.refresh_day', return_value=0):
+                    main(data)
+                    dashboard = read_store(data/'arab_quote_dashboard.json')
+                    refresh = dashboard['opportunity_refresh']
+                    self.assertEqual(refresh['preserved_dates'], {dates[2]: 'outside_scan_scope'})
+                    self.assertEqual(third.read_bytes(), original)
+                    self.assertEqual(dashboard['days'][2], read_store(third))
+                    self.assertFalse((data/'arab_quote_selections_day3.json').exists())
+                    paths = capture_policies(root, dates[0]+'T16:00:00Z', dates=set(refresh['refreshed_dates']))
+                    self.assertEqual({r['fixture']['fixture_id'] for p in paths
+                                      for r in read_store(p)['analysis_updates'].values()}, {'1', '2'})
 
     def test_release_seals_day_three_but_regular_fast_freezes_only_collected_dates(self):
         from audit_journal import capture_policies

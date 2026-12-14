@@ -8,7 +8,7 @@ from pathlib import Path
 
 from audit_storage import atomic_bytes, read_store, write_store
 from fast_schedule import (AFTERNOON, DAY_COUNT, EXTENDED, FORCED, HALF_HOUR, INTERVAL,
-                           ON_HOUR, ORDINARY, explicit_slot, latest_slot, slots)
+                           ON_HOUR, ORDINARY, RANKED_RELEASE, explicit_slot, latest_slot, slots)
 from night_scan_guard import TZ, timestamp, valid_window, window
 
 MARKER = 'data/arab_quote_fast_status.json'
@@ -127,6 +127,27 @@ def record_completion(root, requested_at, now=None):
     return done
 
 
+def third_day_needs_quote_migration(root, now):
+    """Only a genuine provider read can migrate a legacy priced board."""
+    from v7_ranked import active
+    dates = window(now)
+    if not active(now.isoformat()) or receipts(root).get(RANKED_RELEASE, {}).get('dates') == dates:
+        return False
+    day = read_store(Path(root) / 'data/arab_quote_day3.json', {})
+    if day.get('date') != dates[2]:
+        return False
+    for match in day.get('matches', []):
+        fixture = match.get('fixture') or {}
+        if fixture.get('status_short') not in ('NS', 'TBD') or fixture.get('result'):
+            continue
+        matrix = (match.get('multimarket') or {}).get('matrix') or {}
+        rows = matrix.get('rows') or []
+        if rows and not any(row.get('quote_attempted_at') for row in rows):
+            if any(row.get('odd') or row.get('last_odd') or row.get('first_odd') for row in rows):
+                return True
+    return False
+
+
 def plan(root, now, event, schedule, scope, requested_slot, *, created=None):
     slot = None
     if event == 'schedule':
@@ -136,6 +157,9 @@ def plan(root, now, event, schedule, scope, requested_slot, *, created=None):
         slot = latest_slot(created, scope, schedule)
         if slot is None or slot.date() != now.astimezone(TZ).date():
             return False, scope, None, 'scheduled_date_expired'
+    elif event == 'push' and scope == ORDINARY and third_day_needs_quote_migration(root, now):
+        # This is a data-format migration, independent of the scheduled two-day slots.
+        return True, RANKED_RELEASE, None, 'third_day_needs_provider_read'
     elif requested_slot:
         slot = explicit_slot(requested_slot, scope, now)
     elif scope != FORCED:

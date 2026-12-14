@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import fast_scan_guard as guard
 from gold_storage import FAST_DATA, GOLD, publish, restore, restore_fast
-from fast_schedule import AFTERNOON, EXTENDED, FORCED, ON_HOUR, ORDINARY, latest_slot, slots
+from fast_schedule import AFTERNOON, EXTENDED, FORCED, ON_HOUR, ORDINARY, RANKED_RELEASE, latest_slot, slots
 
 START = '2026-10-30T09:05:00+01:00'
 FINISH = '2026-10-30T09:45:00+01:00'
@@ -31,7 +31,7 @@ def feeds(root, scope=ORDINARY, start=START, finish=FINISH):
     (folder / 'arab_quote_run_state.json').write_text(json.dumps({
         'mode': 'fast', 'status': 'ok', 'returncode': 0, 'started_at': start, 'generated_at': finish,
         'fast_scope': scope, 'days': len(dates),
-        'fast_slot': latest_slot(guard.timestamp(start), scope).isoformat() if scope != FORCED else None}))
+        'fast_slot': latest_slot(guard.timestamp(start), scope).isoformat() if scope not in (FORCED, RANKED_RELEASE) else None}))
     (folder / 'arab_quote_dashboard.json').write_text(json.dumps({'fast_scan': {
         'scope': scope, 'planned_at': start, 'dates': dates, 'collected_dates': dates, 'reused_dates': []}}))
 
@@ -147,6 +147,30 @@ class FastGuardTests(unittest.TestCase):
             self.assertTrue(plan('workflow_dispatch', FORCED)[0])
             self.assertFalse(guard.plan(root, NOW+timedelta(days=1), 'schedule', ON_HOUR,
                                         ORDINARY, None, created=NOW)[0])
+
+    def test_legacy_third_day_gets_one_real_collection_only_on_release(self):
+        started = '2026-12-14T18:00:00+01:00'
+        finished = '2026-12-14T18:15:00+01:00'
+        now = guard.timestamp(finished)
+        with tempfile.TemporaryDirectory() as root:
+            data = Path(root) / 'data'
+            feeds(root, start=started, finish=finished)
+            third = data/'arab_quote_day3.json'
+            board = json.loads(third.read_text())
+            row = {'first_odd': 2.1, 'last_odd': 1.99}
+            board['matches'] = [{'fixture': {'status_short': 'NS'}, 'multimarket': {'matrix': {'rows': [row]}}}]
+            third.write_text(json.dumps(board))
+            self.assertEqual(guard.plan(root, now, 'push', None, ORDINARY, None)[1:3], (RANKED_RELEASE, None))
+            self.assertEqual(guard.plan(root, now, 'workflow_dispatch', None, ORDINARY, None)[1], ORDINARY)
+            row['quote_attempted_at'] = started
+            third.write_text(json.dumps(board))
+            self.assertFalse(guard.third_day_needs_quote_migration(root, now))
+            del row['quote_attempted_at']
+            feeds(root, RANKED_RELEASE, started, finished)
+            third.write_text(json.dumps(board))
+            receipt = guard.record_completion(root, started, now)
+            self.assertEqual(receipt['collected_dates'], guard.window(now))
+            self.assertEqual(guard.plan(root, now, 'push', None, ORDINARY, None)[1], ORDINARY)
 
     def test_extended_certifies_reused_today_only_from_the_15_slot(self):
         with tempfile.TemporaryDirectory() as root:

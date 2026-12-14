@@ -8,7 +8,8 @@ ON_HOUR = '0 6-21/3 * * *'
 HALF_HOUR = '30 7-22/3 * * *'
 AFTERNOON = '30 15 * * *'
 ORDINARY, EXTENDED, FORCED = 'ordinary', 'extended', 'forced'
-DAY_COUNT = {ORDINARY: 2, EXTENDED: 2, FORCED: 2}
+RANKED_RELEASE = 'ranked_release'
+DAY_COUNT = {ORDINARY: 2, EXTENDED: 2, FORCED: 2, RANKED_RELEASE: 3}
 INTERVAL = timedelta(minutes=90)
 
 
@@ -27,6 +28,6 @@ def latest_slot(at, scope, schedule=None):
 def explicit_slot(value, scope, now):
     slot = timestamp(value)
     local = now.astimezone(TZ)
-    if scope == FORCED or slot is None or slot > now or slot not in slots(local.date(), scope):
+    if scope in (FORCED, RANKED_RELEASE) or slot is None or slot > now or slot not in slots(local.date(), scope):
         raise ValueError('Invalid or expired Fast slot for Europe/Rome')
     return slot.astimezone(TZ)
