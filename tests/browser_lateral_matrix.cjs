@@ -426,6 +426,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
   auditPick.tier='GOLD';auditPick.badge='● GOLD';auditPick.odd=2;auditPick.ev=-.05;auditSource.ev=-.05;
   const lastAuditAt=new Date(Date.now()-320*60000).toISOString();
   const firstAuditAt=new Date(Date.now()-350*60000).toISOString();
+  auditMatrix.v7.captured_at=lastAuditAt;
   Object.assign(auditSource,{odd:2,first_odd:2.1,first_observed_at:firstAuditAt,
    quote_observed_at:lastAuditAt,provider_updated_at:lastAuditAt,quote_executable:true,
    bookmaker:'Book QA',bookmaker_id:'book-a',first_bookmaker_id:'book-a',last_bookmaker_id:'book-a'});
