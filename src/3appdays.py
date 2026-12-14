@@ -3304,7 +3304,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--days", type=int, default=5, help="Numero giorni per --night/--date")
     parser.add_argument("--github", action="store_true", help="Pubblica output, stato e file day su GitHub")
     parser.add_argument("--include-country", action="append", default=[], help="Rimuove un paese dalla blacklist")
-    parser.add_argument('--fast-scope', choices=('ordinary', 'extended', 'forced'), default='ordinary')
+    parser.add_argument('--fast-scope', choices=('ordinary', 'extended', 'forced', 'ranked_release'), default='ordinary')
     parser.add_argument('--fast-slot', default='')
     return parser.parse_args()
 

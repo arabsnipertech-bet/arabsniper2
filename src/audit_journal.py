@@ -95,9 +95,9 @@ def capture_policies(root, observed_at=None, *, dates=None):
     import os
     pattern = 'arab_quote_day[1-5].json'
     if os.getenv('ARAB_FAST_TWO_DAYS') == '1':
-        # A release refits the three saved boards. Ordinary scans freeze only collected dates.
-        release = dates is None and os.getenv('GITHUB_EVENT_NAME') == 'push'
-        pattern = 'arab_quote_day[1-3].json' if release else 'arab_quote_day[12].json'
+        # The supplied dates are the authoritative collection/publication boundary.
+        include_third = dates is not None or os.getenv('GITHUB_EVENT_NAME') == 'push'
+        pattern = 'arab_quote_day[1-3].json' if include_third else 'arab_quote_day[12].json'
     for day in sorted((root/'data').glob(pattern)):
         saved = read_store(day, {})
         if dates is not None and saved.get('date') not in dates:
@@ -325,10 +325,13 @@ if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1]
     if sys.argv[1:] == ['capture']:
         capture_policies(root)
+    elif sys.argv[1:] == ['capture', '--release']:
+        refresh = read_store(root/'data/arab_quote_dashboard.json')['opportunity_refresh']
+        capture_policies(root, dates=set(refresh['refreshed_dates']))
     elif sys.argv[1:] == ['capture', '--fast']:
         scope = read_store(root/'data/arab_quote_dashboard.json')['fast_scan']
         capture_policies(root, dates=set(scope['collected_dates']))
     elif sys.argv[1:] == ['ingest']:
         ingest(root)
     else:
-        raise SystemExit('Expected capture [--fast] or ingest')
+        raise SystemExit('Expected capture [--fast|--release] or ingest')

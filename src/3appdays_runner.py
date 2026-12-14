@@ -257,7 +257,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--days", type=int, default=5, help="Giorni del night, massimo 7")
     parser.add_argument("--github", action="store_true", help="Pubblica i JSON dedicati")
     parser.add_argument("--force-night", action="store_true", help="Ripeti esplicitamente il Night Scan già completato")
-    parser.add_argument("--fast-scope", choices=('ordinary', 'extended', 'forced'), default='ordinary')
+    parser.add_argument("--fast-scope", choices=('ordinary', 'extended', 'forced', 'ranked_release'), default='ordinary')
     parser.add_argument("--fast-slot", default='')
     return parser.parse_args()
 
