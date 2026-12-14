@@ -111,6 +111,29 @@ class ProspectiveExport(unittest.TestCase):
         self.assertEqual(main['outcome']['ft'], {'home': 2, 'away': 1, 'available': True})
         self.assertEqual(newest_snapshot['sha256'], frozen_hash, 'Export must not mutate frozen V7 input')
 
+    def test_authoritative_kickoff_prevents_double_count_across_dates(self):
+        from copy import deepcopy
+        fid = '1551164'
+        original = publication(fid, '2026-12-12T10:00:00+01:00','2026-12-12T10:05:00+01:00', {}, {})
+        moved = deepcopy(original)
+        revised = '2026-12-13T14:00:00+01:00'
+        article = moved[2]
+        article['captured_at'] = '2026-12-13T11:05:00+01:00'
+        article['fixture']['kickoff'] = revised
+        snapshot = article['multimarket']['matrix']['v7']
+        snapshot.update(kickoff=revised,captured_at='2026-12-13T11:00:00+01:00')
+        snapshot['sha256'] = fingerprint({k:v for k,v in snapshot.items() if k!='sha256'})
+        source = Ledger([original,moved,moved])
+        event = {'result':{'status':'FT','provider_kickoff':'2026-12-13T13:00:00Z'}}
+        archive = {'fixtures':{fid:event}}
+        exclusions=set()
+        self.assertEqual(build_records(source,archive,date(2026,12,12),kickoff_exclusions=exclusions),[])
+        self.assertEqual({r[2] for r in exclusions},{'different_official_kickoff'})
+        records=build_records(source,archive,date(2026,12,13))
+        self.assertEqual(len({(r['fixture_id'],r['role']) for r in records}),3)
+        event.update(result={'status':'FT'},kickoff_conflict=True)
+        self.assertEqual(build_records(source,archive,date(2026,12,13)),[])
+
     def test_missing_second_homologous_quote_is_explicit(self):
         row = market_row(GOAL['over25_ft'], 'Over 2,5 FT')
         row['odd'] = None
