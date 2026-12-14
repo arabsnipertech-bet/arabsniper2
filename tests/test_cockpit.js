@@ -31,7 +31,7 @@ for(const [role,[low,start,end,high]] of Object.entries(bands)){
   const badge=html.match(/<span class="mx-market-gap"[^>]+>[^<]+<\/span>/)[0];
   assert.ok(badge.includes('data-tone="'+tone+'"'),role+' '+delta);
   if(delta===null)assert.ok(badge.includes('vs Mercato —'));
-  assert.match(html,/<details class="ck-slot-detail"><summary>[^<]+<\/summary><small>EV \+10,0%/);
+  assert.match(html,/<details class="ck-slot-detail"><summary>[^<]+<\/summary>/);\n  assert.match(html,/data-ev-state="unknown"/);
   assert.doesNotMatch(html,/NaN/);
  }
 }
