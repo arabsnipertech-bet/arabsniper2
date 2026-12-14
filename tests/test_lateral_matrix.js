@@ -11,7 +11,7 @@ assert.equal(quoteProof.stale,true);
 assert.equal(api.quoteAudit({...pairedQuote,last_bookmaker_id:'book-b'},auditNow).confirmed,false);
 assert.match(api.freshnessMarkup(pairedQuote,auditNow),/data-quote-age="320"/);
 assert.match(api.freshnessMarkup(pairedQuote,auditNow),/is-stale/);
-assert.match(api.movementSignal({...pairedQuote,delta_pct:10},true),/Movimento confermato/);
+const confirmedMovement=api.movementSignal({...pairedQuote,delta_pct:10},true);\nassert.match(confirmedMovement,/data-movement-confirmation="verified"/);\nassert.match(confirmedMovement,/Salita/);\nassert.match(api.freshnessMarkup(pairedQuote,auditNow),/Movimento confermato/);
 assert.match(api.movementSignal({...pairedQuote,first_observed_at:null,delta_pct:10},true),/Conferma non verificabile/);
 const currentNegative=api.triadPriceAudit({source:{odd:2,quote_executable:true,ev:-.05},
  record:{odd:2,ev:-.05}}, {tier:'GOLD'},false,null);
