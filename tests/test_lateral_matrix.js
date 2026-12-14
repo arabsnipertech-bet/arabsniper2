@@ -457,7 +457,7 @@ assert(asianBoard.includes('Book della linea 3,5')&&asianBoard.includes('2,88')&
  assert.equal(api.poissonEstimate({spec:{kind:'asian_total',line:2.25},statistical_pct:50,fair_odd:1.72}).fair,1.72);
  assert.equal(api.poissonEstimate({spec:{kind:'handicap',line:.25},statistical_pct:50}).fair,null);
  const snapshot={first_odd:2.4,odd:2.04,oci:32,first_observed_at:'2026-10-31T08:00:00+01:00',quote_observed_at:at,
-  provider_updated_at:at,bookmaker:'Archivio',bookmaker_id:'archive-book',paired_books:6,agreeing_books:4,speed_pp_per_hour:1.2,fair_delta_pp:1.4};
+  provider_updated_at:at,bookmaker:'Archivio',bookmaker_id:'archive-book',source_market_id:'total-ft-over-25',paired_books:6,agreeing_books:4,speed_pp_per_hour:1.2,fair_delta_pp:1.4};
  const stale={...r,odd:null,oci:null,quote_status:'stale',cached_quote:snapshot};
  const stored=api.quoteCell(stale,'Over 2,5 FT',{},study);
  for(const t of ['Ultima osservata','Ultimo OCI osservato','+32,0','-15,0%','4/6','Archivio',at,'Flusso storico','1,2 pp/ora'])assert(stored.includes(t),t);
