@@ -104,10 +104,11 @@ assert.equal(api.bestOpportunity([{...high,opportunity:{...decision,policy_id:'g
 assert.equal(api.bestOpportunity([{...priced,odd:4.2,opportunity:{...decision,odds_max:5.5}}]),null);
 assert(api.opportunityPanel([{...priced,odd:150}]).includes('Nessuna proposta supera i criteri'));
 assert(api.opportunityPanel([priced]).includes('Convergenza di Trend'));
-assert(api.movementSignal({...priced,delta_pct:-10}).includes('mx-net-red'));
-assert(api.movementSignal({...priced,delta_pct:5}).includes('↑ +5,0%'));
-assert(api.movementSignal({...priced,delta_pct:1}).includes('mx-net-green'));
-assert(api.movementSignal({...priced,delta_pct:10,quote_status:'stale'}).includes('Storico assente'));
+const verifiedPriced={...priced,first_odd:2.2,bookmaker_id:'book-a',first_bookmaker_id:'book-a',last_bookmaker_id:'book-a',source_market_id:'total-ft-over-25',first_observed_at:'2026-12-14T05:00:00Z',quote_observed_at:'2026-12-14T06:00:00Z'};
+assert(api.movementSignal({...verifiedPriced,delta_pct:-10}).includes('mx-net-red'));
+assert(api.movementSignal({...verifiedPriced,delta_pct:5}).includes('↑ +5,0%'));
+assert(api.movementSignal({...verifiedPriced,delta_pct:1}).includes('mx-net-green'));
+assert(api.movementSignal({...verifiedPriced,delta_pct:10,quote_status:'stale'}).includes('Storico assente'));
 const cell=api.quoteCell({...priced,first_odd:2.2,delta_pct:-9.09,margin_pct:4,oci:55},'1 · Casa');
 assert(cell.includes('Prima osservata'));assert(cell.includes('Attuale'));assert(cell.includes('2,20'));assert(cell.includes('OCI'));assert(cell.includes('Aggio'));
 assert(api.opportunityPanel([priced,asian]).includes('MIGLIOR VALORE STIMATO'));
