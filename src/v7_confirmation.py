@@ -12,6 +12,8 @@ def number(value,digits=1,signed=False):
 
 
 def oci_context(row):
+    if row.get('oci_state') == 'stale_cleared':
+        return dict(oci=None, oci_state='stale_cleared', last_confirmed_oci=row.get('last_confirmed_oci'))
     value = None if row.get('historical_oci') else row.get('oci')
     value = value if finite(value) else None
     return dict(oci=value, oci_state='missing' if value is None else 'neutral' if value == 0 else 'current',

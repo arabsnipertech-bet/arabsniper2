@@ -94,7 +94,8 @@ class ProspectiveExport(unittest.TestCase):
         self.assertEqual(main['selection']['policy_id'], 'TRIAD_ROLE_TEST')
         self.assertEqual(main['commit_sha'], 'audit-commit-123')
         self.assertEqual(main['audit_run_commit_sha'], 'audit-commit-123')
-        self.assertEqual(main['candidate_count'], len(TRIAD_MARKETS['most_probable']))
+        self.assertEqual(main['candidate_count'], len(TRIAD_MARKETS['most_probable'] & rows.keys()))
+        self.assertNotIn(GOAL['over15_ht'], {c['market_id'] for c in main['candidates']})
         reasons = {c['exclusion_reason'] for c in main['candidates']}
         self.assertTrue({'prezzo_assente', 'paletto', 'veto_scenario', 'incompatibilita_slot', 'ranking_finale'} <= reasons)
         price = next(c for c in main['candidates'] if c['market_id'] == selected)

@@ -170,6 +170,8 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
     for name in active_names:
         day = json.loads(gold[name])
         observe_day(triad_history, day, now)
+        from gold_live_watch import publish_watch
+        publish_watch(s3, bucket, day, now)
         boards[name] = browser_project(day, upload_browser_page, triad_history=triad_history)
         if day.get('date'):
             visible[day['date']] = {

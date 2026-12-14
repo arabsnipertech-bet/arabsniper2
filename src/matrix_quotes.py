@@ -411,6 +411,8 @@ def ledger_offers(state, fid, captured, observed_at, kickoff):
                     points.append({k: deepcopy(point.get(k)) for k in ('odds', 'observed_at', 'provider_updated_at')})
                     points[-1]['complete'] = True
                 break
+        incoming = group
+        observations = fixture.setdefault('contract_observations', {}).setdefault(key, {})
         previous = points[-1] if points else None
         before = stamp(previous.get('provider_updated_at')) if previous else None
         upgrade = (previous and not previous['complete'] and group['complete']
@@ -455,8 +457,25 @@ def ledger_offers(state, fid, captured, observed_at, kickoff):
             usable = [p for p in points if token in p['odds']]
             complete = [p for p in usable if p['complete'] and set(p['odds']) == set(group['odds'])]
             first = openings[token]
+            observation = observations.get(token, {})
+            old_seen = stamp(observation.get('verified_at'))
+            direct = (not incoming.get('_reused_price') and incoming.get('quote_source') != 'synthetic_combo'
+                      and at is not None and (not before or at >= before)
+                      and incoming['odds'].get(token) == group['odds'][token]
+                      and (not old_seen or seen >= old_seen))
+            if direct:
+                changed = observation.get('changed_at') if observation.get('odd') == incoming['odds'][token] else None
+                if not observation and usable:
+                    changed = usable[0]['observed_at']
+                    for left, right in zip(usable, usable[1:]):
+                        if left['odds'][token] != right['odds'][token]:
+                            changed = right['observed_at']
+                observation = dict(odd=incoming['odds'][token], verified_at=seen.isoformat(),
+                                   changed_at=changed or seen.isoformat())
+                observations[token] = observation
             offers[market_id(canonical)].append({**group, **source, 'spec': canonical, 'token': token,
-                'observed_at': points[-1]['observed_at'],
+                'observed_at': points[-1]['observed_at'], 'quote_verified_at': observation.get('verified_at'),
+                'quote_changed_at': observation.get('changed_at'), 'quote_confirmation': 'confirmed' if direct else 'unconfirmed',
                 'odd': group['odds'][token], 'first_odd': first['odd'],
                 'stable_price': token in points[-1].get('stable_tokens', ()),
                 'first_at': first['observed_at'], 'trace': complete if group['complete'] else [],
@@ -757,6 +776,17 @@ def attach(assessment, payload, state, meta, as_of):
         prices = offers.get(row['id'], [])
         preserve_confirmed_oci(row, history, as_of)
         analyse_prices(row, prices, as_of, meta['kickoff'], allow_cached=allowed)
+        matching = [p for p in prices if p.get('bookmaker_id') == row.get('bookmaker_id')
+                    and p.get('bet_id') == row.get('bet_id') and p.get('odd') == row.get('odd')]
+        observed = next((p for p in matching if p.get('quote_confirmation') == 'confirmed'), None)
+        last = observed or next(iter(matching), {})
+        row.update(quote_confirmation='confirmed' if observed else 'unconfirmed', quote_attempted_at=as_of,
+                   quote_verified_at=last.get('quote_verified_at') or row.get('quote_verified_at'),
+                   quote_changed_at=last.get('quote_changed_at') or row.get('quote_changed_at'))
+        from v7_ranked import active as ranked_active
+        if (ranked_active(as_of) and row.get('prematch_stable')
+                and (not observed or not row.get('oci_observed_at'))):
+            row.update(oci=None, oci_state='stale_cleared', delta_pct=None)
         preserve_confirmed_oci(row, history, as_of)
         if prices and market_of(row['spec']):
             closes = closing_prices(prices, prices[0]['token'], as_of, meta['kickoff'])

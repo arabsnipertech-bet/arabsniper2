@@ -72,6 +72,22 @@
     const half=candidates.find(validScore);
     return {status:'complete',score:half?`${half.home}–${half.away}`:null};
   }
+  let halfOffers={};
+  function showHalfOffers(){
+    for(const el of root.document?.querySelectorAll?.('[data-triad-live]')||[]){
+      const row=halfOffers[el.dataset.triadLive], entry=row?.entry, latest=row?.current;
+      const fresh=latest?.state==='eligible'&&row.status==='1H'&&Date.now()-Date.parse(latest.at)<=60000;
+      let text='Over 0,5 PT · sotto osservazione dal 30′';
+      if(entry){
+        text='Live · '+entry.elapsed+'′ · 0–0 · Over 0,5 PT · quota '+entry.odd.toLocaleString('it-IT',{minimumFractionDigits:2})+
+          ' · '+entry.source+' · '+new Date(entry.published_at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Rome'});
+        if(row.settlement)text+=' · '+({won:'Vinta',lost:'Persa',void:'Rimborsata'}[row.settlement.status]||'Chiusa');
+        else if(fresh)text+=' · attuale '+latest.odd.toLocaleString('it-IT',{minimumFractionDigits:2});
+        else text+=' · ingresso registrato';
+      }else if(row?.settlement||latest?.state==='goal_before_entry')text='Over 0,5 PT · nessun ingresso';
+      el.textContent=text;
+    }
+  }
   async function poll() {
     if(polling||root.document?.hidden||Date.now()-lastPollAt<15000)return;
     polling=true;lastPollAt=Date.now();
@@ -80,11 +96,16 @@
       const response=await root.fetch('/api/live-scores',{cache:'no-store',signal:controller.signal});
       if(!response.ok)throw new Error('Live unavailable');
       accept(await response.json());
+      if(root.document?.querySelector?.('[data-triad-live]')){
+        const offers=await root.fetch('/api/live-scores/gold',{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+        if(offers.ok)halfOffers=(await offers.json()).fixtures||{};
+      }
     } catch(_) { /* Retain last observation; view() marks it stale after 5 min. */ }
-    finally {clearTimeout(timeout);polling=false;root.dispatchEvent(new Event('arabsniper-live-update'));}
+    finally {clearTimeout(timeout);polling=false;showHalfOffers();root.dispatchEvent(new Event('arabsniper-live-update'));}
   }
   root.ArabLive={fixture,view,firstHalf,accept,poll};
   if(root.document){
+    root.setInterval(()=>{if(root.document.querySelector?.('[data-triad-live]'))poll();},30000);
     root.setInterval(poll,120000);
     root.document.addEventListener('visibilitychange',()=>{if(!root.document.hidden)poll();});
     root.addEventListener('pageshow',poll);

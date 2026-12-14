@@ -1,3 +1,5 @@
+import {collectHalf} from './gold-half.mjs';
+
 const WATCH_URL = 'https://raw.githubusercontent.com/arabsnipertech-bet/arabsniper2/main/data/live_watchlist.json';
 const API = 'https://v3.football.api-sports.io/';
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -176,6 +178,15 @@ export class ScoreStore {
       return new Response('ok');
     }
     const s = await this.ctx.storage.get('state');
+    if(new URL(request.url).pathname==='/gold'){
+      const fixtures={};
+      for(const [id,g] of Object.entries(s?.gold_watch||{})){
+        if(g.group!=='down'||!g.opening_in_range)continue;
+        const rec=await this.ctx.storage.get('gold-half:'+id);
+        if(rec)fixtures[id]={entry:rec.entry,current:rec.current,status:rec.score_status,settlement:rec.settlement};
+      }
+      return json({fixtures});
+    }
     const params = new URL(request.url).searchParams;
     if (params.get('preflight') === '1')
       return json(recoveryPreflight(s, this.env.LIVE_ENABLED === 'true', Date.now()));
@@ -236,7 +247,7 @@ export class ScoreStore {
       if (path !== 'status' && remaining() <= threshold()) throw new Error('quota_reserve');
       s.calls++;
       await store.put('state', s);
-      const endpoint = path === 'status' ? 'status' : 'fixtures';
+      const endpoint = path.split('?')[0];
       const query = endpoint === 'status' ? 'status' : path.startsWith('fixtures?ids=') ? 'by_id' : 'by_date';
       if (lastProviderRequestAt !== null) {
         const next = lastProviderRequestAt + PROVIDER_MIN_GAP_MS;
@@ -476,6 +487,10 @@ export class ScoreStore {
       s.retry_at = Math.max(s.provider_retry_after || 0,
         s.status === 'live_daily_cap' ? reset : now + (s.status === 'quota_reserve' ? HOUR : backoff));
     } finally {
+      if(!(s.retry_at>now)&&s.quota&&now-s.quota.checked_at<=HOUR&&s.calls<cap&&remaining()>threshold()){
+        try{await collectHalf(this.env,store,s,api,now);}
+        catch(error){s.gold_error={at:iso(now),reason:String(error.message).slice(0,80)};}
+      }
       let overdue = 0, missingHalftime = 0, staleLive = 0, trackingLive = 0, providerPending = 0;
       const overdueIds = [], staleLiveIds = [], trackingIds = [], providerPendingIds = [];
       for (const f of s.watch) {
@@ -526,6 +541,15 @@ export class ScoreStore {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if(request.method==='GET'&&url.pathname==='/api/live-scores/gold'){
+      const cookie=request.headers.get('Cookie');
+      if(!cookie)return new Response(null,{status:401,headers:{'Cache-Control':'private, no-store'}});
+      const auth=await fetch('https://arabsniperbet.com/api/auth/session',{headers:{Cookie:cookie},redirect:'error',cache:'no-store'});
+      if(!auth.ok||(await auth.json()).active!==true)return new Response(null,{status:403,headers:{'Cache-Control':'private, no-store'}});
+      const stub=env.SCORES.get(env.SCORES.idFromName('global'));
+      const response=await stub.fetch('https://scores.internal/gold');
+      return new Response(response.body,{headers:{'Content-Type':'application/json','Cache-Control':'private, no-store','Vary':'Cookie'}});
+    }
     if (request.method !== 'GET' || url.pathname !== '/api/live-scores') return new Response('Not found', {status:404});
     const stub = env.SCORES.get(env.SCORES.idFromName('global'));
     const response = await stub.fetch('https://scores.internal/read' + url.search);

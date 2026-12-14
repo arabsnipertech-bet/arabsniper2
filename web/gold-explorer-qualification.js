@@ -221,6 +221,7 @@
   return (rounded>0?'+':'')+decimal(rounded)+' pp';
  };
  function ociReading(value,state,previous){
+  if(state==='stale_cleared')return 'Scaduto · ultimo movimento azzerato';
   if(state==='historical')return finite(previous)?decimal(previous)+' · storico':'mancante';
   if(state==='missing'||!finite(value))return 'mancante';
   if(value===0)return '0 · neutro';

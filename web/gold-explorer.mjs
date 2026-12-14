@@ -1,8 +1,8 @@
 import {officialGoldRecords} from './explorer-official-records.mjs';
-import './gold-explorer-qualification.js?v=abe5299b542e';
+import './gold-explorer-qualification.js?v=000873e192a2';
 import {archiveLoader,currentPageHashes} from './explorer-loader.mjs?v=4c5be96bbe7b';
 import {categories,modes,text,numeric,romeDay,fresh,qualifiedTier,matches,rank,goalRows,goalMarketLabels,outcome,statistics,historyRows} from './explorer-core.mjs?v=846ee02175a9';
-import {quoteAudit} from './gold-explorer-quote-audit.mjs?v=8cdc1ad7300a';
+import {quoteAudit} from './gold-explorer-quote-audit.mjs?v=a2dd9f326fe4';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 $('numbersHelp').innerHTML=globalThis.ArabV7Qualification.help();
 const number=(v,d=2)=>numeric(v)?v.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
@@ -15,17 +15,18 @@ function quoteAuditMarkup(row,{historical=false}={}){
  return '<small class="selection-quote-audit'+(audit.stale?' is-stale':'')+'" data-quote-age="'+
   (audit.ageMinutes==null?'unknown':audit.ageMinutes)+'" data-quote-confirmed="'+audit.confirmed+'">'+
   esc(audit.bookmaker)+' · ultimo aggiornamento '+stamp+' · Età quota '+esc(audit.age)+' · '+
-  (audit.confirmed?'Movimento confermato':'Conferma non verificabile · seconda quota omologa non disponibile')+'</small>';
+  (q.confirmation?esc(audit.label):(audit.confirmed?'Movimento confermato':'Conferma non verificabile · seconda quota omologa non disponibile'))+'</small>';
 }
 function priceProfileMarkup(row,tier,{historical=false}={}){
  const stored=row.selected_qualification?.tier||row.tier||tier;
  const profile=['GOLD','PLATINUM'].includes(stored)?'Profilo storico accreditato: '+stored:
   'Profilo storico: '+(stored||'non accreditato');
- const price=row.quote_state==='model_estimate'||!numeric(row.odd)||row.odd<=1?null:row.odd;
+ const price=row.quote?.confirmation==='unconfirmed'||row.quote_state==='model_estimate'||!numeric(row.odd)||row.odd<=1?null:row.odd;
  const ev=price!==null&&price===row.odd&&numeric(row.ev)?row.ev:null;
- const be=price!==null?1/price:null,state=ev===null?'unknown':ev<0?'negative':'positive';
+ const be=price!==null?1/price:null,state=ev===null?'unknown':ev<0?'negative':ev>0?'positive':'neutral';
+ const value=ev===null?'EV non disponibile':ev===0?'EV neutro':stored==='BLU'?(ev>0?'BLU · Valore':'BLU · Osservazione'):(ev>0?'EV positivo':'EV negativo');
  return '<div class="selection-price-audit" data-ev-state="'+state+'"><small>'+esc(profile)+
-  ' · convenienza valutata separatamente</small><small>'+
+  ' · '+value+'</small><small>'+
   (historical?'EV dello snapshot prematch':'EV corrente al prezzo mostrato')+' '+
   (price===null?'non verificabile':'')+(ev===null?'':' · '+(ev>=0?'+':'')+percent(ev))+
   ' · Pareggio 1/Quota '+percent(be)+'</small></div>';
