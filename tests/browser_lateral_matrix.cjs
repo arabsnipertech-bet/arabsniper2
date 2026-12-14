@@ -453,12 +453,13 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    assert.equal(await profilePanel.getAttribute('data-ev-state'),'negative');
    assert.match(await profilePanel.innerText(),/Profilo storico accreditato: GOLD[\s\S]*EV al prezzo mostrato -5,0%/);
    const detail=auditSlot.locator('.ck-slot-detail');
-   await detail.locator('summary').click();
+   await detail.locator('summary').first().click();
    const candidateAudit=detail.locator('.mx-candidate-audit');
-   assert.match(await candidateAudit.innerText(),/candidate slot[\s\S]*paletto[\s\S]*prezzo assente/);
+   await candidateAudit.locator('details > summary').click();
+   assert.match(await candidateAudit.innerText(),/candidate slot[\\s\\S]*paletto[\\s\\S]*prezzo assente/);
    assert(await candidateAudit.evaluate(el=>el.scrollWidth<=el.clientWidth||el.scrollWidth<=el.parentElement.clientWidth));
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Audit detail fits '+width);
-   await detail.locator('summary').click();
+   await detail.locator('summary').first().click();
   }
   await page.evaluate(p=>{currentPayload=p;renderMatchResearch(p)},activePayload);
   // Complete V7 matrix fixture for lazy Cartesian rendering and manual role previews.
