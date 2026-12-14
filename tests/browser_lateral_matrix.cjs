@@ -423,7 +423,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
   const auditPick=auditMatrix.v7.triad.most_probable;
   const auditSource=auditMatrix.rows.find(r=>r.id===auditPick.source_market_id);
   const auditRecord=auditMatrix.v7.markets[auditPick.market_id];
-  auditPick.tier='GOLD';auditPick.badge='● GOLD';auditPick.ev=-.05;auditSource.ev=-.05;
+  auditPick.tier='GOLD';auditPick.badge='● GOLD';auditPick.odd=2;auditPick.ev=-.05;auditSource.ev=-.05;
   const lastAuditAt=new Date(Date.now()-320*60000).toISOString();
   const firstAuditAt=new Date(Date.now()-350*60000).toISOString();
   Object.assign(auditSource,{odd:2,first_odd:2.1,first_observed_at:firstAuditAt,
