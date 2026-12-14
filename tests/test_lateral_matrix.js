@@ -626,8 +626,8 @@ assert.equal(api.displayOci({...oneBook,selected_movement:null}).value,null);
 assert.equal(api.displayOci({...oneBook,quote_source:'synthetic_combo'}).value,null);
 const invalid=structuredClone(oneBook);invalid.selected_movement.observed_to=invalid.selected_movement.observed_from;
 assert.equal(api.displayOci(invalid).value,null);
-assert(api.quoteCell(oneBook,'Test').includes('Singolo bookmaker'));
-assert(api.marketRow({...oneBook,spec:{kind:'total'},label:'Test'}).includes('Singolo bookmaker'));
+assert(api.quoteCell(oneBook,'Test').includes('Conferma non verificabile'));
+assert(api.marketRow({...oneBook,spec:{kind:'total'},label:'Test'}).includes('Conferma non verificabile'));
 assert.equal(JSON.stringify(oneBook),frozen);
 console.log('PASS matrix single-book OCI: cached history, zero, sign, invalid history, multi-book parity, table, quote panel and immutability');
 
