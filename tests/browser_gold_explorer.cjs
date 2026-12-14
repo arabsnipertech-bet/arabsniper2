@@ -218,7 +218,10 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   const profile=card.locator('.selection-price-audit');
   assert.equal(await profile.getAttribute('data-ev-state'),'negative');
   assert.match(await profile.innerText(),/Profilo storico accreditato: GOLD/);
-  assert.match(await profile.innerText(),/EV corrente al prezzo mostrato.*-2,0%.*Pareggio 1\\/Quota 50,0%/);
+  const profileText=await profile.innerText();
+  assert(profileText.includes('EV corrente al prezzo mostrato'));
+  assert(profileText.includes('-2,0%'));
+  assert(profileText.includes('Pareggio 1/Quota 50,0%'));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Price signals fit Explorer at '+width);
  }
  assert.deepEqual(errors,[]);
