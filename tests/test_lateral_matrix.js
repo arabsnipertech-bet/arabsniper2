@@ -667,7 +667,7 @@ const triadMatch={fixture:{fixture_id:'701',kickoff:triadStart},multimarket:{mat
 const triadHtml=api.card(triadMatch,{});
 assert.equal((triadHtml.match(/data-v7-slot=/g)||[]).length,3);
 assert.equal((triadHtml.match(/data-mx-origin-tooltip=/g)||[]).length,0,'Cards keep numerical evidence; the audit origin stays in the saved payload');
-for(const label of ['● GOLD','Over 1,5 ST','[2° TEMPO]','54,0%','EV +13,4%'])
+for(const label of ['● GOLD','Over 1,5 ST','[2° TEMPO]','54,0%','EV al prezzo mostrato +13,4%'])
  assert(triadHtml.includes(label),label);
 assert.match(triadHtml,/data-origin="PREVALENZA_CAMPO"/);
 assert(triadHtml.includes('📊 Prevalenza Campo'));
