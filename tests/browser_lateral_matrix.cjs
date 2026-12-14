@@ -448,8 +448,12 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    const auditSlot=page.locator('.mx-card [data-v7-slot="most_probable"]');
    assert.match(await auditSlot.locator('.mx-quote-freshness').innerText(),/Book QA.*Età quota 5h 20m/);
    assert(await auditSlot.locator('.mx-quote-freshness').evaluate(el=>el.classList.contains('is-stale')));
-   assert.equal(await auditSlot.locator('.mx-profile-price').getAttribute('data-ev-state'),'negative');
-   assert.match(await auditSlot.locator('.mx-profile-price').innerText(),/Profilo storico accreditato: GOLD[\s\S]*EV al prezzo mostrato -5,0%/);
+   const profilePrices=await auditSlot.locator('.mx-profile-price').evaluateAll(nodes=>nodes.map(el=>({state:el.dataset.evState,text:el.innerText})));
+   assert(profilePrices.length>0,'Expected at least one separate historical-profile/current-EV panel');
+   for(const panel of profilePrices){
+    assert.equal(panel.state,'negative');
+    assert.match(panel.text,/Profilo storico accreditato: GOLD[\s\S]*EV al prezzo mostrato -5,0%/);
+   }
    const detail=auditSlot.locator('.ck-slot-detail');
    await detail.locator('summary').click();
    const candidateAudit=detail.locator('.mx-candidate-audit');
