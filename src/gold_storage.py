@@ -251,6 +251,29 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
                       ('date', 'as_of', 'sha256', 'selected', 'prudent')}), flush=True)
         except Exception as error:
             print('Gold shortlist verification deferred: '+type(error).__name__, flush=True)
+    # Recording-only noon board: after shortlist/shadow and the manifest,
+    # so Gold is already committed.  It can never fail the publication.
+    try:
+        from noon_board import build_board, gate_reason, noon_env, should_write, write_board
+        board_env = noon_env(root, os.environ)
+        reason = gate_reason(board_env)
+        if should_write(board_env):
+            # Active day1/day2 only; a retained day3 is never re-recorded.
+            noon_days = [json.loads(gold[name]) for name in GOLD_DAYS[:2]
+                         if name in active_names and name in gold]
+            board = build_board(noon_days, board_env.get('FAST_SLOT'),
+                                datetime.now(timezone.utc).isoformat(),
+                                os.environ.get('GITHUB_SHA'),
+                                shortlists=shortlists or None,
+                                reserves=reserves or None,
+                                shadow=shadow_reports or None)
+            result = write_board(s3, bucket, board)
+            print('Noon board: '+json.dumps({**result, 'counts': board['counts']},
+                                            sort_keys=True), flush=True)
+        else:
+            print('Noon board skipped: '+str(reason), flush=True)
+    except Exception as error:
+        print('Noon board deferred: '+type(error).__name__, flush=True)
     # Gold is committed first. Explorer cannot fail a scan or change its feeds.
     if os.environ.get('GOLD_EXPLORER_ENABLED') == 'true':
         try:
