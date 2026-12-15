@@ -254,13 +254,14 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
     # Recording-only noon board: after shortlist/shadow and the manifest,
     # so Gold is already committed.  It can never fail the publication.
     try:
-        from noon_board import build_board, gate_reason, should_write, write_board
-        reason = gate_reason(os.environ)
-        if should_write(os.environ):
+        from noon_board import build_board, gate_reason, noon_env, should_write, write_board
+        board_env = noon_env(root, os.environ)
+        reason = gate_reason(board_env)
+        if should_write(board_env):
             # Active day1/day2 only; a retained day3 is never re-recorded.
             noon_days = [json.loads(gold[name]) for name in GOLD_DAYS[:2]
                          if name in active_names and name in gold]
-            board = build_board(noon_days, os.environ.get('FAST_SLOT'),
+            board = build_board(noon_days, board_env.get('FAST_SLOT'),
                                 datetime.now(timezone.utc).isoformat(),
                                 os.environ.get('GITHUB_SHA'),
                                 shortlists=shortlists or None,

@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 
-from noon_board import build_board, fingerprint, gate_reason, should_write, write_board
+from noon_board import build_board, fingerprint, gate_reason, noon_env, should_write, write_board
 
 SLOT = '2026-12-15T12:00:00+01:00'
 
@@ -160,6 +160,33 @@ class NoonWriter(unittest.TestCase):
         self.assertEqual(conflict['sha256'], board['fingerprint'])
         self.assertEqual(conflict['attempted_fingerprint'], later['fingerprint'])
         self.assertEqual(s3.objects[result['key']], original, 'never overwritten')
+
+
+class NoonEnvReceipt(unittest.TestCase):
+    def _root(self, slot, completed):
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        (root / 'data').mkdir()
+        (root / 'data/arab_quote_fast_status.json').write_text(json.dumps(
+            {'schema_version': 2, 'receipts': {'ordinary': {
+                'scope': 'ordinary', 'slot': slot, 'completed_at': completed}}}))
+        return root
+
+    def test_today_receipt_opens_gate_without_workflow_env(self):
+        root = self._root(SLOT, '2026-12-15T12:20:00+01:00')
+        env = noon_env(root, {'GITHUB_EVENT_NAME': 'schedule'},
+                       now='2026-12-15T12:25:00+01:00')
+        self.assertTrue(should_write(env))
+
+    def test_stale_receipt_and_push_stay_blocked(self):
+        root = self._root('2026-12-14T12:00:00+01:00', '2026-12-14T12:20:00+01:00')
+        env = noon_env(root, {'GITHUB_EVENT_NAME': 'schedule'},
+                       now='2026-12-15T12:25:00+01:00')
+        self.assertFalse(should_write(env))
+        root = self._root(SLOT, '2026-12-15T12:20:00+01:00')
+        env = noon_env(root, {'GITHUB_EVENT_NAME': 'push'},
+                       now='2026-12-15T12:25:00+01:00')
+        self.assertFalse(should_write(env))
 
 
 if __name__ == '__main__':

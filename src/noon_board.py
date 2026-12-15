@@ -231,6 +231,37 @@ def should_write(env):
     return gate_reason(env) is None
 
 
+def noon_env(root, environ, now=None):
+    """Gate env from explicit variables, else today's verified Fast receipt.
+
+    The publish step does not receive FAST_SLOT/FAST_SCOPE unless the
+    workflow passes them; the receipt recorded minutes earlier by
+    fast_scan_guard carries the same slot/scope and is already validated.
+    A stale receipt (another Rome date) never opens the gate, and a push
+    event stays blocked via GITHUB_EVENT_NAME.
+    """
+    env = dict(environ or {})
+    env.setdefault('EVENT_NAME', env.get('GITHUB_EVENT_NAME'))
+    if env.get('FAST_SLOT') and env.get('FAST_SCOPE'):
+        return env
+    try:
+        from pathlib import Path
+        marker = json.loads((Path(root) / 'data/arab_quote_fast_status.json')
+                            .read_text(encoding='utf-8'))
+        receipt = (marker.get('receipts') or {}).get('ordinary') or {}
+        slot, completed = _stamp(receipt.get('slot')), _stamp(receipt.get('completed_at'))
+        moment = _stamp(now) or datetime.now(ROME)
+        if (receipt.get('scope') == 'ordinary' and slot and completed
+                and slot.astimezone(ROME).date() == moment.astimezone(ROME).date()
+                and completed.astimezone(ROME).date() == moment.astimezone(ROME).date()
+                and slot <= completed <= moment):
+            env['FAST_SLOT'] = receipt['slot']
+            env['FAST_SCOPE'] = 'ordinary'
+    except Exception:
+        pass
+    return env
+
+
 def board_key(board):
     date = board.get('date')
     if not date:
