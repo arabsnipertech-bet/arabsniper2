@@ -8,7 +8,8 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'src'), str(ROOT/'auditor')]
 
-from prospective_export import _quote, build_records, write_prospective_export
+from candidate_evidence import observation_flags
+from prospective_export import _quote, _quote_windows, build_records, write_prospective_export
 from v7_decision import BOTH_GOALS, GOAL, RESULTS, TRIAD_MARKETS, fingerprint
 from v7_probability import VERSION
 
@@ -185,3 +186,103 @@ class ProspectiveExportCampo(unittest.TestCase):
         self.assertAlmostEqual(candidate['ev_campo_pct'], -4.0)
         self.assertEqual(main['campo']['rates']['home_ft'], 1.6)
         self.assertEqual(main['campo']['weight'], .8)
+
+
+class ProspectiveExportRecordingOnly(unittest.TestCase):
+    def test_observation_flag_boundaries_and_nulls(self):
+        self.assertFalse(observation_flags({'margin_pct': 8.0})['aggio_over_8'])
+        self.assertTrue(observation_flags({'margin_pct': 8.01})['aggio_over_8'])
+        self.assertFalse(observation_flags({'opening_delta_pct': 3.99})['quota_salita_forte'])
+        strong = observation_flags({'delta_pct': 1.0, 'net_delta_pct': 4.0,
+                                    'opening_delta_pct': 2.0})
+        self.assertTrue(strong['quota_salita_forte'])
+        self.assertEqual((strong['rise_pct'], strong['rise_basis']), (4.0, 'net_delta_pct'))
+        empty = observation_flags({})
+        self.assertEqual(empty, {'aggio_over_8': None, 'quota_salita_forte': None,
+                                 'rise_pct': None, 'rise_basis': None, 'margin_pct': None})
+        self.assertEqual(observation_flags(None), empty)
+        self.assertIsNone(observation_flags({'margin_pct': 'alto'})['aggio_over_8'])
+
+    def _exported_candidate(self, features, quote=None):
+        selected = GOAL['over25_ft']
+        row = market_row(selected, 'Over 2,5 FT', 2.0, .55, features=features)
+        if quote:
+            row['quote'].update(quote)
+        triad = {'most_probable': {'market_id': selected, 'odd': 2.0, 'tier': 'BLU'},
+                 'recommended_alternative': None, 'high_odds_shot': None}
+        record = publication('993', '2026-12-12T11:00:00+01:00',
+                             '2026-12-12T11:01:00+01:00', {selected: row}, triad)
+        exported = build_records(Ledger([record]), {'fixtures': {}}, '2026-12-12')
+        main = next(r for r in exported if r['role'] == 'most_probable')
+        return main, next(c for c in main['candidates'] if c['market_id'] == selected)
+
+    def test_flagged_candidate_stays_selected_and_movement_is_recorded(self):
+        features = {'margin_pct': 9.5, 'oci': 45.0, 'oci_state': 'confirmed',
+                    'delta_pct': 6.0, 'net_delta_pct': 5.0, 'opening_delta_pct': 4.5,
+                    'paired_books': 4, 'agreeing_books': 3, 'persistence': .75,
+                    'reversal': False}
+        main, candidate = self._exported_candidate(features)
+        self.assertTrue(candidate['selected'], 'Recording flags must not deselect')
+        self.assertIsNone(candidate['exclusion_reason'])
+        self.assertTrue(candidate['observation_flags']['aggio_over_8'])
+        self.assertTrue(candidate['observation_flags']['quota_salita_forte'])
+        self.assertEqual(candidate['movement'], {
+            'delta_pct': 6.0, 'net_delta_pct': 5.0, 'opening_delta_pct': 4.5,
+            'paired_books': 4, 'agreeing_books': 3, 'persistence': .75,
+            'oci_band': 'positive_40_plus', 'reversal': False})
+        # No H2H assessment in the source record: declared, not guessed.
+        self.assertEqual(main['h2h_isolated']['available'], False)
+        self.assertEqual(main['h2h_isolated']['reason'], 'h2h_assessment_unavailable')
+        self.assertIsNone(main['h2h_isolated']['h2h'])
+
+    def test_h2h_isolated_is_copied_without_recomputation(self):
+        selected = GOAL['over25_ft']
+        rows = {selected: market_row(selected, 'Over 2,5 FT', 2.0, .55)}
+        triad = {'most_probable': {'market_id': selected, 'odd': 2.0, 'tier': 'BLU'},
+                 'recommended_alternative': None, 'high_odds_shot': None}
+        record = publication('994', '2026-12-12T11:00:00+01:00',
+                             '2026-12-12T11:01:00+01:00', rows, triad)
+        assessment = record[2]['multimarket']
+        assessment['h2h'] = {'used': 2, 'overlapping_excluded': 1,
+                             'effects': {'ft': {'sample': 2, 'relative_change': .01},
+                                         'ht': {'sample': 2, 'relative_change': 0.0}}}
+        assessment['inputs'] = {'h2h': [
+            {'fixture_id': 11, 'kickoff': '2025-05-01T20:45:00+02:00', 'home_id': 1,
+             'away_id': 2, 'total_ft': 3, 'total_ht': 1, 'halftime_available': True,
+             'unrelated': 'dropped'}]}
+        assessment['markets'] = [
+            {'market': 'over25_ft', 'selection': 'over',
+             'probabilities': {'statistics': .5, 'without_h2h': .49}},
+            {'market': 'gg_ht', 'selection': 'yes', 'probabilities': {'statistics': .2}}]
+        exported = build_records(Ledger([record]), {'fixtures': {}}, '2026-12-12')
+        block = exported[0]['h2h_isolated']
+        self.assertTrue(block['available'])
+        self.assertEqual(block['h2h']['used'], 2)
+        self.assertEqual(block['h2h']['overlapping_excluded'], 1)
+        self.assertEqual(block['inputs_h2h'][0]['total_ft'], 3)
+        self.assertNotIn('unrelated', block['inputs_h2h'][0])
+        self.assertEqual(block['probabilities_without_h2h'],
+                         [{'market': 'over25_ft', 'selection': 'over', 'without_h2h': .49}])
+
+    def test_quote_windows_inside_and_outside_tolerance(self):
+        # Kickoff 14:00; first observed 12:05 (115'), last 13:50 (10').
+        _, candidate = self._exported_candidate(
+            {'margin_pct': 4.5},
+            quote={'first_observed_at': '2026-12-12T12:05:00+01:00',
+                   'quote_observed_at': '2026-12-12T13:50:00+01:00'})
+        windows = {w['window']: w for w in candidate['quote_windows']}
+        self.assertEqual((windows[-120]['source'], windows[-120]['minutes_to_kickoff']),
+                         ('first', 115.0))
+        self.assertEqual((windows[-15]['source'], windows[-15]['odd']), ('last', 2.0))
+        self.assertIsNone(windows[-60]['odd'])
+        self.assertEqual(windows[-60]['reason'], 'no_observation_in_window')
+        # Tolerance edge: 95' to kickoff is exactly 25 from the -120 window.
+        edge = _quote_windows({'opening_odd': 1.9, 'opening_at': '2026-12-12T12:25:00+01:00',
+                               'last_odd': None, 'last_at': None},
+                              '2026-12-12T14:00:00+01:00')
+        self.assertEqual(edge[0]['source'], 'first')
+        outside = _quote_windows({'opening_odd': 1.9, 'opening_at': '2026-12-12T12:26:00+01:00',
+                                  'last_odd': None, 'last_at': None},
+                                 '2026-12-12T14:00:00+01:00')
+        self.assertIsNone(outside[0]['odd'])
+        self.assertEqual(outside[0]['reason'], 'no_observation_in_window')

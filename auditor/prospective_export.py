@@ -14,6 +14,7 @@ from triad_studies import settlement, studies, summaries
 from v7_ranked import POLICY as RANKED_POLICY
 
 from audit_storage import atomic_bytes
+from candidate_evidence import movement_fields, observation_flags
 from v7_archive import valid_snapshot
 from v7_decision import TRIAD_MARKETS, compatible
 from v7_probability import finite, VERSION
@@ -127,6 +128,88 @@ def _quote(row, captured_at):
     }
 
 
+# Recording-only quote windows (minutes before kickoff, tolerance minutes).
+QUOTE_WINDOWS = ((-120, 25), (-60, 20), (-15, 12))
+
+
+def _quote_windows(quote, kickoff):
+    """Derive -120/-60/-15 quote photos from observations already collected.
+
+    This is a pure derivation from the first/last observations the Fast /
+    maintenance scans already gathered: zero extra provider calls in this
+    phase.  An active recording-only pass that *takes* the photos near
+    kickoff is a separate phase 2 and is deliberately not implemented here.
+    A window with no observation inside its tolerance records explicit
+    nulls plus ``no_observation_in_window`` instead of a carried price.
+    """
+    kickoff_at = _stamp(kickoff)
+    observations = []
+    for source, odd, at in (('first', quote.get('opening_odd'), quote.get('opening_at')),
+                            ('last', quote.get('last_odd'), quote.get('last_at'))):
+        observed = _stamp(at)
+        if kickoff_at and observed and finite(odd) and odd > 1:
+            observations.append((source, odd, at, (kickoff_at - observed).total_seconds() / 60))
+    windows = []
+    for window, tolerance in QUOTE_WINDOWS:
+        target = -window
+        inside = [item for item in observations if abs(item[3] - target) <= tolerance]
+        if not inside:
+            windows.append({'window': window, 'tolerance_minutes': tolerance,
+                            'observed_at': None, 'minutes_to_kickoff': None,
+                            'odd': None, 'source': None,
+                            'reason': 'no_observation_in_window'})
+            continue
+        # Closest to the window centre; on a tie prefer the last observation.
+        source, odd, at, minutes = min(
+            inside, key=lambda item: (abs(item[3] - target), item[0] != 'last'))
+        windows.append({'window': window, 'tolerance_minutes': tolerance,
+                        'observed_at': at, 'minutes_to_kickoff': round(minutes, 3),
+                        'odd': odd, 'source': source, 'reason': None})
+    return windows
+
+
+_H2H_INPUT_FIELDS = ('fixture_id', 'kickoff', 'home_id', 'away_id',
+                     'total_ft', 'total_ht', 'halftime_available')
+
+
+def _h2h_isolated(source_record):
+    """Copy the isolated-H2H evidence from the multimarket assessment.
+
+    Recording only, no recomputation: ``h2h`` counters/effects, the compact
+    ``inputs.h2h`` matches actually used, and each base market's already
+    computed ``probabilities.without_h2h``.  When the assessment does not
+    carry them the block declares itself unavailable instead of guessing.
+    """
+    assessment = source_record.get('multimarket') or {}
+    if not isinstance(assessment, dict):
+        assessment = {}
+    h2h = assessment.get('h2h') if isinstance(assessment.get('h2h'), dict) else None
+    inputs = assessment.get('inputs') if isinstance(assessment.get('inputs'), dict) else {}
+    inputs_h2h = inputs.get('h2h') if isinstance(inputs.get('h2h'), list) else None
+    without = []
+    for row in assessment.get('markets') or []:
+        if not isinstance(row, dict):
+            continue
+        probabilities = row.get('probabilities') if isinstance(row.get('probabilities'), dict) else {}
+        if 'without_h2h' in probabilities:
+            value = probabilities.get('without_h2h')
+            without.append({'market': row.get('market'), 'selection': row.get('selection'),
+                            'without_h2h': value if finite(value) else None})
+    if h2h is None and inputs_h2h is None and not without:
+        return {'available': False, 'reason': 'h2h_assessment_unavailable',
+                'h2h': None, 'inputs_h2h': None, 'probabilities_without_h2h': None}
+    return {
+        'available': True, 'reason': None,
+        'h2h': ({'used': h2h.get('used'),
+                 'overlapping_excluded': h2h.get('overlapping_excluded'),
+                 'effects': h2h.get('effects')} if h2h is not None else None),
+        'inputs_h2h': ([{field: match[field] for field in _H2H_INPUT_FIELDS if field in match}
+                        for match in inputs_h2h if isinstance(match, dict)]
+                       if inputs_h2h is not None else None),
+        'probabilities_without_h2h': without or None,
+    }
+
+
 def _reason(row, market_id, selected, other_selected):
     if selected == market_id:
         return None
@@ -232,6 +315,11 @@ def build_records(ledger, v7_archive, day, commit_sha=None, *, kickoff_exclusion
                     'margin_pct': features.get('margin_pct') if finite(features.get('margin_pct')) else None,
                     'oci': features.get('oci') if finite(features.get('oci')) else None,
                     'oci_state': features.get('oci_state'), 'quote': quote,
+                    # Recording-only evidence: flags/movement/windows describe
+                    # the candidate; they never change selection or ranking.
+                    'observation_flags': observation_flags(features),
+                    'movement': movement_fields(features),
+                    'quote_windows': _quote_windows(quote, snapshot.get('kickoff')),
                     'exclusion_evidence': {
                         'edge_exclusions': row.get('edge_exclusions') or [],
                         'policy_exclusions': row.get('policy_exclusions') or [],
@@ -267,6 +355,7 @@ def build_records(ledger, v7_archive, day, commit_sha=None, *, kickoff_exclusion
                     'statistics_at': snapshot.get('statistics_at'),
                 },
                 'candidates': candidates,
+                'h2h_isolated': _h2h_isolated(source_record),
                 'outcome': {
                     'status': result.get('status'),
                     'pt': {'home': result.get('home_ht'), 'away': result.get('away_ht'),
