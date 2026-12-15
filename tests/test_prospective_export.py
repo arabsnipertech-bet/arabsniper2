@@ -159,3 +159,29 @@ class ProspectiveExport(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ProspectiveExportCampo(unittest.TestCase):
+    def test_campo_probability_and_rates_are_exported(self):
+        selected = GOAL['over25_ft']
+        rows = {selected: market_row(selected, 'Over 2,5 FT', 2.0, .55,
+                                     statistics=.48, raw=.44, corrected=.53,
+                                     lambda_profile={'period': 'ft', 'basis': 'period_total', 'value': 2.7})}
+        triad = {'most_probable': {'market_id': selected, 'odd': 2.0, 'tier': 'BLU'},
+                 'recommended_alternative': None, 'high_odds_shot': None}
+        record = publication('992', '2026-12-12T11:00:00+01:00',
+                             '2026-12-12T11:01:00+01:00', rows, triad)
+        snapshot = record[2]['multimarket']['matrix']['v7']
+        snapshot.update(statistics={'home_ft': 1.6, 'away_ft': 1.1, 'home_ht': .7, 'away_ht': .5},
+                        raw_rates={'home_ft': 1.5, 'away_ft': 1.0, 'home_ht': .65, 'away_ht': .45},
+                        weight=.8, statistics_basis='observed_model',
+                        statistics_at='2026-12-12T10:55:00+01:00')
+        snapshot['sha256'] = fingerprint({k: v for k, v in snapshot.items() if k != 'sha256'})
+        exported = build_records(Ledger([record]), {'fixtures': {}}, '2026-12-12')
+        main = next(r for r in exported if r['role'] == 'most_probable')
+        candidate = next(c for c in main['candidates'] if c['market_id'] == selected)
+        self.assertEqual(candidate['P_campo'], .48)
+        self.assertEqual(candidate['P_raw'], .44)
+        self.assertAlmostEqual(candidate['ev_campo_pct'], -4.0)
+        self.assertEqual(main['campo']['rates']['home_ft'], 1.6)
+        self.assertEqual(main['campo']['weight'], .8)

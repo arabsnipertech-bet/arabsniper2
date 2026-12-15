@@ -221,6 +221,12 @@ def build_records(ledger, v7_archive, day, commit_sha=None, *, kickoff_exclusion
                     'outcome': settlement({'market_id': market_id, 'odd': odd}, result),
                     'rank_input': (row.get('triad_rank') or {}).get(role),
                     'P_v7': p if finite(p) else None, 'P_fair': fair if finite(fair) else None,
+                    'P_campo': row.get('statistics') if finite(row.get('statistics')) else None,
+                    'P_raw': row.get('raw') if finite(row.get('raw')) else None,
+                    'P_corrected': row.get('corrected') if finite(row.get('corrected')) else None,
+                    'ev_campo_pct': (100 * (row['statistics'] * odd - 1)
+                                     if odd and finite(row.get('statistics')) else None),
+                    'lambda_profile': row.get('lambda_profile'),
                     'break_even_pct': 100 / odd if odd else None,
                     'ev_pct': ev_pct if finite(ev_pct) else None,
                     'margin_pct': features.get('margin_pct') if finite(features.get('margin_pct')) else None,
@@ -252,6 +258,14 @@ def build_records(ledger, v7_archive, day, commit_sha=None, *, kickoff_exclusion
                 'field_signal_at': snapshot.get('statistics_at'), 'field_signal_source': snapshot.get('statistics_basis'),
                 'home_price_group': snapshot.get('home_price_group'), 'replacement': pick.get('replacement'),
                 'segment': segment(snapshot, selected, role),
+                'campo': {
+                    'rates': snapshot.get('statistics'), 'raw_rates': snapshot.get('raw_rates'),
+                    'market_projection': snapshot.get('market_projection'),
+                    'weight': snapshot.get('weight') if finite(snapshot.get('weight')) else None,
+                    'statistics_basis': snapshot.get('statistics_basis'),
+                    'statistics_basis_reason': snapshot.get('statistics_basis_reason'),
+                    'statistics_at': snapshot.get('statistics_at'),
+                },
                 'candidates': candidates,
                 'outcome': {
                     'status': result.get('status'),
