@@ -512,6 +512,17 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
 .mx-ranked-pane[hidden]{visibility:hidden;pointer-events:none}
 .mx-ranked-pane:not([hidden]){animation:mx-choice-in .16s ease-out}
 .mx-ranked-pane p{margin:.35rem 0;font-size:.86rem}
+.mx-choice-probability{display:flex;align-items:center;gap:.5rem;margin:.5rem 0;color:#d6e5f0;font-size:.8rem}
+.mx-choice-probability b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.mx-choice-probability meter{flex:1;min-width:1.75rem;max-width:9rem;height:.62rem;appearance:none;border:1px solid #536e82;border-radius:1rem;background:#172b3b}
+.mx-choice-probability meter::-webkit-meter-bar{height:100%;border:0;border-radius:1rem;background:#172b3b}
+.mx-choice-probability meter::-webkit-meter-optimum-value{border-radius:1rem;background:#42d5f7}
+.mx-choice-probability meter::-moz-meter-bar{border-radius:1rem;background:#42d5f7}
+.mx-ranked-pane .mx-choice-reason{line-height:1.4}
+.mx-choice-reason b{font-weight:650}
+.mx-ranked-pane .mx-choice-goals{color:#b6c8d6;font-size:.8rem}
+.mx-ranked-pane .mx-triad-won{color:#78ecad;background:#14392b}
+.mx-ranked-pane .mx-triad-lost{color:#ffa0a0;background:#46252c}
 .mx-ranked-pane summary,.mx-ranked-nav button{cursor:pointer}
 .mx-ranked-nav{display:flex;justify-content:space-between;align-items:center;gap:.4rem;font-size:.8rem}
 .mx-ranked-nav button{min-height:2.5rem;padding:.25rem .55rem;color:inherit;background:transparent;border:1px solid currentColor;border-radius:.45rem}

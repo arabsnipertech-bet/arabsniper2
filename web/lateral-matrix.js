@@ -1702,6 +1702,67 @@
   return '<div class="mx-candidate-audit" data-v7-candidate-count="'+candidates.length+'" data-v7-comparable-count="'+comparable+'">'+
    header+(!summaryOnly&&list?'<details><summary>Motivi di scarto delle candidate</summary><ul>'+list+'</ul></details>':'')+'</div>';
  }
+ const rankedPeriods={ht:'nel primo tempo',sh:'nella ripresa',ft:'in partita'};
+ function rankedScenario(spec,side=spec.side){
+  const period=rankedPeriods[spec.period];
+  if(spec.kind==='total'&&period&&['over','under'].includes(side)&&Number.isFinite(spec.line)&&spec.line%1===.5){
+   const count=side==='over'?Math.ceil(spec.line):Math.floor(spec.line);
+   if(count===0)return 'nessun gol '+period;
+   const goals=['','un','due','tre','quattro'][count]||String(count);
+   return (side==='over'?'almeno ':'al massimo ')+goals+' gol '+period;
+  }
+  if(spec.kind==='btts'&&period&&['yes','no'].includes(side))
+   return (side==='yes'?'entrambe le squadre a segno ':'almeno una squadra senza gol ')+period;
+  if(spec.kind==='result'&&spec.period==='ft')
+   return ({'1':'la vittoria della squadra di casa','2':'la vittoria degli ospiti',x:'il pareggio'})[side]||'questo esito';
+  return ({halves_total:'almeno un gol in ciascun tempo',both_halves:'entrambe le squadre a segno in ciascun tempo',
+   pt_ft_total:'almeno due gol nel primo tempo e almeno tre in partita',
+   pt_btts_ft_total:'entrambe le squadre a segno nel primo tempo e almeno tre gol in partita'})[spec.kind]||'questo esito';
+ }
+ const validChance=p=>Number.isFinite(p)&&p>=0&&p<=1;
+ function rankedReason(spec,origin,explanation,priced){
+  const tracks=explanation?.independent_tracks||{}, field=tracks.field||{}, market=tracks.market||{};
+  const target=rankedScenario(spec);
+  const fieldSupports=field.state==='price'||field.state==='fair';
+  const fieldLine='Le statistiche suggeriscono '+target+'.';
+  if(!priced)return (fieldSupports?fieldLine+' ':'')+'La quota per questa scelta attende conferma.';
+  if(origin==='CONVERGENZA_AB'){
+   if(market.state==='confirmed'&&(spec.kind==='result'||(validChance(market.probability)&&market.probability<.5)))
+    return 'Il mercato si orienta verso '+target+' e le statistiche sostengono questa lettura.';
+   return 'Mercato e statistiche indicano '+target+'.';
+  }
+
+  // Only complementary outcomes on the same line and period can use this comparison.
+  const opposite=spec.kind==='total'&&spec.line%1===.5?{over:'under',under:'over'}[spec.side]:
+   spec.kind==='btts'?{yes:'no',no:'yes'}[spec.side]:null;
+  if(opposite&&rankedPeriods[spec.period]&&market.state&&field.state&&field.state!=='unavailable'&&
+     validChance(market.probability)&&validChance(field.probability)&&(market.probability-.5)*(field.probability-.5)<0){
+   const reading=side=>spec.kind==='total'&&spec.period==='ft'&&spec.line===2.5?
+    (side==='under'?'una partita da pochi gol':'una partita più aperta'):rankedScenario(spec,side);
+   const marketSide=market.probability>.5?spec.side:opposite, fieldSide=field.probability>.5?spec.side:opposite;
+   return 'Le quote suggeriscono '+reading(marketSide)+'. Le statistiche indicano '+reading(fieldSide)+'.';
+  }
+  const marketNotes={stable:'Il mercato è stabile su questa giocata.',volatile:'Le quote hanno cambiato direzione.',
+   reference:'Le quote disponibili non mostrano una tendenza chiara.'};
+  const marketNote=marketNotes[market.state];
+  const fieldNote=field.state==='unavailable'?'I dati delle squadre sono limitati.':
+   field.state==='below_fair'?(spec.kind==='result'&&explanation.field_verdict==='APERTA_EQUILIBRATA'?
+    'Le statistiche vedono una gara equilibrata.':'Le statistiche danno meno peso a questo esito.'):
+   fieldSupports?'Anche i dati delle squadre sostengono questa lettura.':'';
+  if(market.state==='confirmed'||origin==='PREVALENZA_MERCATO'){
+   const marketLine=market.state==='confirmed'?'Il mercato si orienta verso '+target+'.':'La scelta si basa sulle quote di mercato.';
+   return [marketLine,fieldNote].filter(Boolean).join(' ');
+  }
+  if(fieldSupports||origin==='PREVALENZA_CAMPO')return [fieldLine,marketNote].filter(Boolean).join(' ');
+  return [marketNote,fieldNote].filter(Boolean).join(' ')||'I segnali alla base di questa scelta non sono disponibili.';
+ }
+ function rankedProbability(probability,label){
+  if(!validChance(probability))return '<p class="mx-choice-probability">Probabilità stimata non disponibile</p>';
+  const percent=v7Estimate(probability);
+  return '<div class="mx-choice-probability"><span>Probabilità stimata</span>'+
+   '<meter min="0" max="1" value="'+probability+'" aria-label="Probabilità stimata per '+esc(label)+'" aria-valuetext="'+percent+'">'+percent+'</meter>'+
+   '<b>'+percent+'</b></div>';
+ }
  const rankedPositions=new Map();
  function rankedBoard(view,match){
   const v=view.v7||{}, fid=String(match?.fixture?.fixture_id||v.fixture_id||'');
@@ -1729,17 +1790,23 @@
      (ev>0?'BLU · Valore':'BLU · Osservazione'):(ev>0?'EV positivo':'EV negativo');
     const suffix=spec.period==='sh'?'st':spec.period, home=stats['home_'+suffix], away=stats['away_'+suffix];
     const total=Number.isFinite(home)&&Number.isFinite(away)?home+away:rec.lambda_profile?.basis==='period_total'?rec.lambda_profile.value:null;
-    const lambda=spec.kind==='btts'&&Number.isFinite(home)&&Number.isFinite(away)?
-     'λ casa '+num(home,2)+' · λ ospiti '+num(away,2):Number.isFinite(total)?'λ totale '+period+' '+num(total,2):'';
-    const origin={PREVALENZA_MERCATO:'Mercato',PREVALENZA_CAMPO:'Campo',CONVERGENZA_AB:'Convergenza',STUDIO:'Studio'}[s.decision_origin]||'Studio';
-    const why=s.choice_explanation?.selection_reason||s.motivation||'Motivazione non registrata';
-    const fair=s.fair??rec.fair;
+    const atPeriod=rankedPeriods[spec.period]||period;
+    const goals=spec.kind==='btts'&&Number.isFinite(home)&&Number.isFinite(away)?
+     'Gol attesi '+atPeriod+' · casa '+num(home,2)+' · ospiti '+num(away,2):
+     Number.isFinite(total)?'Gol attesi '+atPeriod+' '+num(total,2):'';
+    const explanation=s.choice_explanation||rec.choice_explanation||{};
+    const basis=s.decision_origin||explanation.decision_origin;
+    const origin={PREVALENZA_MERCATO:'Mercato',PREVALENZA_CAMPO:'Campo',CONVERGENZA_AB:'Convergenza',STUDIO:'Studio'}[basis]||'Studio';
+    const why=rankedReason(spec,basis,explanation,priced), technical=explanation.selection_reason||s.motivation;
+    const fair=s.fair??rec.fair, label=s.label||rec.label||'Scelta prematch';
     return '<div class="mx-ranked-pane" data-choice-pane="'+i+'"'+(i!==index?' hidden inert':'')+'>'+
-     '<div class="mx-triad-market"><b>'+esc(s.label||rec.label)+'</b><strong>'+(priced?num(s.odd,2):'Quota non confermata')+'</strong></div>'+
-     '<p class="mx-triad-meta">'+esc(origin)+' · P V7 '+v7Estimate(s.probability??rec.calibrated)+(lambda?' · '+esc(lambda):'')+'</p>'+
-     '<p>'+esc(why)+'</p><details><summary data-value-state="'+(ev===null?'unknown':ev>0?'positive':ev<0?'negative':'neutral')+'">'+
+     '<div class="mx-triad-market"><b>'+esc(label)+'</b><strong>'+(priced?num(s.odd,2):'Quota non confermata')+'</strong></div>'+
+     rankedProbability(s.probability??rec.calibrated,label)+
+     '<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>'+(goals?'<p class="mx-choice-goals">'+esc(goals)+'</p>':'')+
+     '<details><summary data-value-state="'+(ev===null?'unknown':ev>0?'positive':ev<0?'negative':'neutral')+'">'+
      esc(value)+'</summary><small>'+esc(s.tier||'')+' · P fair '+v7Estimate(fair)+' · 1/Q '+v7Estimate(priced?1/s.odd:null)+
-     ' · EV '+(ev===null?'n/d':signed(ev*100)+'%')+(when?' · verifica '+triadTime(when):'')+'</small></details>'+
+     ' · EV '+(ev===null?'n/d':signed(ev*100)+'%')+(when?' · verifica '+triadTime(when):'')+'</small>'+
+     (technical?'<p>'+esc(technical)+'</p>':'')+'</details>'+
      (match&&s.market_id?triadOutcomeSlot(match,spec,false):'')+'</div>';
    }).join('');
    const control=saved.length>1?'<nav class="mx-ranked-nav" aria-label="Scelte '+esc(title)+'">'+

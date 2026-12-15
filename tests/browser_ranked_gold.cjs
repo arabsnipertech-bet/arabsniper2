@@ -6,11 +6,65 @@ function fixture(n){
   const specs=[{kind:'total',period:'ft',side:'over',line:2.5},{kind:'btts',period:'ft',side:'yes'},{kind:'total',period:'ht',side:'over',line:1.5}];
   const choices=specs.map((spec,i)=>({market_id:JSON.stringify(spec),spec,label:['Over 2,5 FT','GG FT','Over 1,5 PT'][i],
     odd:1.82+i*.02,probability:.62-i*.03,ev:[.03,0,-.02][i],fair:.52,tier:'BLU',
-    decision_origin:['PREVALENZA_MERCATO','CONVERGENZA_AB','PREVALENZA_CAMPO'][i],motivation:'Lettura '+(i+1),
+    decision_origin:['PREVALENZA_MERCATO','CONVERGENZA_AB','PREVALENZA_CAMPO'][i],
+    choice_explanation:{selection_reason:'La probabilità fair aumenta sulla stessa linea.',
+      independent_tracks:{market:{state:['confirmed','confirmed','stable'][i],probability:[.56,.54,.51][i]},
+        field:{state:['below_fair','price','price'][i],probability:[.52,.62,.56][i]}}},
     quote:{confirmation:'confirmed',quote_verified_at:'2026-12-15T12:00:00Z'}}));
   return {v7:{ranked_policy:'V7_TRIAD_RANKED_20261214',fixture_id:'751',captured_at:'2026-12-15T12:00:00Z',
     kickoff:'2026-12-15T16:00:00Z',statistics:{home_ft:1.8,away_ft:1.1,home_ht:.8,away_ht:.5},
     triad:Object.fromEntries(roles.map(r=>[r,n?{...choices[0],alternatives:choices.slice(1,n)}:{tier:'NO_BET',no_bet_reason:'Quota non confermata'}]))}};
+}
+async function render(page,view,fixture={fixture_id:'751',status_short:'NS'}){
+ await page.evaluate(({view,fixture})=>{
+  document.querySelector('#gold').innerHTML=window.ArabMatrix.triadPanel(view,true,{fixture});
+ },{view,fixture});
+}
+async function verifyReadings(page){
+ const view=fixture(1),pick=view.v7.triad.most_probable;
+ const reason=page.locator('[data-v7-slot="most_probable"] .mx-choice-reason');
+ pick.decision_origin='PREVALENZA_CAMPO';
+ const tracks=pick.choice_explanation.independent_tracks;
+ tracks.market={state:'reference',probability:.42};tracks.field={state:'price',probability:.58};
+ await render(page,view);
+ assert.match(await reason.innerText(),/quote suggeriscono una partita da pochi gol.*statistiche indicano una partita più aperta/i);
+ pick.market_id=JSON.stringify({kind:'total',period:'ht',side:'under',line:1.5});
+ await render(page,view);
+ assert.match(await reason.innerText(),/almeno due gol nel primo tempo.*al massimo un gol nel primo tempo/);
+ tracks.market.probability=.56;
+ await render(page,view);
+ assert.match(await reason.innerText(),/non mostrano una tendenza/);
+ assert.doesNotMatch(await reason.innerText(),/stabil/i);
+ pick.market_id=JSON.stringify({kind:'result',period:'ft',side:'2'});
+ pick.decision_origin='PREVALENZA_MERCATO';
+ tracks.market={state:'confirmed',probability:.27};tracks.field={state:'below_fair',probability:.22};
+ pick.choice_explanation.field_verdict='APERTA_EQUILIBRATA';
+ await render(page,view);
+ assert.match(await reason.innerText(),/vittoria degli ospiti.*gara equilibrata/);
+ assert.doesNotMatch(await reason.innerText(),/favorit/i);
+ pick.decision_origin='CONVERGENZA_AB';pick.probability=.27;pick.label='2 FT';
+ tracks.field={state:'price',probability:.3};
+ await render(page,view,{fixture_id:'751',status_short:'FT',result:{status:'FT',home_ft:1,away_ft:3,home_ht:0,away_ht:1}});
+ const resultPane=page.locator('[data-v7-slot="most_probable"] [data-choice-pane]:visible');
+ assert.equal(await resultPane.getByRole('meter').getAttribute('aria-valuetext'),'27,0%');
+ assert.match(await resultPane.innerText(),/27,0%.*mercato si orienta verso la vittoria degli ospiti.*✓ VINTA/s);
+ pick.decision_origin='PREVALENZA_MERCATO';
+ pick.quote.confirmation='unconfirmed';
+ await render(page,view);
+ assert.match(await reason.innerText(),/quota.*attende conferma/i);
+ pick.quote.confirmation='confirmed';
+ delete pick.choice_explanation;
+ delete view.v7.ranked_policy;
+ const historic=await page.evaluate(v=>window.ArabMatrix.triadPanel(v,false,{gold_triad_layout:'ranked',fixture:{status_short:'FT'}}),view);
+ assert.match(historic,/La scelta si basa sulle quote di mercato/);
+ view.v7.ranked_policy='V7_TRIAD_RANKED_20261214';
+ const meter=page.locator('[data-v7-slot="most_probable"] meter');
+ for(const p of [0,1,null,1.2]){
+  pick.probability=p;
+  await render(page,view);
+  if(p===0||p===1)assert.equal(await meter.evaluate(el=>el.value),p);
+  else{assert.equal(await meter.count(),0);assert.match(await page.locator('[data-v7-slot="most_probable"]').innerText(),/Probabilità stimata non disponibile/);}
+ }
 }
 async function run(){
  const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||process.env.CHROMIUM_PATH});
@@ -18,34 +72,47 @@ async function run(){
   for(const width of [390,1280]){
    const page=await browser.newPage({viewport:{width,height:820},hasTouch:true,reducedMotion:'reduce'});
    await page.clock.setFixedTime(new Date('2026-12-15T12:05:00Z'));
-   await page.setContent('<main id="gold"></main>');
-   await page.addStyleTag({path:path.resolve('web/lateral-matrix.css')});
+   await page.setContent('<body class="cockpit" data-gold-ui="2026-11"><main class="mx-compact"><section class="mx-compact-triad" id="gold"></section></main></body>');
+   for(const asset of ['lateral-matrix.css','gold-explorer-cockpit.css'])await page.addStyleTag({path:path.resolve('web',asset)});
    for(const asset of ['competition-scope.js','gold-explorer-qualification.js','lateral-matrix.js'])
     await page.addScriptTag({path:path.resolve('web',asset)});
    for(const count of [0,1,2,3]){
-    await page.evaluate(v=>{document.querySelector('#gold').innerHTML=window.ArabMatrix.triadPanel(v,false,{fixture:{fixture_id:'751',status_short:'NS'}});},fixture(count));
+    const finished={fixture_id:'751',status_short:'FT',result:{status:'FT',home_ft:3,away_ft:0,home_ht:1,away_ht:0}};
+    await render(page,fixture(count),finished);
     const slots=page.locator('.mx-ranked-board > li'), slot=slots.first();
     assert.equal(await slots.count(),3);
-    if(!count){assert.match(await slot.innerText(),/NO BET.*Quota non confermata/s);continue;}
+    if(!count){assert.match(await slot.innerText(),/NO BET.*Quota non confermata/s);assert.equal(await slot.locator('meter').count(),0);continue;}
     const panes=slot.locator('[data-choice-pane]:visible'), next=slot.locator('[data-choice-step="1"]');
     assert.equal(await panes.count(),1);assert.equal(await next.count(),Number(count>1));
     assert.match(await panes.innerText(),/Over 2,5 FT/);
+    assert.match(await panes.locator('.mx-choice-reason').innerText(),/almeno tre gol in partita.*meno peso/);
+    assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'62,0%');
+    assert.equal(await slots.locator('meter:visible').count(),3);
+    assert.equal(await panes.getByText('✓ VINTA').evaluate(el=>getComputedStyle(el).color),'rgb(120, 236, 173)');
+    assert.doesNotMatch(await panes.innerText(),/probabilità fair|soglia di pareggio/i);
+    await panes.locator('summary').click();assert.match(await panes.innerText(),/P fair.*1\/Q.*EV/s);
+    assert.match(await panes.innerText(),/probabilità fair aumenta/);await panes.locator('summary').click();
     if(count>1){
      const height=await slot.evaluate(el=>el.clientHeight);
      assert.match(await next.innerText(),/2ª scelta/);await next.click();
-     assert.match(await panes.innerText(),/GG FT.*Convergenza.*λ casa.*EV neutro/s);
+     assert.match(await panes.innerText(),/GG FT.*Convergenza.*entrambe le squadre a segno.*Gol attesi in partita · casa 1,80 · ospiti 1,10.*EV neutro/s);
+     assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'59,0%');
+     assert.equal(await panes.getByText('✕ PERSA').evaluate(el=>getComputedStyle(el).color),'rgb(255, 160, 160)');
      assert.equal(await slot.evaluate(el=>el.clientHeight),height);
      assert.match(await slots.nth(1).locator('[data-choice-pane]:visible').innerText(),/Over 2,5 FT/);
      if(count===3){
       await slot.evaluate(el=>{for(const [name,x] of [['touchstart',220],['touchend',60]]){
        const event=new Event(name,{bubbles:true});Object.defineProperty(event,'changedTouches',{value:[{clientX:x,clientY:120}]});el.dispatchEvent(event);}});
       assert.match(await panes.innerText(),/Over 1,5 PT.*Campo.*Osservazione/s);
+      assert.match(await panes.locator('.mx-choice-reason').innerText(),/almeno due gol nel primo tempo.*stabile/);
+      assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'56,0%');
      }
      await next.focus();await page.keyboard.press('ArrowRight');assert.match(await panes.innerText(),/Over 2,5 FT/);
     }
     assert.doesNotMatch(await slot.innerText(),/propost[ae] precedent/i);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    }
+   await verifyReadings(page);
    await page.close();
   }
   console.log('PASS Gold ranked board: 0/1/2/3, desktop 1280 and mobile 390, arrows, touch, keyboard and stable height');
