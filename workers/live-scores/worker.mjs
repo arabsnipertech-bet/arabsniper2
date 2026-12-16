@@ -212,7 +212,8 @@ export class ScoreStore {
       last_cron_at:timestamp(last), last_successful_poll_at:timestamp(s?.last_successful_poll_at),
       retry_after:timestamp(s?.retry_at), consecutive_errors:s?.consecutive_errors || 0,
       relay:s?.relay || null,
-      usage:{proximity_calls:s?.nearCalls||0,proximity_status:s?.nearStatus||'idle',day:s?.day, worker_requests:s?.calls || 0, provider:s?.provider_usage || null}};
+      usage:{proximity_calls:s?.nearCalls||0,proximity_verified:s?.nearVerified||0,proximity_boards:s?.nearBoards||0,
+        proximity_watched:s?.nearWatched||0,proximity_due:s?.nearDue||0,proximity_status:s?.nearStatus||'idle',day:s?.day, worker_requests:s?.calls || 0, provider:s?.provider_usage || null}};
     return json({schema_version:1, enabled, generated_at:timestamp(s?.published_at), poll_interval_seconds:300, stale_after_seconds:360,
       status, diagnostic:s?.diagnostic || null, health, fixtures:s?.scores || {}});
   }
@@ -255,7 +256,7 @@ export class ScoreStore {
       s.calls++;
       await store.put('state', s);
       const endpoint = path.split('?')[0];
-      const query = endpoint === 'status' ? 'status' : path.startsWith('fixtures?ids=') ? 'by_id' : 'by_date';
+      const query = endpoint === 'status' ? 'status' : (path.startsWith('fixtures?ids=')||path.startsWith('odds?fixture=')) ? 'by_id' : 'by_date';
       if (lastProviderRequestAt !== null) {
         const next = lastProviderRequestAt + PROVIDER_MIN_GAP_MS;
         let wait = next - Date.now();

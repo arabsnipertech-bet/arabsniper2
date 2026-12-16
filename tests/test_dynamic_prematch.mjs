@@ -40,4 +40,17 @@ test('real fixture path, fresh samples, reclassification, archive and kickoff',a
  assert.equal((await tick(15,2.04)).changes[0].state,'Revocata');
  assert.ok(db.has('prematch/decisions/42/'+ko+'/15.json'));
  await tick(15,2.04);await tick(0,2);assert.equal(calls,3);
+ assert.equal(s.nearVerified,3);assert.equal(s.nearBoards,2);assert.equal(s.nearWatched,0);
+});
+
+test('three distinct choices max, respecting other roles and excluding stale offers',()=>{
+ const candidate=(index,probability)=>({...a,index,market:'m'+index,excluded:[index],probability});
+ const second={...candidate(5,.51),role:'recommended_alternative',excluded:[5,4]};
+ const r=run([a,second,candidate(1,.54),candidate(1,.54),candidate(2,.53),candidate(3,.52),
+  candidate(4,.55),candidate(6,.50),{...candidate(7,.55),provider:-1000000}]);
+ assert.equal(r.current[role].market,'new');
+ assert.deepEqual(r.alternatives[role].map(x=>x.market),['m1','m2']);
+ assert.deepEqual(r.alternatives[second.role],[]);
+ assert.ok(r.alternatives[role].every(x=>x.reason&&x.oci===30));
+ assert.deepEqual(run([]).alternatives,{});
 });

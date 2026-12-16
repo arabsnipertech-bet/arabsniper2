@@ -44,7 +44,22 @@ export function decide(g,choices,old,at,slot){
    previousAt:old?.at||Date.parse(g.captured)||null,
    reason:next?.reason||'Quota assente, scaduta o criteri non soddisfatti',at});
  }
- return {current,changes,captured:g.captured,slot,at};
+ // Each replacement must fit between the other official picks.
+ const alternatives={};
+ for(const [i,role] of roles.entries()){
+  const lead=current[role];
+  if(!lead)continue;
+  const seen=new Set([lead.market]);
+  alternatives[role]=pool.filter(x=>x.role===role&&roles.every((other,j)=>{
+   const y=current[other];
+   return i===j||!y||(x.market!==y.market&&!x.excluded.includes(y.index)&&!y.excluded.includes(x.index)&&
+    (i<j?x.probability>=y.probability:x.probability<=y.probability));
+  })).sort(rank).filter(x=>{
+   if(seen.has(x.market))return false;
+   seen.add(x.market);return true;
+  }).slice(0,2);
+ }
+ return {current,alternatives,changes,captured:g.captured,slot,at};
 }
 export function due(watch,scores,now){
  return Object.entries(watch||{}).flatMap(([id,g])=>{
@@ -85,7 +100,7 @@ export function movement(history,now){
 export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
  if(!env.OFFICIAL_RESULTS?.head||s.retry_at>now||s.calls>=cap-100)return;
  const day=new Date(now).toISOString().slice(0,10);
- if(s.nearDay!==day){s.nearDay=day;s.nearCalls=0;}
+ if(s.nearDay!==day){s.nearDay=day;s.nearCalls=0;s.nearVerified=0;s.nearBoards=0;}
  const bucket=env.OFFICIAL_RESULTS;
  const watch={};
  for(const date of new Set([now,now+120*minute].map(t=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome'}).format(t)))){
@@ -95,8 +110,11 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
  for(const [id,g] of Object.entries(watch)){
   if(!g.priority&&s.promoted?.[id]===Date.parse(g.kickoff))g.priority=true;
  }
+ const queue=due(watch,s.scores,now);
+ s.nearWatched=Object.values(watch).filter(g=>g.version===2&&Date.parse(g.kickoff)>now&&g.prices?.length).length;
+ s.nearDue=queue.length;
  let count=0;
- for(const {id,g,ko,slot} of due(watch,s.scores,now)){
+ for(const {id,g,ko,slot} of queue){
   if(count>=8)break;
   if(s.nearCalls>=200||s.calls>=cap-100||s.retry_at>now||clock()>=ko)break;
   if(!s.quota||now-s.quota.checked_at>3600000){
@@ -154,6 +172,8 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   }
   if(g.version===2)await bucket.put(ledger,JSON.stringify(series));
   await store.put(name,{ko,at,slot,...(g.version===2?{ledger}:{series}),choices:choices.slice(0,12),decision});
+  if(choices.length)s.nearVerified=(s.nearVerified||0)+1;
+  if(decision&&Object.keys(decision.current).length)s.nearBoards=(s.nearBoards||0)+1;
   s.nearIds={...s.nearIds,[id]:ko};
   s.nearIds=Object.fromEntries(Object.entries(s.nearIds).filter(([,t])=>t>now));
  }
