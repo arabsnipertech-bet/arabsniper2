@@ -764,13 +764,63 @@
     .gold-shadow-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
     .gold-shadow-models > article { padding: 10px; border: 1px solid var(--border-soft); border-radius: 8px; }
     </style>
-<link rel="stylesheet" href="/gold-explorer-qualification.css?v=f1e567c81cdf"></head>
-<body class="cockpit" data-gold-ui="2026-11" data-gold-design="matchroom-v6">
+<link rel="stylesheet" href="/gold-explorer-qualification.css?v=f1e567c81cdf"><style id="gold-snella-v1">
+body:not(.gold-snella) .slim-name{display:none}
+.gold-snella #app .brand h1{overflow-wrap:anywhere}
+body.gold-snella{background:#071426;color:#eef4ff;font-family:system-ui,sans-serif}
+body.gold-snella #app .topbar{position:static;padding:10px;gap:8px;align-items:center;border:0;box-shadow:none;background:transparent}
+.gold-snella #app .brand h1{font:800 21px/1.2 system-ui;letter-spacing:-.03em}
+.gold-snella #app .brand p,.gold-snella #app .brand .live-line,.gold-snella #app .gold-sidebar,.gold-snella #app .gold-reading,
+.gold-snella #app .mx-heading,.gold-snella #app .mx-counters,.gold-snella #app .ck-mobile-counts,
+.gold-snella #app .ck-dials,.gold-snella #app .ck-prob,.gold-snella #app .mx-compact-quotes-label,
+.gold-snella #app .ck-explorer,.gold-snella #app #fileSource{display:none!important}
+.gold-snella #app:not(.gold-access-locked) #goldAccess:not(:has(#goldAccessPromo:not([hidden]))),
+.gold-snella #app #goldShortlist,.gold-snella #app #goldShadow,.gold-snella #app #goldReserves,
+.gold-snella #app .top-actions>:not(.slim-switch):not([onclick*="manualRefresh"]):not(a[href*="explorer"]){display:none!important}
+.gold-snella #app .gold-account-area{display:block;flex:0 1 auto;margin:0}
+.gold-snella #app .top-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start}
+.gold-snella #app .top-actions .btn{min-height:36px;padding:6px 10px;font-size:12px}
+.gold-snella #app .gold-workspace,.gold-snella #app .mx-results{display:block;max-width:1100px;margin:auto}
+body.gold-snella #app{display:block;width:min(1100px,96%);padding:4px 0 36px;margin:auto}
+body.gold-snella #app[hidden]{display:none!important}
+.gold-snella #app .toolbar{padding:6px;margin:0;gap:5px}
+.gold-snella #app .day-buttons{display:flex;gap:4px;justify-content:space-between}
+.gold-snella #app .day-btn{padding:6px 4px;min-height:36px;font-size:12px}
+.gold-snella #app .sync-box{display:flex;flex-wrap:wrap;gap:6px;font-size:11px}
+.gold-snella #app #matchResearch,.gold-snella #app .mx-dashboard{padding:0;margin:6px 0;background:none;border:0}
+.gold-snella #app .mx-card.mx-compact{display:flex;flex-direction:column;background:#0d2138;border:1px solid #244362;border-radius:16px;box-shadow:none;padding:10px;gap:8px;margin:12px 0}
+.gold-snella #app .mx-compact>header,.gold-snella #app .mx-compact>header>div:first-child,.gold-snella #app .mx-compact>header .mx-live{display:block;background:transparent;border:0;box-shadow:none;padding:0;margin:0;min-height:0;color:#eef4ff}
+.gold-snella #app .mx-compact>header h3{font:750 20px/1.2 system-ui;margin:6px 0}
+.gold-snella #app .mx-compact>header .mx-live{display:flex;gap:6px;font-size:12px;margin-top:5px}
+.gold-snella #app .mx-compact-quotes{margin:4px 0;gap:5px;padding:0}
+.gold-snella #app .mx-compact-quotes>section{background:#122c4a;padding:5px;border-radius:8px}
+.gold-snella #app .mx-compact-triad{order:1;padding:0;margin:0}
+.gold-snella #app .mx-sim-shell{order:3;margin:0}
+.gold-snella #app .mx-ranked-board{margin:0;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.gold-snella #app .mx-ranked-board>li{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto 1fr;align-content:start;align-items:start;padding:10px;background:#0a1a2e;border:0;border-radius:12px;gap:4px}
+.gold-snella #app .mx-ranked-board>li>*{grid-column:1/-1}
+.gold-snella #app .mx-ranked-board>li>.mx-triad-heading{grid-column:1;grid-row:1;align-self:center;font:700 14px/1.25 system-ui;color:#b8cce4;margin:0}
+.gold-snella #app .mx-ranked-board>li>.mx-ranked-nav{grid-column:2;grid-row:1;display:flex;gap:5px;padding:0;margin:0;font:600 12px system-ui}
+.gold-snella #app .mx-ranked-nav button{min-height:34px;width:34px;min-width:34px;padding:0;background:#122c4a;border-color:#305171;color:#f5c542;font-size:18px}
+.gold-snella #app .mx-ranked-nav button:last-child{font-size:0}
+.gold-snella #app .mx-ranked-nav button:last-child:after{content:'›';font-size:22px}
+.gold-snella #app .mx-ranked-pane[hidden]{display:none}
+.gold-snella #app .mx-ranked-pane .mx-triad-market{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0}
+.gold-snella #app .mx-ranked-pane .mx-triad-market strong{color:#f5c542;font:800 26px/1.15 system-ui;border:0;background:none;padding:0;overflow-wrap:anywhere}
+.gold-snella #app .mx-ranked-pane .mx-triad-market b{font-size:17px}
+.gold-snella #app .mx-choice-probability{margin:5px 0;font-size:12px}
+.gold-snella #app .mx-choice-goals{font:400 12px/1.4 system-ui;color:#9db8dd}
+.gold-snella #app .mx-ranked-pane summary,.gold-snella #app [data-near] summary{font-size:13px;cursor:pointer;padding:4px 0}
+.gold-snella #app .mx-ranked-board [data-level=NO_BET] p{color:#ffb3b3;margin:3px 0;font-size:13px}
+.gold-snella #app .mx-validation{margin:3px 0}
+.gold-snella #app .mx-results-count{font-size:12px;margin:4px}
+</style></head>
+<body class="cockpit gold-snella" data-gold-ui="2026-11" data-gold-design="matchroom-v6">
   <div class="page" id="app" hidden>
     <aside class="gold-sidebar" aria-label="Navigazione Gold"><a class="gold-sidebar-brand" href="/gold-dashboard-live.html">ARABSNIPER<small>GOLD / MATCHROOM</small></a><nav><a class="active" href="#matchResearch">◈ &nbsp; Partite</a><button type="button" onclick="ArabMatrix.state.category='saved';renderMatchResearch(currentPayload||{})">☆ &nbsp; Osservate</button><button type="button" onclick="document.querySelectorAll('.day-btn')[0]?.click()">↶ &nbsp; Riscontri di ieri</button><a href="#goldGuide" onclick="document.getElementById('goldGuide').open=true">◎ &nbsp; Come leggere i dati</a></nav><div class="gold-sidebar-foot">LA TUA RICERCA<p>Quote, movimento e modello.<br>Una lettura più chiara.</p><small>18+ · Le stime possono essere sbagliate.</small></div></aside>
     <header class="topbar">
       <div class="brand">
-        <span class="gold-brand-label">ARABSNIPER</span><h1>ArabSniperBet <span class="gold-brand-mark">|</span> <em>Gold</em> <span class="gold-brand-mark">|</span> <a href="/gold-explorer.html" style="color:inherit;text-decoration:none">Explorer</a></h1>
+        <span class="gold-brand-label">ARABSNIPER</span><h1>ArabSniperBet <span class="gold-brand-mark">|</span> <em>Gold<span class="slim-name"> snella</span></em> <span class="gold-brand-mark">|</span> <a href="/gold-explorer.html" style="color:inherit;text-decoration:none">Explorer</a></h1>
         <p>Il quadro delle partite. Quote, statistiche e segnali a confronto.</p>
         <div class="live-line"><span class="live-dot"></span><span id="liveStatus">Connessione ai dati...</span></div>
       </div>
@@ -793,7 +843,7 @@
           <p id="goldAccessMessage" class="gold-access-message" role="status" aria-live="polite"></p>
           <button id="goldAccessRefresh" type="button" class="gold-access-refresh">Aggiorna stato</button>
         </section>
-      <div class="top-actions"><button class="btn" type="button" onclick="document.body.classList.toggle('gold-light');this.textContent=document.body.classList.contains('gold-light')?'☾ Tema scuro':'☼ Tema chiaro'">☼ Tema chiaro</button><button class="btn" type="button" onclick="document.body.classList.toggle('gold-compact');this.textContent=document.body.classList.contains('gold-compact')?'Vista espansa':'Vista compatta'">Vista compatta</button>
+      <div class="top-actions"><button type="button" class="btn slim-switch" onclick="const slim=document.body.classList.toggle('gold-snella');this.textContent=slim?'Account e dettagli':'Gold snella';if(currentPayload)renderMatchResearch(currentPayload)">Account e dettagli</button><button class="btn" type="button" onclick="document.body.classList.toggle('gold-light');this.textContent=document.body.classList.contains('gold-light')?'☾ Tema scuro':'☼ Tema chiaro'">☼ Tema chiaro</button><button class="btn" type="button" onclick="document.body.classList.toggle('gold-compact');this.textContent=document.body.classList.contains('gold-compact')?'Vista espansa':'Vista compatta'">Vista compatta</button>
         <button class="btn btn-gold" type="button" onclick="manualRefresh()">Ricarica dati</button>
         <a class="btn" href="index.html" style="text-decoration:none">Home</a>
         <button class="btn btn-danger" type="button" onclick="logoutGold()">Logout</button>
@@ -902,7 +952,7 @@
   <link rel="stylesheet" href="/statistics-first.css?v=4.0">
   <script src="/statistics-first.js?v=4.0"></script>
   <link rel="stylesheet" href="/lateral-matrix.css?v=a39ab24ffb3f"><link rel="stylesheet" href="/gold-explorer-cockpit.css?v=834fce5c151e">
-  <script src="/gold-explorer-qualification.js?v=000873e192a2"></script><script src="/competition-scope.js?v=cdb648e824eb"></script><script src="/lateral-matrix.js?v=953938d99366"></script>
+  <script src="/gold-explorer-qualification.js?v=000873e192a2"></script><script src="/competition-scope.js?v=cdb648e824eb"></script><script src="/lateral-matrix.js?v=f792fbe917df"></script>
   <script src="/vendor/fflate-0.8.2.js"></script>
   <script src="/live-scores.js?v=28559f0bbfd5"></script>
   <link rel="stylesheet" href="/gold-access.css?v=1">
