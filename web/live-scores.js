@@ -80,7 +80,7 @@
   function showDecision(card,row,id,now){
     const board=card.querySelector('.mx-ranked-board[data-scan]');
     if(!board)return;
-    const d=row?.decision, current=card.querySelector('[data-dynamic]');
+    const d=row?.decision, current=card.querySelector('ul[data-dynamic]');
     const valid=d&&row.ko===Date.parse(board.dataset.ko)&&d.captured===board.dataset.scan&&
       now>=row.at&&now<row.ko&&now-row.at<=3600000&&(!scores[id]||['NS','TBD'].includes(scores[id].status));
     if(valid&&current?.dataset.dynamic===String(row.at))return;
@@ -101,6 +101,9 @@
     const element=(tag,text)=>{const el=root.document.createElement(tag);el.textContent=text;return el;};
     const fmt=n=>Number.isFinite(n)?n.toFixed(2).replace('.',','):'—';
     const time=n=>new Date(n).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'});
+    if(d.interceptor?.pick){const ip=d.interceptor.pick,sec=element('section','');sec.className='mx-interceptor';sec.dataset.level=d.interceptor.level;sec.dataset.dynamic=row.at;
+      sec.append(element('b',(d.interceptor.level==='forte'?'FORTE':d.interceptor.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+' · '+ip.label+' · '+fmt(ip.odd)+' · Punteggio '+fmt(ip.score)));
+      sec.append(element('p',(ip.proofs||[]).join(' · ')||ip.reason||''));board.before(sec);}
     const list=element('ul','');list.className='mx-ranked-board';list.dataset.dynamic=row.at;
     list.setAttribute('aria-label','Triade aggiornata');
     for(const [role,title] of Object.entries({most_probable:'Più probabile',recommended_alternative:'Consigliata',high_odds_shot:'Colpaccio'})){

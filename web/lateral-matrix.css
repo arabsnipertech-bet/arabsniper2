@@ -538,3 +538,7 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
 .mx-validation-badge[data-validation=steam]{background:#63451b;color:#fff0c8}
 .mx-ranked-nobet{color:#ffb8b8;font-size:.8rem;margin:.3rem 0}
 .mx-ranked-study{color:#b6c8d6}
+.mx-interceptor{border:2px solid #d5a539;border-radius:12px;padding:10px;margin:8px 0;background:rgba(213,165,57,.12)}
+.mx-interceptor[data-level=forte]{border-color:#10B981;background:rgba(16,185,129,.14)}
+.mx-interceptor[data-level=osservata]{border-style:dashed;opacity:.85}
+.mx-interceptor strong{color:#d5a539;font-size:1.2em}
