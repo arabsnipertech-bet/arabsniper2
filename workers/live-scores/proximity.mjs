@@ -1,4 +1,50 @@
 const minute=60000;
+const roles=['most_probable','recommended_alternative','high_odds_shot'];
+function inBand(q){
+ const {kind,side,period,line}=q.spec;
+ let [lo,hi]=[[1.7,2.15],[1.85,3.5],[3,Infinity]][roles.indexOf(q.role)]||[Infinity,0];
+ if(kind==='result'&&side!=='x')hi=Math.min(hi,5);
+ if(q.role===roles[0]&&period==='sh'&&['under','no'].includes(side))return false;
+ if(q.role===roles[2]&&period==='ht'){
+  if(kind==='btts'&&side==='yes')hi=6.5;
+  if(kind==='total'&&side==='over'&&line===2.5)hi=7.5;
+ }
+ return q.odd>=lo&&q.odd<=hi;
+}
+export function decide(g,choices,old,at,slot){
+ const prev=old?.current||g.initial, pool=[];
+ for(const q of choices){
+  const oci=q.trend.oci.findLast(Number.isFinite);
+  const gap=q.field-q.fair;
+  if(!Number.isFinite(q.field)||!(q.field>0&&q.field<1)||!inBand(q)||q.conflict||
+     !Number.isFinite(q.ev)||q.ev<0||gap<0||oci<0||q.margin>.08||q.trend.reversal||
+     at-q.provider>slot*minute||q.delta<-.001)continue;
+  const aligned=q.field*q.odd>=1&&q.delta>=.001&&oci>0;
+  if(q.role===roles[2]&&!aligned)continue;
+  const good=aligned&&q.booksCount>=2&&gap>=.005&&gap<=.15&&oci<50;
+  const linked=choices.some(x=>x.market!==q.market&&x.spec.kind!==q.spec.kind&&
+    x.spec.period===q.spec.period&&[q,x].every(y=>['over','yes'].includes(y.spec.side))&&
+    x.delta>=.001&&x.field*x.odd>=1&&x.trend.oci.findLast(Number.isFinite)>0&&!x.trend.reversal);
+  const strong=good&&q.margin<=.065&&q.ev>0&&q.persistent&&linked&&!(gap>=.02&&gap<.05);
+  const tier=strong?'PLATINUM':good?'GOLD':'BLU';
+  const reason=strong?'Convergenza persistente e mercato correlato':good?'Campo e movimento concordi':
+    !oci?'Movimento da confermare':!aligned?'Convergenza insufficiente':'Controllo anomalia o OCI';
+  pool.push({...q,tier,reason,oci,score:(strong?2:good?1:0)});
+ }
+ const current={},changes=[];
+ const rank=(a,b)=>b.score-a.score||b.probability-a.probability||b.ev-a.ev;
+ for(const role of roles){
+  const prior=prev[role], used=Object.values(current);
+  const options=pool.filter(x=>x.role===role&&used.every(y=>!x.excluded.includes(y.index)&&y.probability>=x.probability)).sort(rank);
+  const next=options[0];
+  if(next)current[role]=next;
+  const state=!next?'Revocata':!prior||prior.market!==next.market?'Proposta aggiornata':
+   prior.tier!==next.tier?'Livello aggiornato':next.score?'Confermata dal mercato':'Mercato in evoluzione';
+  if(prior||next)changes.push({role,state,previous:prior&&{market:prior.market,label:prior.label,odd:prior.odd,tier:prior.tier},
+   reason:next?.reason||'Quota assente, scaduta o criteri non soddisfatti',at});
+ }
+ return {current,changes,captured:g.captured,slot,at};
+}
 export function due(watch,scores,now){
  return Object.entries(watch||{}).flatMap(([id,g])=>{
   const ko=Date.parse(g.kickoff), left=(ko-now)/minute;
@@ -45,6 +91,9 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   const o=await bucket.get('prematch/watch/'+date+'.json');
   if(o)Object.assign(watch,await o.json());
  }
+ for(const [id,g] of Object.entries(watch)){
+  if(!g.priority&&s.promoted?.[id]===Date.parse(g.kickoff))g.priority=true;
+ }
  let count=0;
  for(const {id,g,ko,slot} of due(watch,s.scores,now)){
   if(count>=8)break;
@@ -85,10 +134,21 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
    const comparison=Number.isFinite(p.field)?p.field-point.fair:0;
    const agreement=!trend.oci[1]||comparison===0?'neutral':
      comparison>0&&trend.oci[1]>0?'aligned':comparison*trend.oci[1]<0?'opposed':'negative';
-   choices.push({label:p.label,book:p.book,role:p.role,agreement,...point,trend});
+   const prior=history.at(-2), before=history.at(-3);
+   choices.push({...p,agreement,...point,trend,booksCount:Object.keys(books).length,
+     delta:prior?point.fair-prior.fair:0,
+     persistent:!!before&&prior.fair-before.fair>=.001&&point.fair-prior.fair>=.001});
   }
   choices.sort((a,b)=>b.ev-a.ev);
-  await store.put(name,{ko,at,slot,series,choices});
+  let decision;
+  if(g.version===2&&rows.length&&at<ko){
+   const prior=old?.ko===ko&&old?.decision?.captured===g.captured?old.decision:null;
+   decision=decide(g,choices,prior,at,slot);
+   s.promoted=Object.fromEntries(Object.entries(s.promoted||{}).filter(([,t])=>t>at));
+   if(Object.values(decision.current).some(x=>x.score))s.promoted[id]=ko;
+   await bucket.put('prematch/decisions/'+id+'/'+ko+'/'+slot+'.json',JSON.stringify({id,ko,decision}),{onlyIf:{etagDoesNotMatch:'*'}});
+  }
+  await store.put(name,{ko,at,slot,series,choices:choices.slice(0,12),decision});
   s.nearIds={...s.nearIds,[id]:ko};
   s.nearIds=Object.fromEntries(Object.entries(s.nearIds).filter(([,t])=>t>now));
  }

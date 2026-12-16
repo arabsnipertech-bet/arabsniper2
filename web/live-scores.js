@@ -74,11 +74,50 @@
   }
   let halfOffers={}, near={};
   root.addEventListener?.('gold-access-expired',()=>{near={};halfOffers={};showNear();});
+  function showDecision(card,row,id,now){
+    const board=card.querySelector('.mx-ranked-board[data-scan]');
+    if(!board)return;
+    const d=row?.decision, current=card.querySelector('[data-dynamic]');
+    const valid=d&&row.ko===Date.parse(board.dataset.ko)&&d.captured===board.dataset.scan&&
+      now>=row.at&&now<row.ko&&now-row.at<=3600000&&(!scores[id]||['NS','TBD'].includes(scores[id].status));
+    if(valid&&current?.dataset.dynamic===String(row.at))return;
+    if(current){
+      const archive=card.querySelector('[data-fast-archive]');
+      if(archive){archive.before(board);archive.remove();}
+      current.remove();
+    }
+    if(!valid)return;
+    const element=(tag,text)=>{const el=root.document.createElement(tag);el.textContent=text;return el;};
+    const fmt=n=>Number.isFinite(n)?n.toFixed(2).replace('.',','):'—';
+    const time=n=>new Date(n).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'});
+    const list=element('ul','');list.className='mx-ranked-board';list.dataset.dynamic=row.at;
+    list.setAttribute('aria-label','Triade aggiornata');
+    for(const [role,title] of Object.entries({most_probable:'Più probabile',recommended_alternative:'Consigliata',high_odds_shot:'Colpaccio'})){
+      const q=d.current[role], c=d.changes.find(x=>x.role===role), prev=c?.previous;
+      const li=element('li','');li.dataset.level=q?.tier||'NO_BET';
+      const add=(tag,text)=>{const el=element(tag,text);el.style.gridColumn='1 / -1';li.append(el);return el;};
+      add('b',title+' · '+(q?.tier||'NO BET'));
+      add('small','−'+row.slot+' min · '+time(row.at)+' · '+(c?.state||'Nessuna scelta'));
+      if(q){
+        add('strong',q.label+' · '+fmt(q.odd)).style.color='#d5a539';
+        add('span','EV '+fmt(q.ev*100)+'% · Campo '+fmt(q.field*100)+'%');
+      }
+      const why=add('details','');
+      why.append(element('summary',c?.reason||'Nessuna alternativa idonea'));
+      if(q)why.append(element('p','Mercato fair '+fmt(q.fair*100)+'% · Aggio '+fmt(q.margin*100)+'% · OCI '+fmt(q.oci)+' · Quota delle '+time(q.provider)));
+      if(prev)why.append(element('p','Precedente · '+(prev.label||prev.market)+' · '+fmt(prev.odd)+' · '+prev.tier));
+      list.append(li);
+    }
+    const archive=element('details','');archive.dataset.fastArchive=id;
+    archive.append(element('summary','Triade del Fast e alternative · storico'));
+    board.before(list,archive);archive.append(board);
+  }
   function showNear(){
     for(const card of root.document?.querySelectorAll?.('.mx-card[data-live-fixture]')||[]){
       const id=card.dataset.liveFixture, row=near[id], now=Date.now();
       const previous=card.querySelector('[data-near]'), open=previous?.open;
       previous?.remove();
+      showDecision(card,row,id,now);
       if(!row||now>=row.ko||now<row.at||now-row.at>3600000)continue;
       const panel=root.document.createElement('details');
       panel.dataset.near=id;panel.open=!!open;
@@ -129,7 +168,7 @@
   }
   root.ArabLive={fixture,view,firstHalf,accept,poll};
   if(root.document){
-    root.setInterval(()=>{if(root.document.querySelector?.('[data-triad-live]'))poll();},30000);
+    root.setInterval(()=>{if(root.document.querySelector?.('[data-triad-live], .mx-card[data-live-fixture]'))poll();},30000);
     root.setInterval(poll,120000);
     root.document.addEventListener('visibilitychange',()=>{if(!root.document.hidden)poll();});
     root.addEventListener('pageshow',poll);
