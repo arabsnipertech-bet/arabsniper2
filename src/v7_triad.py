@@ -207,6 +207,12 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
 
     if ordered:
         pool = {r: opts[1:] for r, opts in options.items()}
+        ranked.assess_periods(pool)
+        for role, candidates in pool.items():
+            for c in candidates:
+                if c.get('against_open'):
+                    c['row']['triad_evaluation'][role] = 'veto_scenario'
+            pool[role] = [c for c in candidates if not c.get('against_open')]
         promotions = {}
         for role, incumbent in (previous or {}).items():
             incumbent = incumbent or {}

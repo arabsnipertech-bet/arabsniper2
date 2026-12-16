@@ -73,6 +73,31 @@ def coherent(items, *, ordered=True):
             and compatible_events(tuple(sorted(events))))
 
 
+def assess_periods(pool):
+    """FT convergence is context. Each half still needs its own support."""
+    items = [c for group in pool.values() for c in group]
+    opened = any(c['market'] == 'confirmed' and c['field'] == 'price'
+                 and (s := json.loads(c['event']))['period'] == 'ft'
+                 and s['kind'] == 'total' and s['side'] == 'over'
+                 and s.get('line') in (2.5, 3.5) for c in items)
+    if not opened:
+        return
+    for c in items:
+        s = json.loads(c['event'])
+        if s['period'] not in ('ht', 'sh') or s['kind'] not in ('total', 'btts'):
+            continue
+        supported = c['field'] in ('price', 'fair') or c['market'] == 'confirmed'
+        if s['side'] in ('under', 'no'):
+            c['against_open'] = not (c['field'] == 'price' and c['market'] == 'confirmed')
+        elif supported:
+            c['period_support'] = s['period']
+            tracks = c.get('decision', {}).get('independent_tracks')
+            if tracks is not None:
+                tracks['scenario_note'] = ('Mercato e statistiche concordano su una gara aperta. '
+                                           'La scelta ha anche sostegno specifico ' +
+                                           ('nel primo tempo.' if s['period'] == 'ht' else 'nella ripresa.'))
+
+
 def elect_pool(pool, promotions=None):
     """The same ranking is used before and after the Shadow price filter."""
     def rank(board):
@@ -81,6 +106,8 @@ def elect_pool(pool, promotions=None):
         promoted = [order[c['event']] for c, order in zip(board, prior) if c and c['event'] in order]
         return (-len(real), -sum((c.get('two_engines') or {}).get('score', 0) for c in real),
                 -len(promoted), sum(promoted),
+                -len({c['period_support'] for c in real if c.get('period_support')}),
+                -int(any(c.get('period_support') == 'ht' for c in real)),
                 -sum(c['market'] == 'confirmed' for c in real),
                 -sum(c['field'] == 'price' for c in real), -sum(c['field'] == 'fair' for c in real),
                 tuple(sort_key(c) if c else (1, 1, True, 999, '') for c in board))
@@ -90,13 +117,18 @@ def elect_pool(pool, promotions=None):
 
 def alternatives(pool, board):
     ranked = {r: [c] if c else [] for r, c in board.items()}
+    def fits(role, candidate):
+        if not coherent([*ranked[role], candidate], ordered=False):
+            return False
+        groups = [[candidate] if r == role else ranked[r] or [None] for r in BANDS]
+        return all(coherent(b) for b in product(*groups))
+
     for role, first in board.items():
         if not first:
             # NO BET official: gated candidates stay visible as alternatives
             # with their label, judged and measured instead of hidden.
             for c in sorted(pool[role], key=sort_key):
-                groups = [[c] if r == role else ranked[r] or [None] for r in BANDS]
-                if all(coherent(b, ordered=False) for b in product(*groups)):
+                if fits(role, c):
                     ranked[role].append(c)
                     if len(ranked[role]) == 2:
                         break
@@ -105,8 +137,7 @@ def alternatives(pool, board):
             if c['probability'] > first['probability'] or any(p['event'] == c['event'] for p in ranked[role]):
                 continue
             # Any combination visible through the three independent controls must be coherent.
-            groups = [[c] if r == role else ranked[r] or [None] for r in BANDS]
-            if all(coherent(b, ordered=False) for b in product(*groups)):
+            if fits(role, c):
                 ranked[role].append(c)
                 if len(ranked[role]) == 3:
                     break
