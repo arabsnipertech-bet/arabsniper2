@@ -13,7 +13,11 @@ function fixture(n){
     quote:{confirmation:'confirmed',quote_verified_at:'2026-12-15T12:00:00Z'}}));
   return {v7:{ranked_policy:'V7_TRIAD_RANKED_20261214',fixture_id:'751',captured_at:'2026-12-15T12:00:00Z',
     kickoff:'2026-12-15T16:00:00Z',statistics:{home_ft:1.8,away_ft:1.1,home_ht:.8,away_ht:.5},
-    triad:Object.fromEntries(roles.map(r=>[r,n?{...choices[0],alternatives:choices.slice(1,n)}:{tier:'NO_BET',no_bet_reason:'Quota non confermata'}]))}};
+    triad:Object.fromEntries(roles.map((r,i)=>[r,n?(i?{
+      ...choices[0],market_id:JSON.stringify({kind:'total',period:'ft',side:'over',line:2.5+i}),
+      spec:{kind:'total',period:'ft',side:'over',line:2.5+i},label:i===1?'Over 3,5 FT':'Over 4,5 FT',
+      odd:i===1?2.3:4,probability:i===1?.45:.25,alternatives:[]
+    }:{...choices[0],alternatives:choices.slice(1,n)}):{tier:'NO_BET',no_bet_reason:'Quota non confermata'}]))}};
 }
 async function render(page,view,fixture={fixture_id:'751',status_short:'NS'}){
  await page.evaluate(({view,fixture})=>{
@@ -99,7 +103,7 @@ async function run(){
      assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'59,0%');
      assert.equal(await panes.getByText('✕ PERSA').evaluate(el=>getComputedStyle(el).color),'rgb(255, 160, 160)');
      assert.equal(await slot.evaluate(el=>el.clientHeight),height);
-     assert.match(await slots.nth(1).locator('[data-choice-pane]:visible').innerText(),/Over 2,5 FT/);
+     assert.match(await slots.nth(1).locator('[data-choice-pane]:visible').innerText(),/Over 3,5 FT/);
      if(count===3){
       await slot.evaluate(el=>{for(const [name,x] of [['touchstart',220],['touchend',60]]){
        const event=new Event(name,{bubbles:true});Object.defineProperty(event,'changedTouches',{value:[{clientX:x,clientY:120}]});el.dispatchEvent(event);}});
@@ -112,6 +116,12 @@ async function run(){
     assert.doesNotMatch(await slot.innerText(),/propost[ae] precedent/i);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    }
+   const reddis=fixture(3), lead=reddis.v7.triad.most_probable;
+   const total=(side,p)=>({...lead,alternatives:[],market_id:JSON.stringify({kind:'total',period:'ht',side,line:1.5}),
+     label:side+' 1,5 PT',probability:p});
+   reddis.v7.triad.most_probable={...total('under',.561),alternatives:[total('over',.50),{...lead.alternatives[0],probability:.439}]};
+   await render(page,reddis);
+   assert.equal(await page.locator('[data-v7-slot="most_probable"] [data-choice-pane]').count(),1);
    await verifyReadings(page);
    await page.evaluate(()=>{
     document.body.innerHTML='<main id="app"><article class="mx-card mx-compact" data-live-fixture="42"><ul class="mx-ranked-board" data-scan="scan" data-ko="2026-12-15T12:30:00Z" data-rates="[[0.6,0.5],[1,1],[1.6,1.5]]"></ul></article></main>';
