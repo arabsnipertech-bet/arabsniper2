@@ -5,6 +5,7 @@ from functools import lru_cache
 from hashlib import sha256
 from itertools import product
 import json
+import two_engines
 from math import isclose
 from zoneinfo import ZoneInfo
 
@@ -2261,13 +2262,16 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         if ordered:
             pick.update(display_status=ranked.display_status(tier, row.get('ev')), fair=row.get('fair'),
                         quote=row.get('quote'), selection_policy={'id': ranked.POLICY})
+        if not official and selection.get('official_allowed') is False:
+            pick.update(playable=False, study_only=True, observation_only=True,
+                        no_bet_reason=selection.get('gate_reason'))
         return pick
 
     for role, selection in slot_selections.items():
         pick = publish_choice(role, selection, True)
         if ordered:
             pick['alternatives'] = [publish_choice(role, c, False) for c in selection.get('alternatives', ())]
-            pick['two_engines_policy'] = 'TWO_ENGINES_20261216'
+            pick['two_engines_policy'] = two_engines.POLICY
         triad[role] = pick
     return triad, {name:triad[role] if role in triad and triad[role]['tier'] in ('GOLD','PLATINUM') else None
                    for role,name in SIGNAL_ROLES.items()}, decision_paths

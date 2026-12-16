@@ -530,3 +530,11 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
 .mx-ranked-live{font-weight:600}
 @keyframes mx-choice-in{from{opacity:.55;transform:translateX(.35rem)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.mx-ranked-pane:not([hidden]){animation:none}}
+.mx-validation{display:flex;flex-wrap:wrap;gap:.3rem;margin:.35rem 0}
+.mx-validation-badge{display:inline-block;padding:.2rem .55rem;border-radius:1rem;font-size:.75rem;font-weight:650;background:#26394b;color:#e5edf5}
+.mx-validation-badge[data-validation=market]{background:#17477c;color:#e6f2ff}
+.mx-validation-badge[data-validation=statistics]{background:#50347d;color:#f5eaff}
+.mx-validation-badge[data-validation=both]{background:#185839;color:#d9ffe9}
+.mx-validation-badge[data-validation=steam]{background:#63451b;color:#fff0c8}
+.mx-ranked-nobet{color:#ffb8b8;font-size:.8rem;margin:.3rem 0}
+.mx-ranked-study{color:#b6c8d6}

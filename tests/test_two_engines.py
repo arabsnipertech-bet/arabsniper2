@@ -20,7 +20,7 @@ def row(odd=3.2, fair=.30, campo=.30, margin=5.0, niche=None):
 
 
 def market(state='confirmed', margin=5.0):
-    return {'state': state, 'margin_pct': margin}
+    return {'state': state, 'margin_pct': margin, 'bookmaker_id': 1}
 
 
 class TwoEngines(unittest.TestCase):
@@ -70,6 +70,34 @@ class TwoEngines(unittest.TestCase):
                                {'state': 'price'}, 'PREVALENZA_CAMPO')
         self.assertIn('aggio_alto', a['penalties'])
         self.assertNotIn('aggio_valido', a['market_validations'])
+
+    def test_same_book_fair_is_not_a_value_signal(self):
+        odd, margin = 3.2, 5
+        fair = 1 / odd / (1 + margin / 100)
+        a = two_engines.assess(row(odd=odd, fair=fair, campo=.27), OVER35,
+                               market(state='stable'), {'state': 'below_fair'}, 'STUDIO')
+        self.assertNotIn('prezzo_migliore_fair', a['strong_validations'])
+        self.assertFalse(two_engines.colpaccio_validated(a))
+        self.assertNotEqual(a['label_id'], 'market')
+
+    def test_replay_band_is_limited_to_observed_odds(self):
+        self.assertEqual(two_engines.campo_band(row(odd=3.2, fair=.30, campo=.37))[1], 'strong')
+        self.assertEqual(two_engines.campo_band(row(odd=2.2, fair=.30, campo=.37))[1], 'unverified')
+        self.assertEqual(two_engines.campo_band(row(odd=3.2, fair=.30, campo=.45))[1], 'unverified')
+
+    def test_steam_requires_confirmed_market_and_margin(self):
+        candidate = row(odd=3.4, fair=.28, campo=.30, niche='fav_home_pt_vulnerable')
+        for evidence in (market(state='stable'), market(margin=12), {'state':'confirmed','margin_pct':5}):
+            a = two_engines.assess(candidate, GG_HT, evidence, {'state':'fair'}, 'STUDIO')
+            self.assertTrue(a['steam_vulnerable'])
+            self.assertFalse(a['steam_confirmed'])
+            self.assertNotIn('favorita_vulnerabile', a['strong_validations'])
+
+    def test_composite_market_does_not_count_itself_twice(self):
+        a = two_engines.assess(row(odd=3.0, fair=.30, campo=.28), OVER35,
+                               market(), {'state':'below_fair'}, 'STUDIO')
+        self.assertIn('mercato_confermato', a['strong_validations'])
+        self.assertFalse(two_engines.colpaccio_validated(a))
 
 
 if __name__ == '__main__':

@@ -9,7 +9,8 @@ counts true validations instead of averaging probabilities.
 Evidence behind the bands (historical replay, 14,259 complete contracts):
 - Campo-fair +2..+5pp is the trap zone: ROI -15.0% on 674 cases -> demote.
 - Campo-fair +5..+10pp at odds 2.8-4.0: ROI +14.1% on 123 cases -> strong.
-- Price better than fair (fair*odd > 1): stable positive -> market validation.
+- Same-book fair is a market reference. Value at the offered price is
+  assessed using the independent Campo estimate against 1/odd.
 - Margin (aggio) above 8%: worse everywhere, but a blind veto hurt the
   shadow simulation -> ranking penalty, not cancellation.
 - Favourite-steam-vulnerable goal markets: ROI +29%, GG HT +88.9% ->
@@ -22,7 +23,7 @@ import json
 
 from v7_probability import finite, stamp
 
-POLICY = 'TWO_ENGINES_20261216'
+POLICY = 'TWO_ENGINES_REVIEW_20261216'
 START = stamp('2026-12-16T00:00:00+01:00')
 
 
@@ -57,10 +58,13 @@ def campo_band(row):
     diff_pp = 100 * (campo - fair)
     if TRAP_LOW_PP <= diff_pp < TRAP_HIGH_PP:
         return diff_pp, 'trap'
-    if STRONG_LOW_PP <= diff_pp <= STRONG_HIGH_PP:
+    # The replay supports this band only at odds 2.8–4.0. Avoid treating
+    # larger differences or other price bands as historically strong.
+    odd = row.get('odd')
+    if STRONG_LOW_PP <= diff_pp <= STRONG_HIGH_PP and finite(odd) and 2.8 <= odd <= 4.0:
         return diff_pp, 'strong'
-    if diff_pp > STRONG_HIGH_PP:
-        return diff_pp, 'very_strong'
+    if diff_pp >= STRONG_LOW_PP:
+        return diff_pp, 'unverified'
     if diff_pp >= 0:
         return diff_pp, 'mild'
     return diff_pp, 'against'
@@ -94,33 +98,37 @@ def assess(row, event, market, field, origin):
         margin = features.get('margin_pct')
     oci, oci_state = features.get('oci'), features.get('oci_state')
     steam = _steam_vulnerable(row, event)
+    # market_track has already verified the operator, price and partition.
+    confirmed_price = (finite(odd) and odd > 1 and market.get('bookmaker_id') is not None
+                       and market.get('state') == 'confirmed')
+    valid_margin = finite(margin) and 0 <= margin <= MARGIN_LIMIT_PCT
+    valid_oci = oci_state in ('current', 'neutral') and finite(oci) and oci >= 0
+    steam_confirmed = steam and confirmed_price and valid_margin
 
     market_validations, statistics_validations = [], []
-    if finite(odd) and finite(fair) and fair * odd > 1:
-        market_validations.append('prezzo_migliore_fair')
-    if market.get('state') == 'confirmed':
+    if confirmed_price:
         market_validations.append('movimento_coerente')
-    if finite(margin) and margin <= MARGIN_LIMIT_PCT:
+    if valid_margin:
         market_validations.append('aggio_valido')
-    if oci_state in ('current', 'neutral') and finite(oci) and oci >= 0:
+    if valid_oci:
         market_validations.append('oci_valido')
-    if band in ('strong', 'very_strong'):
+    if band == 'strong' and field.get('state') != 'unavailable':
         statistics_validations.append('campo_fascia_forte')
     elif field.get('state') == 'price':
         statistics_validations.append('campo_sopra_prezzo')
-    if steam:
+    if steam_confirmed:
         statistics_validations.append('favorita_vulnerabile')
 
-    convergence = origin == 'CONVERGENZA_AB' or bool(market_validations and statistics_validations)
+    convergence = ('movimento_coerente' in market_validations and bool(statistics_validations))
     strong = []
-    if 'prezzo_migliore_fair' in market_validations:
-        strong.append('prezzo_migliore_fair')
-    if band in ('strong', 'very_strong'):
+    if confirmed_price and valid_margin and valid_oci:
+        strong.append('mercato_confermato')
+    if 'campo_sopra_prezzo' in statistics_validations:
+        strong.append('campo_sopra_prezzo')
+    if 'campo_fascia_forte' in statistics_validations:
         strong.append('campo_fascia_forte')
-    if steam:
+    if steam_confirmed:
         strong.append('favorita_vulnerabile')
-    if convergence and market_validations and statistics_validations:
-        strong.append('convergenza')
 
     penalties = []
     if band == 'trap':
@@ -130,9 +138,10 @@ def assess(row, event, market, field, origin):
     if market.get('state') == 'volatile':
         penalties.append('movimento_volatile')
 
-    if market_validations and statistics_validations:
+    directional_market = 'movimento_coerente' in market_validations
+    if directional_market and statistics_validations:
         label = 'both'
-    elif market_validations:
+    elif directional_market:
         label = 'market'
     elif statistics_validations:
         label = 'statistics'
@@ -159,6 +168,7 @@ def assess(row, event, market, field, origin):
         'oci': oci if finite(oci) else None,
         'oci_state': oci_state,
         'steam_vulnerable': steam,
+        'steam_confirmed': steam_confirmed,
         'convergence': convergence,
         'score': score,
     }
@@ -166,8 +176,20 @@ def assess(row, event, market, field, origin):
 
 def colpaccio_validated(assessment):
     """High odds need one strong validation plus a second true validation."""
-    total = len(assessment['market_validations']) + len(assessment['statistics_validations'])
-    return bool(assessment['strong_validations']) and total >= 2
+    strong = set(assessment['strong_validations'])
+    market = set(assessment['market_validations'])
+    stats = set(assessment['statistics_validations'])
+    # A composite market validation already includes movement, margin and OCI.
+    # Require evidence from the other engine when that composite is the only
+    # strong validation. Do not count convergence as another observation.
+    if not strong:
+        return False
+    if 'mercato_confermato' in strong and stats:
+        return True
+    if (strong.intersection({'campo_fascia_forte', 'campo_sopra_prezzo', 'favorita_vulnerabile'})
+            and 'movimento_coerente' in market):
+        return True
+    return False
 
 
 def official_allowed(role, assessment):
