@@ -79,8 +79,8 @@ def elect_pool(pool, promotions=None):
         real = [c for c in board if c]
         prior = [(promotions or {}).get(role, {}) for role in BANDS]
         promoted = [order[c['event']] for c, order in zip(board, prior) if c and c['event'] in order]
-        return (-len(real), -len(promoted), sum(promoted),
-                -sum((c.get('two_engines') or {}).get('score', 0) for c in real),
+        return (-len(real), -sum((c.get('two_engines') or {}).get('score', 0) for c in real),
+                -len(promoted), sum(promoted),
                 -sum(c['market'] == 'confirmed' for c in real),
                 -sum(c['field'] == 'price' for c in real), -sum(c['field'] == 'fair' for c in real),
                 tuple(sort_key(c) if c else (1, 1, True, 999, '') for c in board))
