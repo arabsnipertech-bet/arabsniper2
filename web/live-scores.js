@@ -54,7 +54,10 @@
     staleAfter=data.stale_after_seconds===360?360000:300000;
     enabled=data.enabled===true;
     if(!enabled){scores={};return;}
-    const next={};
+    // A provider batch may omit a fixture temporarily. Keep its last observation
+    // until a newer observation arrives; view() still marks stale scores.
+    const cutoff=Date.now()-48*3600000;
+    const next=Object.fromEntries(Object.entries(scores).filter(([,row])=>observationTime(row)>=cutoff));
     for(const [id,row] of Object.entries(data.fixtures)) {
       if(!/^\d+$/.test(id)||String(row.fixture_id)!==id||typeof row.status!=='string'||!Number.isFinite(Date.parse(row.observed_at)))continue;
       next[id]=reconcile(scores[id],row);

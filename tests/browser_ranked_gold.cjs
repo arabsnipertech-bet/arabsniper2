@@ -137,7 +137,7 @@ async function run(){
    await page.evaluate(()=>{
      window.currentPayload={gold_triad_layout:'ranked',matches:['1H','FT','NS'].map((status_short,i)=>({fixture:{fixture_id:i+1,status_short,match:['Napoli Roma','Lazio Bari','Torino Milan'][i],league:i===1?'Serie B':'Serie A'}}))};
      window.contextFixture=m=>m.fixture;
-     window.contextLiveView=()=>({stale:false});
+     window.contextLiveView=()=>({stale:true});
      window.contextState=m=>({FT:'finished',NS:'upcoming','1H':'live'})[m.fixture.status_short];
      document.querySelector('.mx-dashboard').innerHTML=currentPayload.matches.map(({fixture:f})=>'<article class="mx-card" data-live-fixture="'+f.fixture_id+'">'+f.match+'</article>').join('');
    });
@@ -146,6 +146,11 @@ async function run(){
    for(const [phase,n] of [['live',1],['finished',1],['upcoming',1],['all',3]]){
     await page.locator('[data-qphase="'+phase+'"]').click();assert.equal(await visible.count(),n);
    }
+   // A delayed live observation stays in Live and is labelled as stale.
+   await page.locator('[data-qphase="live"]').click();
+   assert.equal(await visible.count(),1);
+   assert.match(await page.locator('#goldQuickStatus').innerText(),/live con ultimo stato da aggiornare/);
+   await page.locator('[data-qphase="all"]').click();
    await page.locator('#goldQuery').fill('serie a');assert.equal(await visible.count(),2);
    await page.locator('#goldQuery').fill('napoli');assert.equal(await visible.innerText(),'Napoli Roma');
    await page.locator('[data-qphase="live"]').click();
