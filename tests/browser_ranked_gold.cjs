@@ -113,6 +113,23 @@ async function run(){
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    }
    await verifyReadings(page);
+   await page.evaluate(()=>{
+    document.body.innerHTML='<main id="app"><article class="mx-card mx-compact" data-live-fixture="42"><ul class="mx-ranked-board" data-scan="scan" data-ko="2026-12-15T12:30:00Z" data-rates="[[0.6,0.5],[1,1],[1.6,1.5]]"></ul></article></main>';
+    const at=Date.now(),ko=Date.parse('2026-12-15T12:30:00Z');
+    const pick=i=>({label:'Linea '+i,tier:'GOLD',reason:'Motivo '+i,probability:.6,odd:2,ev:.2,
+      field:.58,fair:.48,margin:.04,oci:20+i,delta:.01,provider:at,spec:{period:i===2?'ht':'ft'}});
+    const decision={captured:'scan',changes:[],current:{most_probable:pick(1)},alternatives:{most_probable:[pick(2),pick(3)]}};
+    window.fetch=async()=>({ok:true,json:async()=>({schema_version:1,enabled:true,fixtures:{},proximity:{42:{at,ko,decision,slot:30,choices:[]}}})});
+   });
+   await page.addScriptTag({path:path.resolve('web','live-scores.js')});
+   await page.evaluate(()=>window.ArabLive.poll());
+   const live=page.locator('[data-dynamic] li').first();
+   await live.getByRole('button',{name:'Scelta successiva'}).click();
+   await live.locator('summary').click();
+   assert.match(await live.innerText(),/2ª di 3.*Linea 2.*Motivo 2.*Campo.*Mercato.*Aggio.*OCI 22.*λ PT/s);
+   await live.getByRole('button',{name:'Scelta successiva'}).click();
+   assert.match(await live.innerText(),/Linea 3.*Motivo 3/s);
+   assert.equal(await page.locator('[data-fast-archive]').count(),1);
    await page.close();
   }
   console.log('PASS Gold ranked board: 0/1/2/3, desktop 1280 and mobile 390, arrows, touch, keyboard and stable height');

@@ -1778,7 +1778,7 @@
   const group=v.home_price_group;
   const live=group?.opening_in_range&&group.group==='down'&&!inactive?
    '<p class="mx-ranked-live" data-triad-live="'+esc(fid)+'">Over 0,5 PT · sotto osservazione dal 30′</p>':'';
-  return live+'<ul class="mx-ranked-board" data-scan="'+esc(v.captured_at||'')+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
+  return live+'<ul class="mx-ranked-board" data-scan="'+esc(v.captured_at||'')+'" data-rates="'+esc(JSON.stringify(['ht','st','ft'].map(k=>[stats['home_'+k],stats['away_'+k]])))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
     const official=v.triad?.[role], noBet=official?.tier==='NO_BET';
     const saved=(official?.market_id?[official,...(official.alternatives||[])]:
      (official?.alternatives||[]).filter(s=>s?.market_id)).slice(0,3);
@@ -1823,6 +1823,9 @@
      (shortView?'':'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>')+(lambda.length?'<p class="mx-choice-goals">λ '+esc(lambda.join(' · '))+'</p>':goals?'<p class="mx-choice-goals">'+esc(goals)+'</p>':'')+
      '<details><summary data-value-state="'+(ev===null?'unknown':ev>0?'positive':ev<0?'negative':'neutral')+'">'+
      esc(value)+(shortView?' · Perché':'')+'</summary>'+(shortView?'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>':'')+'<small>'+esc(s.tier||'')+' · P fair '+v7Estimate(fair)+' · 1/Q '+v7Estimate(priced?1/s.odd:null)+
+      ' · Campo '+v7Estimate(rec.statistics??explanation.independent_tracks?.field?.probability)+
+     ' · Aggio '+(Number.isFinite(rec.features?.margin_pct)?num(rec.features.margin_pct,2)+'%':'n/d')+
+     ' · OCI '+(Number.isFinite(rec.features?.oci)?num(rec.features.oci,1):'n/d')+
      ' · EV '+(ev===null?'n/d':signed(ev*100)+'%')+(when?' · verifica '+triadTime(when):'')+'</small>'+
      (technical?'<p>'+esc(technical)+'</p>':'')+'</details>'+
      (match&&s.market_id?triadOutcomeSlot(match,spec,false):'')+'</div>';

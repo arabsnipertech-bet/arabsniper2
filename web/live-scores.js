@@ -104,16 +104,44 @@
       const q=d.current[role], c=d.changes.find(x=>x.role===role), prev=c?.previous;
       const li=element('li','');li.dataset.level=q?.tier||'NO_BET';
       const add=(tag,text)=>{const el=element(tag,text);el.style.gridColumn='1 / -1';li.append(el);return el;};
-      add('b',title+' · '+(q?.tier||'NO BET'));
-      add('small','−'+row.slot+' min · '+time(row.at)+' · '+(c?.state||'Nessuna scelta'));
-      if(q){
-        add('strong',q.label+' · '+fmt(q.odd)).style.color='#d5a539';
-        add('span','EV '+fmt(q.ev*100)+'% · Campo '+fmt(q.field*100)+'%');
+      const options=q?[q,...(d.alternatives?.[role]||[])].slice(0,3):[];
+      const titleEl=add('b',title), state=add('small','');
+      let index=0, counter;
+      if(options.length>1){
+        const nav=add('nav','');nav.className='mx-ranked-nav';
+        nav.setAttribute('aria-label','Scelte aggiornate '+title);
+        const button=(label,step)=>{
+          const b=element('button',step<0?'‹':'›');b.type='button';b.setAttribute('aria-label',label);
+          b.addEventListener('click',()=>{index=(index+step+options.length)%options.length;render();});
+          return b;
+        };
+        counter=element('span','');counter.setAttribute('aria-live','polite');
+        nav.append(button('Scelta precedente',-1),counter,button('Scelta successiva',1));
       }
-      const why=add('details','');
-      why.append(element('summary',c?.reason||'Nessuna alternativa idonea'));
-      if(q)why.append(element('p','Mercato fair '+fmt(q.fair*100)+'% · Aggio '+fmt(q.margin*100)+'% · OCI '+fmt(q.oci)+' · Quota delle '+time(q.provider)));
-      if(prev)why.append(element('p','Precedente · '+(c.previousAt?time(c.previousAt)+' · ':'')+(prev.label||prev.market)+' · '+fmt(prev.odd)+' · '+prev.tier));
+      const pane=add('div','');
+      const render=()=>{
+        const x=options[index];
+        pane.replaceChildren();
+        li.dataset.level=x?.tier||'NO_BET';
+        titleEl.textContent=title+' · '+(x?.tier||'NO BET');
+        state.textContent='−'+row.slot+' min · '+time(row.at)+' · '+(index?'Alternativa':c?.state||'Nessuna scelta');
+        if(counter)counter.textContent=(index+1)+'ª di '+options.length;
+        if(!x){pane.append(element('p',c?.reason||'Nessuna alternativa idonea'));return;}
+        const heading=element('div','');heading.className='mx-triad-market';
+        const price=element('strong',fmt(x.odd));price.style.color='#d5a539';
+        heading.append(element('b',x.label),price);
+        const why=element('details','');
+        why.append(element('summary',x.reason+' · Perché'));
+        const delta=Number.isFinite(x.delta)?(x.delta>0?'+':'')+fmt(x.delta*100)+' pp':'n/d';
+        why.append(element('p','Campo '+fmt(x.field*100)+'% · Mercato fair '+fmt(x.fair*100)+'% · Soglia quota '+fmt(100/x.odd)+'%'));
+        why.append(element('p','Aggio '+fmt(x.margin*100)+'% · OCI '+fmt(x.oci)+' · '+(Number.isFinite(x.oci)?'Variazione fair '+delta:'Movimento non verificato')+' · Quota delle '+time(x.provider)));
+        const period={ht:0,sh:1,ft:2}[x.spec?.period];
+        const [h,a]=JSON.parse(board.dataset.rates||'[]')[period]||[];
+        why.append(element('p','λ '+(['PT','ST','FT'][period]||'')+' · '+(Number.isFinite(h)&&Number.isFinite(a)?'Casa '+fmt(h)+' · Ospiti '+fmt(a)+' · Totale '+fmt(h+a):'n/d')));
+        if(!index&&prev)why.append(element('p','Precedente · '+(c.previousAt?time(c.previousAt)+' · ':'')+(prev.label||prev.market)+' · '+fmt(prev.odd)+' · '+prev.tier));
+        pane.append(heading,element('p','Probabilità '+fmt(x.probability*100)+'% · EV '+fmt(x.ev*100)+'%'),why);
+      };
+      render();
       list.append(li);
     }
     const archive=element('details','');archive.dataset.fastArchive=id;

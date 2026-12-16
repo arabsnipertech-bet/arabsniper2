@@ -44,7 +44,22 @@ export function decide(g,choices,old,at,slot){
    previousAt:old?.at||Date.parse(g.captured)||null,
    reason:next?.reason||'Quota assente, scaduta o criteri non soddisfatti',at});
  }
- return {current,changes,captured:g.captured,slot,at};
+ // Each replacement must fit between the other official picks.
+ const alternatives={};
+ for(const [i,role] of roles.entries()){
+  const lead=current[role];
+  if(!lead)continue;
+  const seen=new Set([lead.market]);
+  alternatives[role]=pool.filter(x=>x.role===role&&roles.every((other,j)=>{
+   const y=current[other];
+   return i===j||!y||(x.market!==y.market&&!x.excluded.includes(y.index)&&!y.excluded.includes(x.index)&&
+    (i<j?x.probability>=y.probability:x.probability<=y.probability));
+  })).sort(rank).filter(x=>{
+   if(seen.has(x.market))return false;
+   seen.add(x.market);return true;
+  }).slice(0,2);
+ }
+ return {current,alternatives,changes,captured:g.captured,slot,at};
 }
 export function due(watch,scores,now){
  return Object.entries(watch||{}).flatMap(([id,g])=>{
