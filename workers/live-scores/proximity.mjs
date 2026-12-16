@@ -24,7 +24,7 @@ export function decide(g,choices,old,at,slot){
   const good=aligned&&q.booksCount>=2&&gap>=.005&&gap<=.15&&oci<50;
   const linked=choices.some(x=>x.market!==q.market&&x.spec.kind!==q.spec.kind&&
     x.spec.period===q.spec.period&&[q,x].every(y=>['over','yes'].includes(y.spec.side))&&
-    x.delta>=.001&&x.field*x.odd>=1&&x.trend.oci.findLast(Number.isFinite)>0&&!x.trend.reversal);
+    !x.conflict&&x.margin<=.08&&at-x.provider<=slot*minute&&x.delta>=.001&&x.field*x.odd>=1&&x.trend.oci.findLast(Number.isFinite)>0&&!x.trend.reversal);
   const strong=good&&q.margin<=.065&&q.ev>0&&q.persistent&&linked&&!(gap>=.02&&gap<.05);
   const tier=strong?'PLATINUM':good?'GOLD':'BLU';
   const reason=strong?'Convergenza persistente e mercato correlato':good?'Campo e movimento concordi':
@@ -32,7 +32,7 @@ export function decide(g,choices,old,at,slot){
   pool.push({...q,tier,reason,oci,score:(strong?2:good?1:0)});
  }
  const current={},changes=[];
- const rank=(a,b)=>b.score-a.score||b.probability-a.probability||b.ev-a.ev;
+ const rank=(a,b)=>b.score-a.score||b.probability-a.probability||b.ev-a.ev||(b.history_support||0)-(a.history_support||0);
  for(const role of roles){
   const prior=prev[role], used=Object.values(current);
   const options=pool.filter(x=>x.role===role&&used.every(y=>!x.excluded.includes(y.index)&&y.probability>=x.probability)).sort(rank);
@@ -41,6 +41,7 @@ export function decide(g,choices,old,at,slot){
   const state=!next?'Revocata':!prior||prior.market!==next.market?'Proposta aggiornata':
    prior.tier!==next.tier?'Livello aggiornato':next.score?'Confermata dal mercato':'Mercato in evoluzione';
   if(prior||next)changes.push({role,state,previous:prior&&{market:prior.market,label:prior.label,odd:prior.odd,tier:prior.tier},
+   previousAt:old?.at||Date.parse(g.captured)||null,
    reason:next?.reason||'Quota assente, scaduta o criteri non soddisfatti',at});
  }
  return {current,changes,captured:g.captured,slot,at};
@@ -109,13 +110,16 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   s.nearClaims=Object.fromEntries(Object.entries(s.nearClaims||{}).filter(([,t])=>t>now));
   s.nearClaims[key]=ko;s.nearCalls++;count++;
   const data=await api('odds?fixture='+id), at=clock();
-  if(at>=ko)continue;
+  if(at>=ko||!Array.isArray(data?.response)||Object.keys(data.errors||{}).length)continue;
   const rows=(data.response||[]).filter(r=>String(r.fixture?.id)===id&&Date.parse(r.fixture.date)===ko&&
     at>=Date.parse(r.update)&&at-Date.parse(r.update)<=3600000);
   const rec={id,ko,slot,at,response:rows};
   await bucket.put(key,JSON.stringify(rec),{onlyIf:{etagDoesNotMatch:'*'}});
   const name='near:'+id, old=await store.get(name);
-  const series=old?.ko===ko?old.series:{}, choices=[];
+  // Keep the multi-book ledger outside the small record served to Gold.
+  const ledger='prematch/series/'+id+'/'+ko+'.json';
+  const saved=g.version===2&&old?.ko===ko&&old.ledger===ledger?await bucket.get(ledger):null;
+  const series=saved?await saved.json():old?.ko===ko&&old.series||{}, choices=[];
   for(const p of g.prices){
    const points=rows.map(r=>({...price(r,p),provider:Date.parse(r.update)})).filter(x=>x.odd);
    if(points.length!==1)continue;
@@ -141,14 +145,15 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   }
   choices.sort((a,b)=>b.ev-a.ev);
   let decision;
-  if(g.version===2&&rows.length&&at<ko){
+  if(g.version===2&&clock()<ko){
    const prior=old?.ko===ko&&old?.decision?.captured===g.captured?old.decision:null;
    decision=decide(g,choices,prior,at,slot);
    s.promoted=Object.fromEntries(Object.entries(s.promoted||{}).filter(([,t])=>t>at));
    if(Object.values(decision.current).some(x=>x.score))s.promoted[id]=ko;
    await bucket.put('prematch/decisions/'+id+'/'+ko+'/'+slot+'.json',JSON.stringify({id,ko,decision}),{onlyIf:{etagDoesNotMatch:'*'}});
   }
-  await store.put(name,{ko,at,slot,series,choices:choices.slice(0,12),decision});
+  if(g.version===2)await bucket.put(ledger,JSON.stringify(series));
+  await store.put(name,{ko,at,slot,...(g.version===2?{ledger}:{series}),choices:choices.slice(0,12),decision});
   s.nearIds={...s.nearIds,[id]:ko};
   s.nearIds=Object.fromEntries(Object.entries(s.nearIds).filter(([,t])=>t>now));
  }

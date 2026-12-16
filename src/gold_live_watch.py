@@ -77,7 +77,10 @@ def proximity_watch(matches, now):
         keys = sorted({p['market'] for p in prices})
         for p in prices:
             rec = markets.get(p['market']) or {}
-            p.update(field=rec.get('statistics') if rec.get('statistics') is not None else p.get('field'),
+            proof = rec.get('selected_qualification') or {}
+            margin = proof.get('pattern_hit_margin_pp') or 0
+            sample = proof.get('pattern_sample_n') or 0
+            p.update(history_support=margin * sample / (sample + 20), field=rec.get('statistics') if rec.get('statistics') is not None else p.get('field'),
                      conflict=bool(rec.get('opposite_conflict_flag')), index=keys.index(p['market']),
                      excluded=[i for i,k in enumerate(keys) if k == p['market'] or not compatible_events(tuple(sorted((k,p['market']))))])
         if prices:

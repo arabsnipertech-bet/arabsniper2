@@ -85,8 +85,16 @@
       const archive=card.querySelector('[data-fast-archive]');
       if(archive){archive.before(board);archive.remove();}
       current.remove();
+      const badge=card.querySelector('[data-fast-level]');
+      if(badge){badge.textContent=badge.dataset.fastLevel;delete badge.dataset.fastLevel;}
     }
     if(!valid)return;
+    const badge=card.querySelector('header .mx-level,header .mx-category');
+    if(badge){
+      badge.dataset.fastLevel=badge.textContent;
+      const tiers=Object.values(d.current).map(x=>x.tier);
+      badge.textContent=['PLATINUM','GOLD','BLU'].find(t=>tiers.includes(t))||'NO BET';
+    }
     const element=(tag,text)=>{const el=root.document.createElement(tag);el.textContent=text;return el;};
     const fmt=n=>Number.isFinite(n)?n.toFixed(2).replace('.',','):'—';
     const time=n=>new Date(n).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'});
@@ -105,7 +113,7 @@
       const why=add('details','');
       why.append(element('summary',c?.reason||'Nessuna alternativa idonea'));
       if(q)why.append(element('p','Mercato fair '+fmt(q.fair*100)+'% · Aggio '+fmt(q.margin*100)+'% · OCI '+fmt(q.oci)+' · Quota delle '+time(q.provider)));
-      if(prev)why.append(element('p','Precedente · '+(prev.label||prev.market)+' · '+fmt(prev.odd)+' · '+prev.tier));
+      if(prev)why.append(element('p','Precedente · '+(c.previousAt?time(c.previousAt)+' · ':'')+(prev.label||prev.market)+' · '+fmt(prev.odd)+' · '+prev.tier));
       list.append(li);
     }
     const archive=element('details','');archive.dataset.fastArchive=id;
