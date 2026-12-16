@@ -55,6 +55,29 @@ class RankedGold(unittest.TestCase):
         pool[a] = [under,over]
         self.assertEqual(alternatives(pool,board)[a], [under])
 
+    def test_arosa_under_and_favorite_gap(self):
+        from v7_ranked import favorite_gap, coherent, alternatives, elect_pool
+        paths = dict(field=dict(lambda_home=dict(ft=1.28), lambda_away=dict(ft=1.45)),
+                     market=dict(favorite=dict(side='2', odd=1.12)))
+        self.assertTrue(favorite_gap(paths))
+        paths['field']['lambda_away']['ft'] = 3.2
+        self.assertFalse(favorite_gap(paths))
+        self.assertFalse(favorite_gap({}))
+        def under(period, line, p):
+            key = market_id(specification('total',period,'under',line))
+            return dict(key=key, event=key, probability=p, priority=1, field='price',
+                        market='confirmed', favorite_gap=True)
+        a,b,c = BANDS
+        x,y,z = under('ft',3.5,.529),under('ft',2.5,.314),under('sh',.5,.145)
+        pool = {a:[x],b:[y],c:[z]}
+        board = elect_pool(pool)
+        self.assertEqual(sum(bool(v) for v in board.values()),1)
+        self.assertEqual(sum(map(len, alternatives(pool,board).values())),1)
+        for pick in (x,y,z):
+            pick['favorite_gap'] = False
+        self.assertFalse(coherent([x,y]))
+        self.assertTrue(coherent([x,z]))
+
     def test_period_board(self):
         from v7_ranked import assess_periods, elect_pool, coherent
         def pick(event, p, score):

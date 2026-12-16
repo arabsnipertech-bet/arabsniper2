@@ -208,8 +208,12 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
     if ordered:
         pool = {r: opts[1:] for r, opts in options.items()}
         ranked.assess_periods(pool)
+        gap = ranked.favorite_gap(paths)
+        paths['favorite_gap'] = gap
         for role, candidates in pool.items():
             for c in candidates:
+                c['favorite_gap'] = gap
+                c['row']['triad_rank'][role]['favorite_gap'] = gap
                 c['row']['triad_rank'][role].update({k: c[k] for k in
                     ('period_support', 'over_period', 'pt_focus', 'against_open') if k in c})
                 if c.get('against_open'):
@@ -239,6 +243,7 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
                 test = [option if r == role else chosen[r] for r in chosen]
                 option['row']['triad_evaluation'][role] = ('pubblicata' if option is first else
                     'alternativa' if any(option is o for o in lists[role]) else
+                    'under_ridondante' if ranked.repeated_under([x for x in test if x]) else
                     'ranking_finale' if ranked.coherent(test) else 'incompatibilita_slot')
     else:
         board = min((board for board in product(*options.values()) if coherent([c for c in board if c])), key=rank)
