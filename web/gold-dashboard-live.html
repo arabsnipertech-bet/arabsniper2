@@ -2016,7 +2016,8 @@ body.gold-snella #app[hidden]{display:none!important}
           (payload.matches||[]).some(m=>m.multimarket?.model_id==='lateral-matrix-v5.0')) {
         if(legacy)legacy.hidden=true;
         if(!window.ArabMatrix){host.innerHTML='<div class="empty">Interfaccia in aggiornamento. Ricarica la pagina.</div>';return;}
-        if(document.body?.classList?.contains?.('gold-snella')&&window.ArabMatrix.state)
+        if(document.body?.classList?.contains?.('gold-snella')&&window.ArabMatrix.state&&
+          (payload.gold_triad_layout==='ranked'||payload.matches?.some(m=>m.multimarket?.matrix?.v7?.ranked_policy)))
           Object.assign(window.ArabMatrix.state,{category:'all',family:'all',period:'all',phase:'all',search:'',sort:'time'});
         window.ArabMatrix.render(payload,host,{phase:contextState,stateLabel:contextStateLabel,
           liveBadge:contextLiveBadge,livePanel:contextLivePanel,firstHalf:contextFirstHalf,outcome:contextOutcome,timestamp:formatTimestamp});
@@ -2209,7 +2210,8 @@ body.gold-snella #app[hidden]{display:none!important}
     function updateQuick(){
       const bar=document.getElementById('goldQuick'),host=document.getElementById('matchResearch');
       if(!bar||!host||!host.querySelector||!document.body?.classList?.contains)return;
-      const active=document.body.classList.contains('gold-snella')&&currentPayload&&host.querySelector('.mx-dashboard');
+      const active=document.body.classList.contains('gold-snella')&&currentPayload&&host.querySelector('.mx-dashboard')&&
+        (currentPayload.gold_triad_layout==='ranked'||host.querySelector('.mx-ranked-board'));
       bar.hidden=!active;
       if(!active)return;
       const normalize=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();

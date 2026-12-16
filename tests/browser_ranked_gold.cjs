@@ -135,7 +135,7 @@ async function run(){
    await page.setContent('<body class="gold-snella"><main id="app">'+controls+'<div id="matchResearch"><section class="mx-dashboard"></section></div></main></body>');
    await page.addStyleTag({content:html.split('<style id="gold-snella-v1">')[1].split('</style>')[0]});
    await page.evaluate(()=>{
-     window.currentPayload={matches:['1H','FT','NS'].map((status_short,i)=>({fixture:{fixture_id:i+1,status_short,match:['Napoli Roma','Lazio Bari','Torino Milan'][i],league:i===1?'Serie B':'Serie A'}}))};
+     window.currentPayload={gold_triad_layout:'ranked',matches:['1H','FT','NS'].map((status_short,i)=>({fixture:{fixture_id:i+1,status_short,match:['Napoli Roma','Lazio Bari','Torino Milan'][i],league:i===1?'Serie B':'Serie A'}}))};
      window.contextFixture=m=>m.fixture;
      window.contextLiveView=()=>({stale:false});
      window.contextState=m=>({FT:'finished',NS:'upcoming','1H':'live'})[m.fixture.status_short];
