@@ -2215,7 +2215,7 @@ body.gold-snella #app[hidden]{display:none!important}
       bar.hidden=!active;
       if(!active)return;
       const normalize=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-      const terms=normalize(document.getElementById('goldQuery').value).split(' ');
+      const terms=normalize(document.getElementById('goldQuery').value).split(' ').filter(Boolean);
       const map=new Map((currentPayload.matches||[]).map(m=>[String(m.fixture.fixture_id),m]));
       const counts={all:0,upcoming:0,finished:0,live:0};
       const roles=['most_probable','recommended_alternative','high_odds_shot'];
@@ -2237,8 +2237,8 @@ body.gold-snella #app[hidden]{display:none!important}
           li.toggleAttribute('data-qhide',!ok);
           if(ok&&tier&&tier!=='NO_BET')eligible=true;
         });
-        const hay=normalize([f.match,f.league,f.country,f.home,f.away].join(' '));
-        eligible=eligible&&terms.every(t=>hay.includes(t));
+        const hay=normalize([f.match,f.league,f.country,f.home,f.away].join(' ')).split(' ');
+        eligible=eligible&&terms.every(t=>hay.some(word=>t.length===1?word===t:word.includes(t)));
         if(eligible){counts.all++;if(key in counts)counts[key]++;}
         const show=eligible&&(qFilter.qphase==='all'||key===qFilter.qphase);
         card.toggleAttribute('data-qhide',!show);
