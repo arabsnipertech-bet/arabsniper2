@@ -499,13 +499,20 @@ export class ScoreStore {
         try{await collectHalf(this.env,store,s,api,now,Date.now);}
         catch(error){s.gold_error={at:iso(now),reason:String(error.message).slice(0,80)};}
       }
+      if(s.diagnostic?.categories?.includes('rateLimit')){
+        const limited=Date.parse(s.diagnostic.observed_at);
+        if(Number.isFinite(limited)&&(!s.nearLimitAt||limited-s.nearLimitAt>=10*MINUTE))s.nearLimitAt=limited;
+      }
       if(this.env.OFFICIAL_RESULTS?.head && !(s.retry_at>now) && s.calls<cap-100){
         try {
           await collectNear(this.env,store,s,api,now,cap);
           s.nearStatus='ok';
         } catch(error){
           s.nearStatus='unavailable';
-          if(error.message==='provider_rate_limit')s.retry_at=Math.max(s.provider_retry_after||0,now+MINUTE);
+          if(error.message==='provider_rate_limit'){
+            if(!s.nearLimitAt||now-s.nearLimitAt>=10*MINUTE)s.nearLimitAt=now;
+            s.retry_at=Math.max(s.provider_retry_after||0,now+MINUTE);
+          }
         }
       }
       let overdue = 0, missingHalftime = 0, staleLive = 0, trackingLive = 0, providerPending = 0;
