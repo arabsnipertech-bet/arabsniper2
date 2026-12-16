@@ -46,6 +46,15 @@ test('open match respects half evidence, conflicts and probability order',async(
  const st=make('ST',2,'sh','over',1.5,.53);
  const opposite={...make('under',3,'ht','under',1.5,.49),excluded:[1]};
  const low=make('low',4,'sh','over',2.5,.439);
+ const underFT=make('underFT',5,'ft','under',2.5,.44,'recommended_alternative');
+ const late=make('late',6,'sh','over',2.5,.31,'high_odds_shot');
+ late.odd=3.25;
+ for(const slot of [60,30,15]){
+  const board=decide({initial:{}},[st,pt,late],null,now,slot).current;
+  assert.equal(board.most_probable.market,'PT');
+  assert.equal(board.high_odds_shot.market,'late');
+  assert.equal(Object.keys(decide({initial:{}},[st,underFT],null,now,slot).current).length,1);
+ }
  const result=decide({initial:{}},[st,ft,pt,opposite,low],null,now,15);
  assert.equal(result.current.most_probable.market,'PT');
  assert.deepEqual(result.alternatives.most_probable,[]);
