@@ -6,6 +6,7 @@ from math import isclose
 from v7_probability import finite, movement_relation, price_identity, price_usable, stamp
 from v7_patterns import POLICY, cell, certify, pattern, relation
 import two_engines
+import interceptor
 import v7_ranked as ranked
 
 
@@ -247,6 +248,24 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
                     'ranking_finale' if ranked.coherent(test) else 'incompatibilita_slot')
     else:
         board = min((board for board in product(*options.values()) if coherent([c for c in board if c])), key=rank)
+    # Interceptor weekend: all primary markets, one pick per match.
+    cands=[]
+    for key,row in records.items():
+        event=row.get('price_upgrade_control_market') or key
+        try: spec=json.loads(event)
+        except Exception: continue
+        if not interceptor.market_key(spec): continue
+        source=sources.get(row.get('source_market_id')) or {}
+        evidence=market_track(source,row,as_of,kickoff)
+        if not evidence: continue
+        campo=field_track(row,event,field,evidence['probability'])
+        arb=two_engines.assess(row,event,evidence,campo,'STUDIO')
+        c=interceptor.score_candidate(spec,row.get('odd'),row.get('fair'),row.get('statistics'),
+            margin_pct=evidence.get('margin_pct'),movement_pp=evidence.get('movement_pp'),
+            steam=bool(arb.get('steam_confirmed')))
+        if c: c.update(market_id=key,event=event)
+        cands.append(c)
+    paths['interceptor']=interceptor.intercept(cands)
     result = {}
     for role, choice in zip(options, board):
         if choice:
