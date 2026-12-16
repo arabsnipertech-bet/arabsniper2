@@ -61,11 +61,15 @@ export function decide(g,choices,old,at,slot){
  }
  return {current,alternatives,changes,captured:g.captured,slot,at};
 }
-export function due(watch,scores,now){
+export function due(watch,scores,now,limitedAt=0){
  return Object.entries(watch||{}).flatMap(([id,g])=>{
   const ko=Date.parse(g.kickoff), left=(ko-now)/minute;
   if(!/^\d+$/.test(id)||!g.prices?.length||!(left>0)||scores[id]&&!['NS','TBD'].includes(scores[id].status))return [];
-  const slot=[5,15,30,60,120].find(t=>left<=t&&left>t-5&&(t!==5||g.priority));
+  const slot=[5,15,30,60,120].find(t=>{
+   const start=ko-t*minute;
+   const delayed=limitedAt>0&&limitedAt>=start&&limitedAt<start+5*minute&&now>=limitedAt;
+   return left<=t&&left>Math.max(t===15?5:0,t-(delayed?15:5))&&(t!==5||g.priority);
+  });
   return slot?[{id,g,ko,slot}]:[];
  }).sort((a,b)=>a.slot-b.slot||Number(b.g.priority)-Number(a.g.priority)||a.ko-b.ko);
 }
@@ -110,7 +114,7 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
  for(const [id,g] of Object.entries(watch)){
   if(!g.priority&&s.promoted?.[id]===Date.parse(g.kickoff))g.priority=true;
  }
- const queue=due(watch,s.scores,now);
+ const queue=due(watch,s.scores,now,s.nearLimitAt||0);
  s.nearWatched=Object.values(watch).filter(g=>g.version===2&&Date.parse(g.kickoff)>now&&g.prices?.length).length;
  s.nearDue=queue.length;
  let count=0;
@@ -127,7 +131,13 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   if(s.nearClaims?.[key]||await bucket.head(key)||clock()>=ko)continue;
   s.nearClaims=Object.fromEntries(Object.entries(s.nearClaims||{}).filter(([,t])=>t>now));
   s.nearClaims[key]=ko;s.nearCalls++;count++;
-  const data=await api('odds?fixture='+id), at=clock();
+  let data;
+  try{data=await api('odds?fixture='+id);}
+  catch(error){
+   if(error.message==='provider_rate_limit')delete s.nearClaims[key];
+   throw error;
+  }
+  const at=clock();
   if(at>=ko||!Array.isArray(data?.response)||Object.keys(data.errors||{}).length)continue;
   const rows=(data.response||[]).filter(r=>String(r.fixture?.id)===id&&Date.parse(r.fixture.date)===ko&&
     at>=Date.parse(r.update)&&at-Date.parse(r.update)<=3600000);
@@ -165,13 +175,13 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   let decision;
   if(g.version===2&&clock()<ko){
    const prior=old?.ko===ko&&old?.decision?.captured===g.captured?old.decision:null;
-   decision=decide(g,choices,prior,at,slot);
+   decision=decide(g,choices,prior,at,Math.max(1,Math.ceil((ko-at)/minute)));
    s.promoted=Object.fromEntries(Object.entries(s.promoted||{}).filter(([,t])=>t>at));
    if(Object.values(decision.current).some(x=>x.score))s.promoted[id]=ko;
    await bucket.put('prematch/decisions/'+id+'/'+ko+'/'+slot+'.json',JSON.stringify({id,ko,decision}),{onlyIf:{etagDoesNotMatch:'*'}});
   }
   if(g.version===2)await bucket.put(ledger,JSON.stringify(series));
-  await store.put(name,{ko,at,slot,...(g.version===2?{ledger}:{series}),choices:choices.slice(0,12),decision});
+  await store.put(name,{ko,at,slot:Math.max(1,Math.ceil((ko-at)/minute)),...(g.version===2?{ledger}:{series}),choices:choices.slice(0,12),decision});
   if(choices.length)s.nearVerified=(s.nearVerified||0)+1;
   if(decision&&Object.keys(decision.current).length)s.nearBoards=(s.nearBoards||0)+1;
   s.nearIds={...s.nearIds,[id]:ko};

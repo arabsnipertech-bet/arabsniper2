@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectNear,decide} from '../workers/live-scores/proximity.mjs';
+import {collectNear,decide,due} from '../workers/live-scores/proximity.mjs';
 const role='most_probable',g={initial:{[role]:{market:'old',tier:'BLU',odd:1.9}}};
 const a={role,market:'new',index:0,excluded:[0],spec:{kind:'total',side:'over',period:'ft'},probability:.56,field:.57,odd:2,ev:.12,margin:.04,fair:.48,provider:100,delta:.01,trend:{oci:[30,null,null]},booksCount:2};
 const run=xs=>decide(g,xs,null,100,15);
@@ -53,4 +53,14 @@ test('three distinct choices max, respecting other roles and excluding stale off
  assert.deepEqual(r.alternatives[second.role],[]);
  assert.ok(r.alternatives[role].every(x=>x.reason&&x.oci===30));
  assert.deepEqual(run([]).alternatives,{});
+});
+
+test('provider delay can recover only the missed window and cannot extend past kickoff',()=>{
+ const start=Date.parse('2026-12-16T10:00Z'),min=60000;
+ const w={42:{prices:[a],kickoff:new Date(start+60*min).toISOString()}};
+ assert.equal(due(w,{},start+8*min).length,0);
+ assert.equal(due(w,{},start+8*min,start+min)[0].slot,60);
+ assert.equal(due(w,{42:{status:'1H'}},start+8*min,start+min).length,0);
+ assert.equal(due(w,{},start+15*min,start+min).length,0);
+ assert.equal(due(w,{},start+60*min,start+min).length,0);
 });
