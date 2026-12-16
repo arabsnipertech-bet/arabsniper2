@@ -1784,7 +1784,7 @@
      (official?.alternatives||[]).filter(s=>s?.market_id)).slice(0,3);
    const id=fid+'|'+role+'|'+(v.captured_at||''), index=Math.min(rankedPositions.get(id)||0,Math.max(0,saved.length-1));
     const header='<div class="mx-triad-heading"><b>'+esc(title)+'</b></div>'+
-     (noBet?'<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(official.no_bet_reason||official.motivation||'Nessuna scelta verificabile')+'</p>':'');
+     (noBet&&!inactive&&saved.length?'<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(official.no_bet_reason||official.motivation||'Nessuna scelta verificabile')+'</p>':'');
    if(inactive||!saved.length)return '<li data-v7-slot="'+role+'" data-level="NO_BET">'+header+'<p><b>'+
     (inactive?'Gara '+esc(match.fixture.status_long||match.fixture.status_short):'NO BET')+'</b> · '+
     esc(inactive?'Proposte sospese':official?.no_bet_reason||official?.motivation||'Nessuna scelta verificabile')+'</p></li>';
@@ -1808,15 +1808,21 @@
     const explanation=s.choice_explanation||rec.choice_explanation||{};
     const basis=s.decision_origin||explanation.decision_origin;
     const origin={PREVALENZA_MERCATO:'Mercato',PREVALENZA_CAMPO:'Campo',CONVERGENZA_AB:'Convergenza',STUDIO:'Studio'}[basis]||'Studio';
+    const shortView=typeof document!=='undefined'&&document.body?.classList?.contains('gold-snella');
+    const lambda=shortView?[['PT','ht'],['2T','st'],['FT','ft']].map(([name,key])=>{
+     const h=stats['home_'+key],a=stats['away_'+key];
+     return Number.isFinite(h)&&Number.isFinite(a)?name+' '+num(h+a,2):'';
+    }).filter(Boolean):[];
+    if(shortView&&Number.isFinite(home)&&Number.isFinite(away))lambda.push('Casa '+num(home,2),'Trasferta '+num(away,2));
     const why=rankedReason(spec,basis,explanation,priced), technical=explanation.selection_reason||s.motivation;
     const fair=s.fair??rec.fair, label=s.label||rec.label||'Scelta prematch';
     return '<div class="mx-ranked-pane" data-choice-pane="'+i+'"'+(i!==index?' hidden inert':'')+'>'+
      '<div class="mx-triad-market"><b>'+esc(label)+'</b><strong>'+(priced?num(s.odd,2):'Quota non confermata')+'</strong></div>'+
      (noBet||s.playable===false?'<small class="mx-ranked-study">Alternativa di studio</small>':'')+
      rankedProbability(s.probability??rec.calibrated,label)+rankedValidation(s,rec)+
-     '<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>'+(goals?'<p class="mx-choice-goals">'+esc(goals)+'</p>':'')+
+     (shortView?'':'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>')+(lambda.length?'<p class="mx-choice-goals">λ '+esc(lambda.join(' · '))+'</p>':goals?'<p class="mx-choice-goals">'+esc(goals)+'</p>':'')+
      '<details><summary data-value-state="'+(ev===null?'unknown':ev>0?'positive':ev<0?'negative':'neutral')+'">'+
-     esc(value)+'</summary><small>'+esc(s.tier||'')+' · P fair '+v7Estimate(fair)+' · 1/Q '+v7Estimate(priced?1/s.odd:null)+
+     esc(value)+(shortView?' · Perché':'')+'</summary>'+(shortView?'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>':'')+'<small>'+esc(s.tier||'')+' · P fair '+v7Estimate(fair)+' · 1/Q '+v7Estimate(priced?1/s.odd:null)+
      ' · EV '+(ev===null?'n/d':signed(ev*100)+'%')+(when?' · verifica '+triadTime(when):'')+'</small>'+
      (technical?'<p>'+esc(technical)+'</p>':'')+'</details>'+
      (match&&s.market_id?triadOutcomeSlot(match,spec,false):'')+'</div>';
