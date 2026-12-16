@@ -580,3 +580,20 @@ test('idle preflight only trusts recent settled in-memory state', async () => {
   assert.equal(await check({watch:[{fixture_id:1,kickoff:new Date(at).toISOString()}],
     scores:{1:{status:'FT',halftime:pair,fulltime:pair}}}), 'idle');
 });
+
+test('temporarily omitted fixtures retain their last observation until a newer final',()=>{
+ const scope={console,Date,Number,Set,Object,AbortSignal};vm.createContext(scope);
+ vm.runInContext(fs.readFileSync('web/live-scores.js','utf8'),scope);
+ const live=scope.ArabLive,match={fixture:{fixture_id:'123',status_short:'NS'}};
+ const send=fixtures=>live.accept({schema_version:1,enabled:true,fixtures});
+ send({'123':{fixture_id:'123',status:'1H',goals:{home:1,away:0},observed_at:new Date(now-600000).toISOString()}});
+ send({});
+ assert.equal(live.fixture(match).status_short,'1H');
+ assert.equal(live.view(match,now).stale,true);
+ send({'123':{fixture_id:'123',status:'FT',fulltime:{home:2,away:0},observed_at:new Date(now).toISOString()}});
+ send({});
+ assert.equal(live.fixture(match).status_short,'FT');
+ assert.equal(live.view(match,now).score,'2–0');
+ live.accept({schema_version:1,enabled:false,fixtures:{}});
+ assert.equal(live.fixture(match),match.fixture);
+});

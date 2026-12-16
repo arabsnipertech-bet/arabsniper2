@@ -778,6 +778,8 @@
 #goldQuick button[aria-pressed=true]{background:#f2d394;color:#101d2f;border-color:#ffe3a7}
 #goldQuick button b{display:block;font-size:15px;margin-top:3px}
 #goldQuick p{margin:0;color:white;text-align:center}
+#goldQuickStatus{color:#f2d394;font:500 12px/1.35 system-ui}
+#goldQuickStatus[hidden]{display:none!important}
 #goldQuick i,.gold-snella #app [data-qplaying] .mx-live:before{content:"";display:inline-block;width:9px;height:9px;flex-shrink:0;border-radius:50%;background:#ff293e;box-shadow:0 0 0 3px #ff304133;align-self:center}
 .gold-snella #app [data-qplaying] .mx-live{flex-wrap:wrap}
 .gold-snella #app .mx-live .cx-score strong{font-size:18px}
@@ -908,6 +910,7 @@ body.gold-snella #app[hidden]{display:none!important}
 <button type="button" data-qrole="recommended_alternative" aria-pressed="false">Consigliata</button>
 <button type="button" data-qrole="high_odds_shot" aria-pressed="false">Colpaccio</button>
       </div>
+      <small id="goldQuickStatus" role="status" hidden></small>
       <p role="status" hidden>Nessuna partita trovata. <button type="button" data-qreset>Mostra tutte</button></p>
     </section>
     <details id="goldShortlist" class="gold-shortlist" hidden>
@@ -1003,7 +1006,7 @@ body.gold-snella #app[hidden]{display:none!important}
   <link rel="stylesheet" href="/lateral-matrix.css?v=a39ab24ffb3f"><link rel="stylesheet" href="/gold-explorer-cockpit.css?v=834fce5c151e">
   <script src="/gold-explorer-qualification.js?v=000873e192a2"></script><script src="/competition-scope.js?v=cdb648e824eb"></script><script src="/lateral-matrix.js?v=fe0b9e2f3cb8"></script>
   <script src="/vendor/fflate-0.8.2.js"></script>
-  <script src="/live-scores.js?v=dc9b2bd71ede"></script>
+  <script src="/live-scores.js?v=72d28bf335bd"></script>
   <link rel="stylesheet" href="/gold-access.css?v=1">
   <script src="/gold-access.js?v=1"></script>
   <script>
@@ -2218,16 +2221,22 @@ body.gold-snella #app[hidden]{display:none!important}
       const terms=normalize(document.getElementById('goldQuery').value).split(' ').filter(Boolean);
       const map=new Map((currentPayload.matches||[]).map(m=>[String(m.fixture.fixture_id),m]));
       const counts={all:0,upcoming:0,finished:0,live:0};
+      let pending=0,stale=0,other=0;
       const roles=['most_probable','recommended_alternative','high_odds_shot'];
       let shown=0;
       for(const card of host.querySelectorAll('.mx-card[data-live-fixture]')){
         const match=map.get(card.dataset.liveFixture);if(!match)continue;
         const f=contextFixture(match),v=match.multimarket?.matrix?.v7;
         const status=f.live?.status||f.status_short||f.result?.status;
-        const phaseKey=contextState(match);
-        const live=['1H','2H','ET','BT','P','LIVE','HT'].includes(status)&&!contextLiveView(match).stale;
-        const key=phaseKey==='live'&&!live?'other':phaseKey;
-        card.toggleAttribute('data-qplaying',live);
+        // Keep the last confirmed match state in its filter even when its
+        // score is stale. Freshness is displayed separately on the card.
+        const live=['1H','2H','ET','BT','P','LIVE','HT'].includes(status);
+        const key=['FT','AET','PEN'].includes(status)?'finished':live?'live':
+          ['PST','CANC','ABD','AWD','WO','SUSP','INT'].includes(status)?'other':
+          Number.isFinite(Date.parse(f.kickoff))&&Date.parse(f.kickoff)<=Date.now()?'pending':'upcoming';
+        const late=live&&contextLiveView(match).stale;
+        card.toggleAttribute('data-qplaying',live&&!late);
+        card.toggleAttribute('data-qlastlive',!!late);
         const board=card.querySelector('[data-dynamic]')||card.querySelector('.mx-ranked-board');
         let eligible=qFilter.qrole==='all'&&qFilter.qtier==='all';
         if(board)Array.from(board.children).forEach((li,i)=>{
@@ -2239,7 +2248,7 @@ body.gold-snella #app[hidden]{display:none!important}
         });
         const hay=normalize([f.match,f.league,f.country,f.home,f.away].join(' ')).split(' ');
         eligible=eligible&&terms.every(t=>hay.some(word=>t.length===1?word===t:word.includes(t)));
-        if(eligible){counts.all++;if(key in counts)counts[key]++;}
+        if(eligible){counts.all++;if(key in counts)counts[key]++;else if(key==='pending')pending++;else other++;if(late)stale++;}
         const show=eligible&&(qFilter.qphase==='all'||key===qFilter.qphase);
         card.toggleAttribute('data-qhide',!show);
         if(show)shown++;
@@ -2254,7 +2263,17 @@ body.gold-snella #app[hidden]{display:none!important}
         if(k)b.setAttribute('aria-pressed',String(qFilter[k]===b.dataset[k]));
         if(k==='qphase')b.querySelector('b').textContent=counts[b.dataset[k]];
       }
-      bar.querySelector('p').hidden=!!shown||!map.size;
+      const statusNote=document.getElementById('goldQuickStatus');
+      if(statusNote){
+        const notes=[];
+        if(stale)notes.push(stale+' live con ultimo stato da aggiornare');
+        if(pending)notes.push(pending+' con inizio trascorso, in attesa di conferma');
+        if(other)notes.push(other+' in altri stati');
+        statusNote.textContent=notes.join(' · ');statusNote.hidden=!notes.length;
+      }
+      const notice=bar.querySelector('p');
+      notice.hidden=!!shown;
+      notice.firstChild.textContent=map.size?'Nessuna partita corrisponde ai filtri. ':'Partite in attesa di caricamento. ';
     }
     function bindQuick(){
       const bar=document.getElementById('goldQuick');
