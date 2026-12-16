@@ -31,11 +31,24 @@ export function decide(g,choices,old,at,slot){
     !oci?'Movimento da confermare':!aligned?'Convergenza insufficiente':'Controllo anomalia o OCI';
   pool.push({...q,tier,reason,oci,score:(strong?2:good?1:0)});
  }
+ const open=pool.some(q=>q.spec.kind==='total'&&q.spec.period==='ft'&&q.spec.side==='over'&&
+  [2.5,3.5].includes(q.spec.line)&&q.field*q.odd>=1&&q.delta>=.001&&q.oci>0);
  const current={},changes=[];
+ const fits=(x,y)=>x.market!==y.market&&!x.excluded.includes(y.index)&&!y.excluded.includes(x.index);
+ if(open)for(const x of pool){
+  if(!['ht','sh'].includes(x.spec.period))continue;
+  if(['under','no'].includes(x.spec.side)&&!(x.field*x.odd>=1&&x.delta>=.001&&x.oci>0))x.blocked=true;
+  if(['over','yes'].includes(x.spec.side)){
+   x.periodSupport=x.spec.period;
+   x.reason+=' · Gara aperta, sostegno '+(x.spec.period==='ht'?'PT':'ST');
+  }
+ }
  const rank=(a,b)=>b.score-a.score||b.probability-a.probability||b.ev-a.ev||(b.history_support||0)-(a.history_support||0);
  for(const role of roles){
   const prior=prev[role], used=Object.values(current);
-  const options=pool.filter(x=>x.role===role&&used.every(y=>!x.excluded.includes(y.index)&&y.probability>=x.probability)).sort(rank);
+  const periodRank=x=>!x.periodSupport?0:used.some(y=>y.periodSupport===x.periodSupport)?0:x.periodSupport==='ht'?2:1;
+  const options=pool.filter(x=>x.role===role&&!x.blocked&&used.every(y=>fits(x,y)&&y.probability>=x.probability))
+   .sort((a,b)=>b.score-a.score||(open?periodRank(b)-periodRank(a):0)||rank(a,b));
   const next=options[0];
   if(next)current[role]=next;
   const state=!next?'Revocata':!prior||prior.market!==next.market?'Proposta aggiornata':
@@ -49,15 +62,15 @@ export function decide(g,choices,old,at,slot){
  for(const [i,role] of roles.entries()){
   const lead=current[role];
   if(!lead)continue;
-  const seen=new Set([lead.market]);
-  alternatives[role]=pool.filter(x=>x.role===role&&roles.every((other,j)=>{
-   const y=current[other];
-   return i===j||!y||(x.market!==y.market&&!x.excluded.includes(y.index)&&!y.excluded.includes(x.index)&&
-    (i<j?x.probability>=y.probability:x.probability<=y.probability));
-  })).sort(rank).filter(x=>{
-   if(seen.has(x.market))return false;
-   seen.add(x.market);return true;
-  }).slice(0,2);
+  const accepted=alternatives[role]=[];
+  for(const x of pool.filter(x=>x.role===role&&!x.blocked).sort(rank)){
+   if(x.probability>lead.probability)continue;
+   if(roles.every((other,j)=>[current[other],...(alternatives[other]||[])].every(y=>
+    !y||fits(x,y)&&(i===j||(i<j?x.probability>=y.probability:x.probability<=y.probability))))){
+    accepted.push(x);
+    if(accepted.length===2)break;
+   }
+  }
  }
  return {current,alternatives,changes,captured:g.captured,slot,at};
 }

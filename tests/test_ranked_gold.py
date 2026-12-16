@@ -39,6 +39,37 @@ def elect(rec, previous=None):
 
 
 class RankedGold(unittest.TestCase):
+    def test_reddis_same_slot_and_probability_order(self):
+        from v7_ranked import alternatives
+        def option(event, p):
+            return dict(event=event, key=event, priority=0, probability=p)
+        a,b,c = BANDS
+        under = option(market_id(specification('total','ht','under',1.5)), .561)
+        over = option(GOAL['over15_ht'], .439)
+        board = {a:under, b:option(GOAL['over35_ft'],.447), c:option(GOAL['over25_sh'],.305)}
+        pool = {a:[under, over, option(GG_FT,.44)], b:[], c:[]}
+        self.assertEqual(alternatives(pool,board)[a], [under])
+        board[b] = None
+        self.assertNotIn(over, alternatives(pool,board)[a])
+        board[a] = None
+        pool[a] = [under,over]
+        self.assertEqual(alternatives(pool,board)[a], [under])
+
+    def test_open_game_needs_period_evidence(self):
+        from v7_ranked import assess_periods
+        ft = dict(event=GOAL['over35_ft'], market='confirmed', field='price')
+        pt = dict(event=GOAL['over15_ht'], market='stable', field='fair')
+        st = dict(event=GOAL['over15_sh'], market='stable', field='below_fair')
+        under = dict(event=market_id(specification('total','ht','under',1.5)),
+                     market='stable',field='price')
+        assess_periods({'test':[ft,pt,st,under]})
+        self.assertEqual(pt['period_support'],'ht')
+        self.assertNotIn('period_support',st)
+        self.assertTrue(under['against_open'])
+        under['market']='confirmed'
+        assess_periods({'test':[ft,under]})
+        self.assertFalse(under['against_open'])
+
     def test_production_capture_and_rerelection(self):
         from statistics_first import statistical_analysis
         from test_statistics_first import match

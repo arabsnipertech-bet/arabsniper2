@@ -1772,16 +1772,39 @@
     (arb.steam_confirmed?'<span class="mx-validation-badge" data-validation="steam">Steam · favorita vulnerabile</span>':'')+'</div>';
   }
   const rankedPositions=new Map();
+ function rankedChoices(v){
+  const roles=Object.keys(TRIAD), groups=roles.map(r=>{
+   const lead=v.triad?.[r];
+   return lead?.market_id?[lead]:[];
+  });
+  const probability=x=>x.probability??v.markets?.[x.market_id]?.calibrated;
+  function conflict(x,y){
+   const a=triadMarketSpec(x),b=triadMarketSpec(y);
+   if(x.market_id===y.market_id)return true;
+   if(!a||!b||a.period!==b.period||a.kind!==b.kind||a.side===b.side)return false;
+   if(a.kind==='total')return a.side==='over'?a.line>=b.line:b.line>=a.line;
+   return ['btts','result'].includes(a.kind);
+  }
+  roles.forEach((role,i)=>{
+   for(const x of v.triad?.[role]?.alternatives||[]){
+    if(!x?.market_id||groups[i].length>=3)continue;
+    if(groups.every((g,j)=>g.every(y=>!conflict(x,y)&&
+      (!validChance(probability(x))||!validChance(probability(y))||
+       (i<j?probability(x)>=probability(y):probability(x)<=probability(y))))))groups[i].push(x);
+   }
+  });
+  return Object.fromEntries(roles.map((r,i)=>[r,groups[i]]));
+ }
  function rankedBoard(view,match){
   const v=view.v7||{}, fid=String(match?.fixture?.fixture_id||v.fixture_id||'');
   const inactive=INACTIVE.includes(match?.fixture?.status_short), stats=v.statistics||{};
   const group=v.home_price_group;
   const live=group?.opening_in_range&&group.group==='down'&&!inactive?
    '<p class="mx-ranked-live" data-triad-live="'+esc(fid)+'">Over 0,5 PT · sotto osservazione dal 30′</p>':'';
+  const choices=rankedChoices(v);
   return live+'<ul class="mx-ranked-board" data-scan="'+esc(v.captured_at||'')+'" data-rates="'+esc(JSON.stringify(['ht','st','ft'].map(k=>[stats['home_'+k],stats['away_'+k]])))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
     const official=v.triad?.[role], noBet=official?.tier==='NO_BET';
-    const saved=(official?.market_id?[official,...(official.alternatives||[])]:
-     (official?.alternatives||[]).filter(s=>s?.market_id)).slice(0,3);
+    const saved=choices[role];
    const id=fid+'|'+role+'|'+(v.captured_at||''), index=Math.min(rankedPositions.get(id)||0,Math.max(0,saved.length-1));
     const header='<div class="mx-triad-heading"><b>'+esc(title)+'</b></div>'+
      (noBet&&!inactive&&saved.length?'<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(official.no_bet_reason||official.motivation||'Nessuna scelta verificabile')+'</p>':'');
@@ -1814,7 +1837,7 @@
      return Number.isFinite(h)&&Number.isFinite(a)?name+' '+num(h+a,2):'';
     }).filter(Boolean):[];
     if(shortView&&Number.isFinite(home)&&Number.isFinite(away))lambda.push('Casa '+num(home,2),'Trasferta '+num(away,2));
-    const why=rankedReason(spec,basis,explanation,priced), technical=explanation.selection_reason||s.motivation;
+    const why=[rankedReason(spec,basis,explanation,priced),explanation.independent_tracks?.scenario_note].filter(Boolean).join(' '), technical=explanation.selection_reason||s.motivation;
     const fair=s.fair??rec.fair, label=s.label||rec.label||'Scelta prematch';
     return '<div class="mx-ranked-pane" data-choice-pane="'+i+'"'+(i!==index?' hidden inert':'')+'>'+
      '<div class="mx-triad-market"><b>'+esc(label)+'</b><strong>'+(priced?num(s.odd,2):'Quota non confermata')+'</strong></div>'+

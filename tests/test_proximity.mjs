@@ -34,3 +34,20 @@ test('OCI requires two comparable bookmakers and distinct updates',()=>{
  h[1].books[2].provider=0;
  assert.equal(proximityOCI(h,15),null);
 });
+
+test('open match respects half evidence, conflicts and probability order',async()=>{
+ const {decide}=await import('../workers/live-scores/proximity.mjs');
+ const make=(market,index,period,side,line,probability,role='most_probable')=>({
+  role,market,index,excluded:[],spec:{kind:'total',period,side,line},probability,
+  provider:now,field:.62,fair:.50,odd:2,ev:.05,delta:.01,margin:.04,trend:{oci:[2]},booksCount:2
+ });
+ const ft=make('FT',0,'ft','over',3.5,.447,'recommended_alternative');
+ const pt=make('PT',1,'ht','over',1.5,.52);
+ const st=make('ST',2,'sh','over',1.5,.53);
+ const opposite={...make('under',3,'ht','under',1.5,.49),excluded:[1]};
+ const low=make('low',4,'sh','over',2.5,.439);
+ const result=decide({initial:{}},[st,ft,pt,opposite,low],null,now,15);
+ assert.equal(result.current.most_probable.market,'PT');
+ assert.deepEqual(result.alternatives.most_probable,[]);
+ assert.equal(decide({initial:{}},[st,pt],null,now,30).current.most_probable.market,'ST');
+});
