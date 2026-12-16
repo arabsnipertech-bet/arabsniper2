@@ -1763,7 +1763,15 @@
    '<meter min="0" max="1" value="'+probability+'" aria-label="Probabilità stimata per '+esc(label)+'" aria-valuetext="'+percent+'">'+percent+'</meter>'+
    '<b>'+percent+'</b></div>';
  }
- const rankedPositions=new Map();
+  function rankedValidation(signal,record){
+   const arb=signal?.two_engines||record?.two_engines||{};
+   const labels={market:'Validato mercato',statistics:'Validato statistiche',both:'Validato mercato + statistiche',none:'Senza validazione forte'};
+   const id=arb.label_id;
+   if(!Object.hasOwn(labels,id))return '';
+   return '<div class="mx-validation"><span class="mx-validation-badge" data-validation="'+id+'">'+esc(labels[id])+'</span>'+
+    (arb.steam_confirmed?'<span class="mx-validation-badge" data-validation="steam">Steam · favorita vulnerabile</span>':'')+'</div>';
+  }
+  const rankedPositions=new Map();
  function rankedBoard(view,match){
   const v=view.v7||{}, fid=String(match?.fixture?.fixture_id||v.fixture_id||'');
   const inactive=INACTIVE.includes(match?.fixture?.status_short), stats=v.statistics||{};
@@ -1771,9 +1779,12 @@
   const live=group?.opening_in_range&&group.group==='down'&&!inactive?
    '<p class="mx-ranked-live" data-triad-live="'+esc(fid)+'">Over 0,5 PT · sotto osservazione dal 30′</p>':'';
   return live+'<ul class="mx-ranked-board" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
-   const official=v.triad?.[role], saved=official?.market_id?[official,...(official.alternatives||[])].slice(0,3):[];
+    const official=v.triad?.[role], noBet=official?.tier==='NO_BET';
+    const saved=(official?.market_id?[official,...(official.alternatives||[])]:
+     (official?.alternatives||[]).filter(s=>s?.market_id)).slice(0,3);
    const id=fid+'|'+role+'|'+(v.captured_at||''), index=Math.min(rankedPositions.get(id)||0,Math.max(0,saved.length-1));
-   const header='<div class="mx-triad-heading"><b>'+esc(title)+'</b></div>';
+    const header='<div class="mx-triad-heading"><b>'+esc(title)+'</b></div>'+
+     (noBet?'<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(official.no_bet_reason||official.motivation||'Nessuna scelta verificabile')+'</p>':'');
    if(inactive||!saved.length)return '<li data-v7-slot="'+role+'" data-level="NO_BET">'+header+'<p><b>'+
     (inactive?'Gara '+esc(match.fixture.status_long||match.fixture.status_short):'NO BET')+'</b> · '+
     esc(inactive?'Proposte sospese':official?.no_bet_reason||official?.motivation||'Nessuna scelta verificabile')+'</p></li>';
@@ -1801,7 +1812,8 @@
     const fair=s.fair??rec.fair, label=s.label||rec.label||'Scelta prematch';
     return '<div class="mx-ranked-pane" data-choice-pane="'+i+'"'+(i!==index?' hidden inert':'')+'>'+
      '<div class="mx-triad-market"><b>'+esc(label)+'</b><strong>'+(priced?num(s.odd,2):'Quota non confermata')+'</strong></div>'+
-     rankedProbability(s.probability??rec.calibrated,label)+
+     (noBet||s.playable===false?'<small class="mx-ranked-study">Alternativa di studio</small>':'')+
+     rankedProbability(s.probability??rec.calibrated,label)+rankedValidation(s,rec)+
      '<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>'+(goals?'<p class="mx-choice-goals">'+esc(goals)+'</p>':'')+
      '<details><summary data-value-state="'+(ev===null?'unknown':ev>0?'positive':ev<0?'negative':'neutral')+'">'+
      esc(value)+'</summary><small>'+esc(s.tier||'')+' · P fair '+v7Estimate(fair)+' · 1/Q '+v7Estimate(priced?1/s.odd:null)+
@@ -2164,9 +2176,9 @@
   const price=side=>{const r=all.find(x=>x.spec?.kind==='result'&&x.spec.period==='ft'&&x.spec.side===side);return r?(studyObservation(r,{kickoff:f.kickoff})?.odd??(priced(r)?r.odd:r.last_odd)):null;};
   const profile=qualifications?.profile(sum('ft'),sum('ht'),price('1'),price('2'))||'';
   const quotes=compactQuotes(all,{kickoff:f.kickoff,closed:m._gold_history||(helpers.phase||phase)(m)!=='upcoming'});
-  return '<article class="mx-card mx-compact mx-tone-'+tier.tone+(elite?' mx-card-platinum':'')+'" data-live-fixture="'+esc(fid)+'"><header><div>'+matchBadge(tier)+'<time>'+esc(f.time||'')+'</time><small>'+esc(f.country)+' · '+esc(f.league)+'</small>'+'<h3>'+esc(f.match)+'</h3>'+quotes+profile+'</div><div class="mx-live"><button type="button" class="mx-save" data-mx-save="'+esc(fid)+'" aria-label="Osserva '+esc(f.match)+'" aria-pressed="'+observedFixtures.has(fid)+'">'+(observedFixtures.has(fid)?'★':'☆')+'</button><span data-live-slot="badge">'+(helpers.liveBadge?.(m)||'')+'</span><span data-live-slot="state">'+esc(helpers.stateLabel?.(m)||'')+'</span><span data-live-slot="halftime">'+halfTimeText(helpers.firstHalf?.(m))+'</span></div><div class="ck-dials">'+instrumentDials(m)+'</div>'+leadingProbability(view,m)+'</header>'+simulatorShell(m,view)+
+  return '<article class="mx-card mx-compact mx-tone-'+tier.tone+(elite?' mx-card-platinum':'')+'" data-live-fixture="'+esc(fid)+'"><header><div>'+matchBadge(tier)+'<time>'+esc(f.time||'')+'</time><small>'+esc(f.country)+' · '+esc(f.league)+'</small>'+'<h3>'+esc(f.match)+'</h3>'+quotes+profile+'</div><div class="mx-live"><button type="button" class="mx-save" data-mx-save="'+esc(fid)+'" aria-label="Osserva '+esc(f.match)+'" aria-pressed="'+observedFixtures.has(fid)+'">'+(observedFixtures.has(fid)?'★':'☆')+'</button><span data-live-slot="badge">'+(helpers.liveBadge?.(m)||'')+'</span><span data-live-slot="state">'+esc(helpers.stateLabel?.(m)||'')+'</span><span data-live-slot="halftime">'+halfTimeText(helpers.firstHalf?.(m))+'</span></div><div class="ck-dials">'+instrumentDials(m)+'</div>'+'</header>' +
    (m._gold_history?'<div data-live-slot="panel">'+(helpers.livePanel?.(m)||'')+'</div>':'')+
-   (noSnapshot&&!view?.commitments?'<p class="mx-explanation">Nessuna analisi prematch salvata per questa partita.</p>':compactProposal(m,helpers,view))+
+   (noSnapshot&&!view?.commitments?'<p class="mx-explanation">Nessuna analisi prematch salvata per questa partita.</p>':compactProposal(m,helpers,view))+simulatorShell(m,view)+
    (all.length?'<button class="mx-open" type="button" data-mx-open="'+esc(fid)+'" aria-haspopup="dialog">Apri analisi <span>↗</span></button>':'')+'</article>';
  }
  let payload,host,helpers;
