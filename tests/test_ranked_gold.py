@@ -55,6 +55,23 @@ class RankedGold(unittest.TestCase):
         pool[a] = [under,over]
         self.assertEqual(alternatives(pool,board)[a], [under])
 
+    def test_period_board(self):
+        from v7_ranked import assess_periods, elect_pool, coherent
+        def pick(event, p, score):
+            return dict(event=event, key=event, probability=p, priority=1,
+                        market='stable', field='price', two_engines={'score':score})
+        pt = pick(GOAL['over15_ht'], .52, 2)
+        st = pick(GOAL['over15_sh'], .58, 3)
+        ft = pick(GOAL['over35_ft'], .445, 3)
+        a,b,c = BANDS
+        pool = {a:[st,pt], b:[ft], c:[]}
+        assess_periods(pool)
+        self.assertIs(elect_pool(pool)[a], pt)
+        pt['two_engines']['score'] = 0
+        self.assertIs(elect_pool(pool)[a], st)
+        under = pick(market_id(specification('total','ft','under',2.5)), .44, 3)
+        self.assertFalse(coherent([st, under]))
+
     def test_open_game_needs_period_evidence(self):
         from v7_ranked import assess_periods
         ft = dict(event=GOAL['over35_ft'], market='confirmed', field='price')

@@ -210,6 +210,8 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         ranked.assess_periods(pool)
         for role, candidates in pool.items():
             for c in candidates:
+                c['row']['triad_rank'][role].update({k: c[k] for k in
+                    ('period_support', 'over_period', 'pt_focus', 'against_open') if k in c})
                 if c.get('against_open'):
                     c['row']['triad_evaluation'][role] = 'veto_scenario'
             pool[role] = [c for c in candidates if not c.get('against_open')]

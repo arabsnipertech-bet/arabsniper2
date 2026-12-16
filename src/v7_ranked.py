@@ -62,6 +62,11 @@ def sort_key(item):
 @lru_cache(maxsize=16384)
 def compatible_events(events):
     from v7_decision import is_coherent_with_selected
+    specs = [json.loads(e) for e in events]
+    # Only 0-0 HT and exactly two second-half goals could satisfy both.
+    totals = {(s['period'], s['side'], s.get('line')) for s in specs if s['kind'] == 'total'}
+    if ('ft', 'under', 2.5) in totals and ('sh', 'over', 1.5) in totals:
+        return False
     return all(is_coherent_with_selected(e, list(events[:i] + events[i+1:])) for i, e in enumerate(events))
 
 
@@ -80,31 +85,47 @@ def assess_periods(pool):
                  and (s := json.loads(c['event']))['period'] == 'ft'
                  and s['kind'] == 'total' and s['side'] == 'over'
                  and s.get('line') in (2.5, 3.5) for c in items)
-    if not opened:
-        return
+    signal = any((c['market'] == 'confirmed' or c['field'] == 'price')
+                 and (s := json.loads(c['event']))['period'] == 'ft'
+                 and ((s['kind'] == 'total' and s['side'] == 'over' and s.get('line') in (2.5, 3.5))
+                      or (s['kind'] == 'btts' and s['side'] == 'yes')) for c in items)
     for c in items:
         s = json.loads(c['event'])
+        c.pop('period_support', None)
+        c.pop('against_open', None)
+        c.pop('pt_focus', None)
+        if s['kind'] == 'total' and s['side'] == 'over':
+            c['over_period'] = s['period']
         if s['period'] not in ('ht', 'sh') or s['kind'] not in ('total', 'btts'):
             continue
         supported = c['field'] in ('price', 'fair') or c['market'] == 'confirmed'
         if s['side'] in ('under', 'no'):
-            c['against_open'] = not (c['field'] == 'price' and c['market'] == 'confirmed')
-        elif supported:
+            c['against_open'] = opened and not (c['field'] == 'price' and c['market'] == 'confirmed')
+        elif supported and (signal or c['field'] == 'price' or c['market'] == 'confirmed'):
+            c['pt_focus'] = (s['period'] == 'ht' and (s['kind'] == 'btts' or s.get('line') == 1.5)
+                             and (signal or (c['field'] == 'price' and c['market'] == 'confirmed'))
+                             and not (c.get('two_engines') or {}).get('penalties'))
             c['period_support'] = s['period']
             tracks = c.get('decision', {}).get('independent_tracks')
             if tracks is not None:
-                tracks['scenario_note'] = ('Mercato e statistiche concordano su una gara aperta. '
+                tracks['scenario_note'] = ('Valutazione dei due tempi. '
                                            'La scelta ha anche sostegno specifico ' +
                                            ('nel primo tempo.' if s['period'] == 'ht' else 'nella ripresa.'))
 
 
 def elect_pool(pool, promotions=None):
     """The same ranking is used before and after the Shadow price filter."""
+    pool = {r: [c for c in group if not c.get('against_open')] for r, group in pool.items()}
     def rank(board):
         real = [c for c in board if c]
         prior = [(promotions or {}).get(role, {}) for role in BANDS]
         promoted = [order[c['event']] for c, order in zip(board, prior) if c and c['event'] in order]
-        return (-len(real), -sum((c.get('two_engines') or {}).get('score', 0) for c in real),
+        overs = [c['over_period'] for c in real if c.get('over_period') in ('ht', 'sh')]
+        repeat = len(overs) - len(set(overs))
+        score = sum((c.get('two_engines') or {}).get('score', 0) for c in real)
+        # One point at most for a supported early goal scenario, never per slot.
+        focus = int(any(c.get('pt_focus') for c in real))
+        return (-len(real), -score + repeat - focus, repeat, -focus,
                 -len(promoted), sum(promoted),
                 -len({c['period_support'] for c in real if c.get('period_support')}),
                 -int(any(c.get('period_support') == 'ht' for c in real)),
