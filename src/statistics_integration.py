@@ -163,6 +163,8 @@ def install(ns, matrix_mode=False):
             journal = getattr(client, 'odds_observer', None)
             if journal is not None:
                 journal.restore_openings(state, meta, observed)
+            from proximity_import import ingest
+            ingest(state, meta, observed)
             attach_matrix(assessment, payload or {}, state, meta, observed)
             from adaptive_pricing import freeze_pattern
             freeze_pattern(ns, output, assessment, observed)

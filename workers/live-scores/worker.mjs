@@ -1,3 +1,4 @@
+import {collectNear} from './proximity.mjs';
 import {collectHalf} from './gold-half.mjs';
 
 const WATCH_URL = 'https://raw.githubusercontent.com/arabsnipertech-bet/arabsniper2/main/data/live_watchlist.json';
@@ -185,7 +186,13 @@ export class ScoreStore {
         const rec=await this.ctx.storage.get('gold-half:'+id);
         if(rec)fixtures[id]={entry:rec.entry,current:rec.current,status:rec.score_status,settlement:rec.settlement};
       }
-      return json({fixtures});
+      const proximity={};
+      const keys=Object.entries(s?.nearIds||{}).filter(([,ko])=>ko>Date.now()).map(([id])=>'near:'+id);
+      for(let i=0;i<keys.length;i+=100){
+        const records=await this.ctx.storage.get(keys.slice(i,i+100));
+        for(const [key,{ko,slot,at,choices}] of records)proximity[key.slice(5)]={ko,slot,at,choices};
+      }
+      return json({fixtures,proximity});
     }
     const params = new URL(request.url).searchParams;
     if (params.get('preflight') === '1')
@@ -205,7 +212,7 @@ export class ScoreStore {
       last_cron_at:timestamp(last), last_successful_poll_at:timestamp(s?.last_successful_poll_at),
       retry_after:timestamp(s?.retry_at), consecutive_errors:s?.consecutive_errors || 0,
       relay:s?.relay || null,
-      usage:{day:s?.day, worker_requests:s?.calls || 0, provider:s?.provider_usage || null}};
+      usage:{proximity_calls:s?.nearCalls||0,proximity_status:s?.nearStatus||'idle',day:s?.day, worker_requests:s?.calls || 0, provider:s?.provider_usage || null}};
     return json({schema_version:1, enabled, generated_at:timestamp(s?.published_at), poll_interval_seconds:300, stale_after_seconds:360,
       status, diagnostic:s?.diagnostic || null, health, fixtures:s?.scores || {}});
   }
@@ -490,6 +497,15 @@ export class ScoreStore {
       if(!(s.retry_at>now)&&s.quota&&now-s.quota.checked_at<=HOUR&&s.calls<cap&&remaining()>threshold()){
         try{await collectHalf(this.env,store,s,api,now,Date.now);}
         catch(error){s.gold_error={at:iso(now),reason:String(error.message).slice(0,80)};}
+      }
+      if(this.env.OFFICIAL_RESULTS?.head && !(s.retry_at>now) && s.calls<cap-100){
+        try {
+          await collectNear(this.env,store,s,api,now,cap);
+          s.nearStatus='ok';
+        } catch(error){
+          s.nearStatus='unavailable';
+          if(error.message==='provider_rate_limit')s.retry_at=Math.max(s.provider_retry_after||0,now+MINUTE);
+        }
       }
       let overdue = 0, missingHalftime = 0, staleLive = 0, trackingLive = 0, providerPending = 0;
       const overdueIds = [], staleLiveIds = [], trackingIds = [], providerPendingIds = [];
