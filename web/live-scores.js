@@ -72,7 +72,29 @@
     const half=candidates.find(validScore);
     return {status:'complete',score:half?`${half.home}–${half.away}`:null};
   }
-  let halfOffers={};
+  let halfOffers={}, near={};
+  root.addEventListener?.('gold-access-expired',()=>{near={};halfOffers={};showNear();});
+  function showNear(){
+    for(const card of root.document?.querySelectorAll?.('.mx-card[data-live-fixture]')||[]){
+      const id=card.dataset.liveFixture, row=near[id], now=Date.now();
+      const previous=card.querySelector('[data-near]'), open=previous?.open;
+      previous?.remove();
+      if(!row||now>=row.ko||now<row.at||now-row.at>3600000)continue;
+      const panel=root.document.createElement('details');
+      panel.dataset.near=id;panel.open=!!open;
+      const summary=root.document.createElement('summary');
+      summary.textContent='Quote per EV stimato · −'+row.slot+' min · '+new Date(row.at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Rome'});
+      panel.append(summary);
+      const pct=v=>Number.isFinite(v)?v.toFixed(1).replace('.',',')+'%':'—';
+      for(const q of row.choices){
+        if(now-q.provider>3600000)continue;
+        const line=root.document.createElement('p'), t=q.trend;
+        line.textContent=q.label+' · Book '+q.book+' · '+q.odd.toFixed(2).replace('.',',')+' · EV '+pct(100*q.ev)+' · P fair '+pct(100*q.fair)+' · Aggio '+pct(100*q.margin)+({aligned:' · Stima e calo concordi',opposed:' · Stima e movimento discordi',negative:' · Stima inferiore e quota in salita'}[q.agreement]||'')+' · OCI prossimità / 60′ / 15′ '+(t.oci||[]).map(x=>Number.isFinite(x)?Math.round(x):'—').join(' / ')+' · Calo dalla prima lettura / 60′ / 15′ '+[t.general,t.recent,t.final].map(pct).join(' / ')+(t.reversal?' · Inversione':'')+(Number.isFinite(t.acceleration)?t.acceleration>0?' · Accelera':t.acceleration<0?' · Rallenta':'':'');
+        panel.append(line);
+      }
+      if(panel.childElementCount>1)card.querySelector('header')?.after(panel);
+    }
+  }
   function showHalfOffers(){
     for(const el of root.document?.querySelectorAll?.('[data-triad-live]')||[]){
       const row=halfOffers[el.dataset.triadLive], entry=row?.entry, latest=row?.current;
@@ -97,12 +119,13 @@
       const response=await root.fetch('/api/live-scores',{cache:'no-store',signal:controller.signal});
       if(!response.ok)throw new Error('Live unavailable');
       accept(await response.json());
-      if(root.document?.querySelector?.('[data-triad-live]')){
+      if(root.document?.querySelector?.('[data-triad-live], .mx-card[data-live-fixture]')){
         const offers=await root.fetch('/api/live-scores/gold',{credentials:'same-origin',cache:'no-store',signal:controller.signal});
-        if(offers.ok)halfOffers=(await offers.json()).fixtures||{};
+        if(offers.ok){const data=await offers.json();halfOffers=data.fixtures||{};near=data.proximity||{};}
+        else near={};
       }
     } catch(_) { /* Retain last observation; view() marks it stale after 5 min. */ }
-    finally {clearTimeout(timeout);polling=false;showHalfOffers();root.dispatchEvent(new Event('arabsniper-live-update'));}
+    finally {clearTimeout(timeout);polling=false;showHalfOffers();showNear();root.dispatchEvent(new Event('arabsniper-live-update'));}
   }
   root.ArabLive={fixture,view,firstHalf,accept,poll};
   if(root.document){
@@ -113,4 +136,3 @@
     root.addEventListener('focus',poll);
   }
 })(typeof window==='undefined'?globalThis:window);
-

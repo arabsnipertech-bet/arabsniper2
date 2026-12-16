@@ -27,6 +27,41 @@ def update_watch(previous, matches, published_at):
     return out
 
 
+def proximity_watch(matches, now):
+    result = {}
+    for match in matches:
+        f = match.get('fixture') or {}
+        v = ((match.get('multimarket') or {}).get('matrix') or {}).get('v7') or {}
+        fid = str(f.get('fixture_id') or '')
+        ko = stamp(f.get('kickoff'))
+        if (not fid.isdecimal() or not ko or ko <= now or f.get('status_short') != 'NS'
+                or v.get('status') != 'published' or stamp(v.get('kickoff')) != ko
+                or str(v.get('fixture_id')) != fid or v.get('ranked_policy') != POLICY):
+            continue
+        prices = []
+        priority = False
+        for role, pick in (v.get('triad') or {}).items():
+            if not pick or pick.get('tier') == 'NO_BET':
+                continue
+            priority |= pick.get('tier') in ('GOLD', 'PLATINUM')
+            for item in [pick, *(pick.get('alternatives') or [])]:
+                key = item.get('market_id')
+                rec = (v.get('markets') or {}).get(key) or {}
+                q = item.get('quote') or rec.get('quote') or {}
+                prob = item.get('probability', rec.get('calibrated'))
+                if not key or not q.get('bookmaker_id') or not isinstance(prob, (int,float)) or not 0 < prob < 1:
+                    continue
+                spec = json.loads(key)
+                if spec.get('kind') not in ('result','total','btts'):
+                    continue
+                field = (((item.get('choice_explanation') or {}).get('independent_tracks') or {}).get('field') or {}).get('probability')
+                prices.append(dict(field=field, role=role, market=key, spec=spec, book=str(q['bookmaker_id']),
+                                   bet=q.get('bet_id'), probability=prob, label=item.get('label') or rec.get('label') or key))
+        if prices:
+            result[fid] = dict(kickoff=f['kickoff'], priority=priority, prices=prices)
+    return result
+
+
 def publish_watch(s3, bucket, day, now):
     matches = day.get('matches') or []
     snapshots = [((m.get('multimarket') or {}).get('matrix') or {}).get('v7') for m in matches]
@@ -41,6 +76,13 @@ def publish_watch(s3, bucket, day, now):
         print('GOLD_RANKED_PUBLICATION', json.dumps(dict(day=day['date'],fixtures=len(published),
               fixture_id=sample.get('fixture_id'),forecast_sha256=sample['sha256'],captured_at=sample.get('captured_at'),
               role_counts=counts(sample))),flush=True)
+    try:
+        prices = proximity_watch(matches, now)
+        s3.put_object(Bucket=bucket, Key='prematch/watch/' + day['date'] + '.json',
+                      Body=json.dumps(prices, separators=(',',':')).encode(), ContentType='application/json',
+                      CacheControl='private, no-store')
+    except Exception as error:
+        print('PROXIMITY_WATCH_FAILED', type(error).__name__, flush=True)
     key = 'gold-live/watch/' + day['date'] + '.json'
     for attempt in range(3):
         try:
