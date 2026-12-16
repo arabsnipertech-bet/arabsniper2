@@ -2016,7 +2016,7 @@ body.gold-snella #app[hidden]{display:none!important}
           (payload.matches||[]).some(m=>m.multimarket?.model_id==='lateral-matrix-v5.0')) {
         if(legacy)legacy.hidden=true;
         if(!window.ArabMatrix){host.innerHTML='<div class="empty">Interfaccia in aggiornamento. Ricarica la pagina.</div>';return;}
-        if(document.body.classList.contains('gold-snella')&&window.ArabMatrix.state)
+        if(document.body?.classList?.contains?.('gold-snella')&&window.ArabMatrix.state)
           Object.assign(window.ArabMatrix.state,{category:'all',family:'all',period:'all',phase:'all',search:'',sort:'time'});
         window.ArabMatrix.render(payload,host,{phase:contextState,stateLabel:contextStateLabel,
           liveBadge:contextLiveBadge,livePanel:contextLivePanel,firstHalf:contextFirstHalf,outcome:contextOutcome,timestamp:formatTimestamp});
@@ -2208,7 +2208,7 @@ body.gold-snella #app[hidden]{display:none!important}
     const qFilter={qphase:'all',qtier:'all',qrole:'all'};
     function updateQuick(){
       const bar=document.getElementById('goldQuick'),host=document.getElementById('matchResearch');
-      if(!bar||!host)return;
+      if(!bar||!host||!host.querySelector||!document.body?.classList?.contains)return;
       const active=document.body.classList.contains('gold-snella')&&currentPayload&&host.querySelector('.mx-dashboard');
       bar.hidden=!active;
       if(!active)return;
@@ -2256,7 +2256,7 @@ body.gold-snella #app[hidden]{display:none!important}
     }
     function bindQuick(){
       const bar=document.getElementById('goldQuick');
-      if(!bar)return;
+      if(!bar||typeof MutationObserver==='undefined')return;
       bar.oninput=updateQuick;
       bar.onclick=e=>{
         const b=e.target.closest('button');if(!b)return;
