@@ -89,7 +89,7 @@
       for(const q of row.choices){
         if(now-q.provider>3600000)continue;
         const line=root.document.createElement('p'), t=q.trend;
-        line.textContent=q.label+' · Book '+q.book+' · '+q.odd.toFixed(2).replace('.',',')+' · EV '+pct(100*q.ev)+' · P fair '+pct(100*q.fair)+' · Aggio '+pct(100*q.margin)+({aligned:' · Stima e calo concordi',opposed:' · Stima e movimento discordi',negative:' · Stima inferiore e quota in salita'}[q.agreement]||'')+' · Calo dalla prima lettura / 60′ / 15′ '+[t.general,t.recent,t.final].map(pct).join(' / ')+(t.reversal?' · Inversione':'')+(Number.isFinite(t.acceleration)?t.acceleration>0?' · Accelera':t.acceleration<0?' · Rallenta':'':'');
+        line.textContent=q.label+' · Book '+q.book+' · '+q.odd.toFixed(2).replace('.',',')+' · EV '+pct(100*q.ev)+' · P fair '+pct(100*q.fair)+' · Aggio '+pct(100*q.margin)+({aligned:' · Stima e calo concordi',opposed:' · Stima e movimento discordi',negative:' · Stima inferiore e quota in salita'}[q.agreement]||'')+' · OCI prossimità / 60′ / 15′ '+(t.oci||[]).map(x=>Number.isFinite(x)?Math.round(x):'—').join(' / ')+' · Calo dalla prima lettura / 60′ / 15′ '+[t.general,t.recent,t.final].map(pct).join(' / ')+(t.reversal?' · Inversione':'')+(Number.isFinite(t.acceleration)?t.acceleration>0?' · Accelera':t.acceleration<0?' · Rallenta':'':'');
         panel.append(line);
       }
       if(panel.childElementCount>1)card.querySelector('header')?.after(panel);

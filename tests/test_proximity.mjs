@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {due,collectNear,price,movement} from '../workers/live-scores/proximity.mjs';
+import {proximityOCI,due,collectNear,price,movement} from '../workers/live-scores/proximity.mjs';
 const now=Date.parse('2026-12-16T12:00Z'), minute=60000;
 const pick={market:'home',book:'7',bet:1,probability:.6,spec:{kind:'result',period:'ft',side:'1'}};
 const watch={42:{kickoff:new Date(now+5*minute).toISOString(),priority:true,prices:[pick]}};
@@ -25,4 +25,12 @@ test('one API request per slot with reserve and private archive',async()=>{
  const run=()=>collectNear(env,store,s,async path=>{assert.equal(path,'odds?fixture=42');n++;return {response:[raw]}},now,1500,()=>now);
  await run();assert.equal(n,0);s.quota.current=100;
  await run();await run();assert.equal(n,1);assert.equal(saved.get('near:42').choices.length,1);
+});
+test('OCI requires two comparable bookmakers and distinct updates',()=>{
+ const h=[0,1].map(i=>({at:now+i*minute,books:{1:{odd:2-i*.1,fair:.48+i*.02,provider:i}}}));
+ assert.equal(proximityOCI(h,15),null);
+ for(const x of h)x.books[2]={...x.books[1]};
+ assert.ok(proximityOCI(h,15)>0);
+ h[1].books[2].provider=0;
+ assert.equal(proximityOCI(h,15),null);
 });

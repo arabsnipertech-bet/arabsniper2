@@ -54,7 +54,8 @@ def proximity_watch(matches, now):
                 spec = json.loads(key)
                 if spec.get('kind') not in ('result','total','btts'):
                     continue
-                prices.append(dict(role=role, market=key, spec=spec, book=str(q['bookmaker_id']),
+                field = (((item.get('choice_explanation') or {}).get('independent_tracks') or {}).get('field') or {}).get('probability')
+                prices.append(dict(field=field, role=role, market=key, spec=spec, book=str(q['bookmaker_id']),
                                    bet=q.get('bet_id'), probability=prob, label=item.get('label') or rec.get('label') or key))
         if prices:
             result[fid] = dict(kickoff=f['kickoff'], priority=priority, prices=prices)

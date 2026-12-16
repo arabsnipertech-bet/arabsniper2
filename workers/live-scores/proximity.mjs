@@ -70,15 +70,21 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   for(const p of g.prices){
    const points=rows.map(r=>({...price(r,p),provider:Date.parse(r.update)})).filter(x=>x.odd);
    if(points.length!==1)continue;
+   const books={};
+   for(const r of rows)for(const b of r.bookmakers||[]){
+    const q=price(r,{...p,book:String(b.id)});
+    if(q&&/^\d+$/.test(String(b.id)))books[b.id]={odd:q.odd,fair:q.fair,provider:Date.parse(r.update)};
+   }
    const point=points[0], k=JSON.stringify([p.market,p.book,p.bet]);
    const history=series[k]||=[];
    if(history.length&&history.at(-1).provider>point.provider)continue;
    if(history.at(-1)?.provider===point.provider&&history.at(-1).odd!==point.odd)continue;
-   if(!history.length||history.at(-1).provider!==point.provider)history.push({...point,at});
+   if(!history.length||history.at(-1).provider!==point.provider)history.push({...point,at,books});
    const trend=movement(history,at);
-   const comparison=p.probability-point.fair;
-   const agreement=trend.recent==null||trend.recent===0||comparison===0?'neutral':
-     comparison>0&&trend.recent>0?'aligned':comparison*trend.recent<0?'opposed':'negative';
+   trend.oci=[Infinity,60,15].map(t=>proximityOCI(history.filter(x=>at-x.at<=t*minute),t));
+   const comparison=Number.isFinite(p.field)?p.field-point.fair:0;
+   const agreement=!trend.oci[1]||comparison===0?'neutral':
+     comparison>0&&trend.oci[1]>0?'aligned':comparison*trend.oci[1]<0?'opposed':'negative';
    choices.push({label:p.label,book:p.book,role:p.role,agreement,...point,trend});
   }
   choices.sort((a,b)=>b.ev-a.ev);
@@ -86,4 +92,35 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   s.nearIds={...s.nearIds,[id]:ko};
   s.nearIds=Object.fromEntries(Object.entries(s.nearIds).filter(([,t])=>t>now));
  }
+}
+// Same paired operators at both ends. Never infer consensus from one price.
+export function proximityOCI(series,windowMinutes){
+ const last=series.at(-1);
+ if(!last)return null;
+ const h=series.filter(x=>last.at-x.at<=windowMinutes*minute);
+ if(h.length<2)return null;
+ const rows=[];
+ for(const id of Object.keys(last.books)){
+  const seq=h.map(x=>x.books[id]);
+  if(seq.some(x=>!x)||seq[0].provider>=seq.at(-1).provider)continue;
+  let turn=0,sign=0;
+  const steps=[];
+  for(let i=1;i<seq.length;i++){
+   const d=Math.sign(seq[i].odd-seq[i-1].odd);
+   if(d&&sign&&d!==sign)turn=i-1;
+   if(d)sign=d;
+   const gap=seq[i].fair-seq[i-1].fair;
+   if(i>=seq.length-3&&Math.abs(gap)>=.001)steps.push(Math.sign(gap));
+  }
+  const pos=steps.filter(x=>x>0).length;
+  rows.push({sign,delta:100*(seq.at(-1).fair-seq[turn].fair),
+   hours:Math.max(.25,(last.at-h[turn].at)/3600000),
+   persistence:steps.length&&seq.length>=3?Math.max(pos,steps.length-pos)/steps.length:0});
+ }
+ const agree=[1,-1].map(d=>rows.filter(r=>r.sign===d)).find(a=>a.length>=2&&a.length>rows.length/2);
+ if(!agree)return null;
+ const median=k=>{const a=agree.map(r=>r[k]).sort((a,b)=>a-b);return (a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2;};
+ const d=median('delta'),p=median('persistence');
+ return Math.abs(d)<.1?0:Math.sign(d)*(40*Math.min(Math.abs(d)/4,1)+25*agree.length/rows.length+
+  10*Math.min(Math.abs(d)/median('hours')/1.5,1)+(p>0&&p<1?15:0)+10*Math.min(rows.length/8,1));
 }
