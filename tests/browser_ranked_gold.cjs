@@ -130,6 +130,28 @@ async function run(){
    await live.getByRole('button',{name:'Scelta successiva'}).click();
    assert.match(await live.innerText(),/Linea 3.*Motivo 3/s);
    assert.equal(await page.locator('[data-fast-archive]').count(),1);
+   const html=require('node:fs').readFileSync('web/gold-dashboard-live.html','utf8');
+   const controls=html.slice(html.indexOf('<section id="goldQuick"'),html.indexOf('<details id="goldShortlist"'));
+   await page.setContent('<body class="gold-snella"><main id="app">'+controls+'<div id="matchResearch"><section class="mx-dashboard"></section></div></main></body>');
+   await page.addStyleTag({content:html.split('<style id="gold-snella-v1">')[1].split('</style>')[0]});
+   await page.evaluate(()=>{
+     window.currentPayload={gold_triad_layout:'ranked',matches:['1H','FT','NS'].map((status_short,i)=>({fixture:{fixture_id:i+1,status_short,match:['Napoli Roma','Lazio Bari','Torino Milan'][i],league:i===1?'Serie B':'Serie A'}}))};
+     window.contextFixture=m=>m.fixture;
+     window.contextLiveView=()=>({stale:false});
+     window.contextState=m=>({FT:'finished',NS:'upcoming','1H':'live'})[m.fixture.status_short];
+     document.querySelector('.mx-dashboard').innerHTML=currentPayload.matches.map(({fixture:f})=>'<article class="mx-card" data-live-fixture="'+f.fixture_id+'">'+f.match+'</article>').join('');
+   });
+   await page.addScriptTag({content:html.slice(html.indexOf('const qFilter='),html.indexOf("let contextStateFilter='all'"))+'\nupdateQuick();'});
+   const visible=page.locator('.mx-card:visible');
+   for(const [phase,n] of [['live',1],['finished',1],['upcoming',1],['all',3]]){
+    await page.locator('[data-qphase="'+phase+'"]').click();assert.equal(await visible.count(),n);
+   }
+   await page.locator('#goldQuery').fill('serie a');assert.equal(await visible.count(),2);
+   await page.locator('#goldQuery').fill('napoli');assert.equal(await visible.innerText(),'Napoli Roma');
+   await page.locator('[data-qphase="live"]').click();
+   await page.evaluate(()=>{currentPayload.matches[0].fixture.status_short='FT';updateQuick()});
+   assert.equal(await visible.count(),0);
+   await page.locator('[data-qphase="finished"]').click();assert.equal(await visible.innerText(),'Napoli Roma');
    await page.close();
   }
   console.log('PASS Gold ranked board: 0/1/2/3, desktop 1280 and mobile 390, arrows, touch, keyboard and stable height');
