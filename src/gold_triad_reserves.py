@@ -20,6 +20,7 @@ from v7_shortlist import (
     paired_move, probability, same_frozen_quote,
 )
 from v7_triad import field_track, goal_balance_blocked, goal_priorities, market_first_active, market_first_band, market_track
+import two_engines
 
 
 PROTOCOL = 'gold-triad-reserves-v1'
@@ -177,6 +178,8 @@ def studied_fixture(record, snapshot, history, now):
             direct = finite(delta) and delta >= FAIR_MOVE_PP
         for role in holes:
             if not in_band(role, event, odd):
+                continue
+            if two_engines.active(now) and finite(odd) and odd < two_engines.MIN_ODD:
                 continue
             protected = (goal_balance_blocked(role, event, row, field, guard) if new_policy else
                          _hard_safety_reasons(role, event, row, field, guard))

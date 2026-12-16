@@ -5,6 +5,7 @@ from math import isclose
 
 from v7_probability import finite, movement_relation, price_identity, price_usable, stamp
 from v7_patterns import POLICY, cell, certify, pattern, relation
+import two_engines
 import v7_ranked as ranked
 
 
@@ -126,6 +127,8 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
             continue
         role_band = ranked.band if ordered else market_first_band
         roles = [role for role in SIGNAL_ROLES if role_band(role, event, odd)]
+        if two_engines.active(as_of) and finite(odd) and odd < two_engines.MIN_ODD:
+            roles = []  # Bruno 16/12/2026: no Gold proposal below 1.70
         source = sources.get(row.get('source_market_id')) or {}
         if ordered:
             reasons = row['triad_evaluation']
@@ -160,8 +163,10 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         else:
             continue
         basis = 'CONVERGENZA' if origin == 'CONVERGENZA_AB' else origin
+        arbiter = two_engines.assess(row, event, evidence, campo, origin)
         decision = {'allowed': True, 'decision_basis': basis, 'reason': 'evidenze_indipendenti',
-                    'independent_tracks': {'market': evidence, 'field': campo, 'break_even': 1 / odd}}
+                    'independent_tracks': {'market': evidence, 'field': campo, 'break_even': 1 / odd},
+                    'two_engines': arbiter}
         for role in roles:
             if goal_balance_blocked(role, event, row, field, guard):
                 if ordered:
@@ -171,13 +176,18 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
             if ordered and (spec['side'] in ('under', 'no', 'x') and origin == 'STUDIO'
                             or spec['kind'] not in ('total','result','btts') and source.get('quote_executable') is not True):
                 continue
+            allowed, gate_reason = (two_engines.official_allowed(role, arbiter)
+                                    if two_engines.active(as_of) else (True, None))
             option = {'key': key, 'event': event, 'row': row, 'reason': None,
-                      'origin': origin, 'decision': decision, 'track_pair': None}
+                      'origin': origin, 'decision': decision, 'track_pair': None,
+                      'two_engines': arbiter, 'official_allowed': allowed,
+                      'gate_reason': gate_reason}
             if ordered:
                 option.update(probability=probability, priority=priority[event], market=move, field=data)
-                reasons[role] = 'idonea'
+                reasons[role] = 'idonea' if allowed else 'alternativa_senza_validazione_forte'
                 row.setdefault('triad_rank', {})[role] = {k: option[k] for k in
                     ('key', 'event', 'probability', 'priority', 'market', 'field', 'origin')}
+                row['triad_rank'][role]['two_engines'] = arbiter
             options[role].append(option)
 
     def coherent(board):
@@ -207,7 +217,12 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
             for option in pool.get(role, []):
                 if option['event'] in order:
                     option['row']['triad_rank'][role]['prior_alternative_rank'] = order[option['event']]
-        chosen = ranked.elect_pool(pool, promotions)
+        # Official slots only from candidates passing the arbiter gate
+        # (Colpaccio validated, no trap zone without a strong validation).
+        # Gated candidates stay visible as alternatives, never hidden.
+        official_pool = {r: [o for o in opts if o.get('official_allowed', True)]
+                         for r, opts in pool.items()}
+        chosen = ranked.elect_pool(official_pool, promotions)
         lists = ranked.alternatives(pool, chosen)
         board = tuple(chosen.values())
         for role, opts in pool.items():
@@ -227,10 +242,14 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
             if ordered:
                 result[role]['alternatives'] = lists[role][1:]
         else:
-            reason = ('Nessuna quota verificabile in fascia' if role not in quotes_in_band else
+            gated = [o for o in options[role][1:] if not o.get('official_allowed', True)]
+            reason = (gated[0]['gate_reason'] if gated else
+                      'Nessuna quota verificabile in fascia' if role not in quotes_in_band else
                       'Nessun mercato coerente con la Triade' if len(options[role]) > 1 else
                       'Mercato e Campo senza supporto sufficiente')
             result[role] = dict(key=None, event=None, origin=None, reason=reason, decision={})
+            if ordered:
+                result[role]['alternatives'] = lists[role]
     return result
 
 

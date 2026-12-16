@@ -303,6 +303,7 @@ def build_records(ledger, v7_archive, day, commit_sha=None, *, kickoff_exclusion
                                                     'probabilita_assente', 'prezzo_assente'),
                     'outcome': settlement({'market_id': market_id, 'odd': odd}, result),
                     'rank_input': (row.get('triad_rank') or {}).get(role),
+                    'two_engines': ((row.get('triad_rank') or {}).get(role) or {}).get('two_engines'),
                     'P_v7': p if finite(p) else None, 'P_fair': fair if finite(fair) else None,
                     'P_campo': row.get('statistics') if finite(row.get('statistics')) else None,
                     'P_raw': row.get('raw') if finite(row.get('raw')) else None,

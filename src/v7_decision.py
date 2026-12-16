@@ -501,7 +501,8 @@ def signal(key, row, reason, *, relaxed=False):
                 motivation=selection_motivation(row, reason, relaxed),
                 **{field: row[field] for field in ('origin_badge', 'origin_tooltip', 'selection_context',
                     'lambda_profile', 'history_support', 'decision_quality_policy', 'decision_origin',
-                    'decision_origin_label', 'field_verdict', 'market_verdict',
+                    'decision_origin_label', 'field_verdict', 'market_verdict', 'two_engines',
+                    'validation_label', 'steam_vulnerable',
                     *OPPOSITE_FIELDS, *PRICE_UPGRADE_FIELDS) if field in row})
 
 
@@ -2242,8 +2243,11 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
             explanation['track_history'] = decision['track_history']
         if decision.get('independent_tracks'):
             explanation['independent_tracks'] = decision['independent_tracks']
+        arbiter = decision.get('two_engines') or selection.get('two_engines') or {}
         row.update(tier=tier, playable=True, no_bet_reason=None,
-                   choice_explanation=explanation, selected_qualification=proof)
+                   choice_explanation=explanation, selected_qualification=proof,
+                   two_engines=arbiter, validation_label=arbiter.get('label'),
+                   steam_vulnerable=bool(arbiter.get('steam_vulnerable')))
         pick = signal(key, row, role)
         pick.update(playable=True, no_bet_reason=None, study_only=tier == 'BLU',
                     observation_only=tier == 'BLU', fallback_level=level,
@@ -2263,6 +2267,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         pick = publish_choice(role, selection, True)
         if ordered:
             pick['alternatives'] = [publish_choice(role, c, False) for c in selection.get('alternatives', ())]
+            pick['two_engines_policy'] = 'TWO_ENGINES_20261216'
         triad[role] = pick
     return triad, {name:triad[role] if role in triad and triad[role]['tier'] in ('GOLD','PLATINUM') else None
                    for role,name in SIGNAL_ROLES.items()}, decision_paths
