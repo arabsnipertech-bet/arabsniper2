@@ -136,4 +136,3 @@
     root.addEventListener('focus',poll);
   }
 })(typeof window==='undefined'?globalThis:window);
-
