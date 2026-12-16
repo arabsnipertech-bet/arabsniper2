@@ -190,7 +190,7 @@ export class ScoreStore {
       const keys=Object.entries(s?.nearIds||{}).filter(([,ko])=>ko>Date.now()).map(([id])=>'near:'+id);
       for(let i=0;i<keys.length;i+=100){
         const records=await this.ctx.storage.get(keys.slice(i,i+100));
-        for(const [key,{ko,slot,at,choices}] of records)proximity[key.slice(5)]={ko,slot,at,choices};
+        for(const [key,{ko,slot,at,choices,decision}] of records)proximity[key.slice(5)]={ko,slot,at,choices,decision};
       }
       return json({fixtures,proximity});
     }

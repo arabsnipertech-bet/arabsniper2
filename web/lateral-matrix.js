@@ -1778,7 +1778,7 @@
   const group=v.home_price_group;
   const live=group?.opening_in_range&&group.group==='down'&&!inactive?
    '<p class="mx-ranked-live" data-triad-live="'+esc(fid)+'">Over 0,5 PT · sotto osservazione dal 30′</p>':'';
-  return live+'<ul class="mx-ranked-board" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
+  return live+'<ul class="mx-ranked-board" data-scan="'+esc(v.captured_at||'')+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
     const official=v.triad?.[role], noBet=official?.tier==='NO_BET';
     const saved=(official?.market_id?[official,...(official.alternatives||[])]:
      (official?.alternatives||[]).filter(s=>s?.market_id)).slice(0,3);
@@ -2317,4 +2317,3 @@
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.ArabMatrix=api;
 })(typeof window!=='undefined'?window:globalThis);
-

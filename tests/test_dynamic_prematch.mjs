@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {collectNear,decide} from '../workers/live-scores/proximity.mjs';
+const role='most_probable',g={initial:{[role]:{market:'old',tier:'BLU',odd:1.9}}};
+const a={role,market:'new',index:0,excluded:[0],spec:{kind:'total',side:'over',period:'ft'},probability:.56,field:.57,odd:2,ev:.12,margin:.04,fair:.48,provider:100,delta:.01,trend:{oci:[30,null,null]},booksCount:2};
+const run=xs=>decide(g,xs,null,100,15);
+test('replacement, price and direction gates',()=>{
+ const r=run([a]);assert.equal(r.current[role].tier,'GOLD');assert.equal(r.changes[0].previous.market,'old');
+ for(const change of [{ev:-.1},{odd:1.6},{delta:-.01},{conflict:true},{margin:.1},{provider:-1000000}])
+  assert.equal(run([{...a,...change}]).changes[0].state,'Revocata');
+});
+test('persistent flow plus related line, no duplicate pick',()=>{
+ const b={...a,market:'gg',role:'recommended_alternative',spec:{kind:'btts',side:'yes',period:'ft'}};
+ const r=run([{...a,persistent:true},b]);
+ assert.equal(r.current[role].tier,'PLATINUM');assert.equal(Object.keys(r.current).length,1);
+ assert.equal(run([{...a,persistent:true}]).current[role].tier,'GOLD');
+});
+
+test('real fixture path, fresh samples, reclassification, archive and kickoff',async()=>{
+ const ko=Date.parse('2026-12-16T13:00Z'), kickoff=new Date(ko).toISOString();
+ const entry={...g,version:2,kickoff,captured:'2026-12-16T10:00Z',
+  prices:[{role,book:'7',market:'new',index:0,excluded:[0],field:.57,probability:.56,
+   spec:{kind:'result',period:'ft',side:'1'}}]};
+ const db=new Map(),storage={get:k=>db.get(k),put:(k,v)=>db.set(k,v)};
+ const bucket={head:k=>db.has(k),put:storage.put,get:k=>({json:()=>k.includes('/watch/')?{42:entry}:JSON.parse(db.get(k))})};
+ const s={calls:0,scores:{}};
+ let calls=0;
+ async function tick(slot,odd){
+  const at=ko-slot*60000;
+  s.quota={current:0,limit:3000,checked_at:at};
+  await collectNear({OFFICIAL_RESULTS:bucket},storage,s,async path=>{
+   calls++;assert.equal(path,'odds?fixture=42');
+   return {response:[{update:new Date(at).toISOString(),fixture:{id:42,date:kickoff},
+    bookmakers:[7,8].map(id=>({id,bets:[{id:1,values:['Home','Draw','Away'].map((value,i)=>({value,odd:[odd,3.5,4][i]}))}]}))}]};
+  },at,1500,()=>at);
+  return db.get('near:42').decision;
+ }
+ assert.equal((await tick(60,2.02)).current[role].tier,'BLU');
+ assert.equal((await tick(30,2)).current[role].tier,'GOLD');
+ assert.equal((await tick(15,2.04)).changes[0].state,'Revocata');
+ assert.ok(db.has('prematch/decisions/42/'+ko+'/15.json'));
+ await tick(15,2.04);await tick(0,2);assert.equal(calls,3);
+});

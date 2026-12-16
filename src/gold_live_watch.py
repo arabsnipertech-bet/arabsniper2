@@ -57,8 +57,35 @@ def proximity_watch(matches, now):
                 field = (((item.get('choice_explanation') or {}).get('independent_tracks') or {}).get('field') or {}).get('probability')
                 prices.append(dict(field=field, role=role, market=key, spec=spec, book=str(q['bookmaker_id']),
                                    bet=q.get('bet_id'), probability=prob, label=item.get('label') or rec.get('label') or key))
+        from v7_ranked import compatible_events
+        markets = v.get('markets') or {}
+        initial = {role: dict(market=x['market_id'], label=x.get('label'), odd=x.get('odd'), tier=x.get('tier'))
+                   for role, x in (v.get('triad') or {}).items() if x and x.get('market_id')}
+        known = {(p['role'], p['market']) for p in prices}
+        # Only candidates that passed V7 scope and coherence filters.
+        for key, rec in markets.items():
+            for role, rank in (rec.get('triad_rank') or {}).items():
+                if (role,key) in known or rank.get('event') != key:
+                    continue
+                q = rec.get('quote') or {}
+                spec = json.loads(key)
+                if (spec.get('kind') not in ('total','result','btts') or not q.get('bookmaker_id')
+                        or not rank.get('probability')):
+                    continue
+                prices.append(dict(role=role, market=key, spec=spec, book=str(q['bookmaker_id']),
+                                   bet=q.get('bet_id'), probability=rank['probability'], label=rec.get('label') or key))
+        keys = sorted({p['market'] for p in prices})
+        for p in prices:
+            rec = markets.get(p['market']) or {}
+            proof = rec.get('selected_qualification') or {}
+            margin = proof.get('pattern_hit_margin_pp') or 0
+            sample = proof.get('pattern_sample_n') or 0
+            p.update(history_support=margin * sample / (sample + 20), field=rec.get('statistics') if rec.get('statistics') is not None else p.get('field'),
+                     conflict=bool(rec.get('opposite_conflict_flag')), index=keys.index(p['market']),
+                     excluded=[i for i,k in enumerate(keys) if k == p['market'] or not compatible_events(tuple(sorted((k,p['market']))))])
         if prices:
-            result[fid] = dict(kickoff=f['kickoff'], priority=priority, prices=prices)
+            result[fid] = dict(kickoff=f['kickoff'], priority=priority, prices=prices,
+                               initial=initial, captured=v.get('captured_at'), version=2)
     return result
 
 

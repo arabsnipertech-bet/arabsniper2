@@ -2061,6 +2061,35 @@ def _triad_certification(row, source, history, origin, decision):
     judged = {**row, 'decision_basis': decision['decision_basis'],
               'two_track_convergent': origin == 'CONVERGENZA_AB'}
     proof = certify(judged, source, history)
+    arb = decision.get('two_engines') or {}
+    if arb.get('policy_id') and decision.get('independent_tracks'):
+        # Keep the empirical evidence for audit, without sample-size cliffs.
+        features = row.get('features') or {}
+        proof['historical_checks'] = list(dict.fromkeys(proof['platinum_reasons']))
+        gold = [r for r in proof['gold_reasons'] if r not in (
+            'sample_20','margin_4pp','two_track_vs_market_band',
+            'two_track_persistence_saturated_or_missing','two_track_oci_saturated_or_missing')]
+        edge = row.get('vs_market_pp')
+        if not finite(edge) or edge < .5 or edge > 15:
+            gold.append('edge_missing_or_anomalous')
+        if arb.get('label_id') != 'both':
+            gold.append('dual_validation_required')
+        oci = features.get('oci')
+        if not finite(oci) or not 0 <= oci < 50 or features.get('oci_state') not in ('current','neutral'):
+            gold.append('oci_unconfirmed')
+        if features.get('reversal') is True:
+            gold.append('reversal')
+        platinum = gold + [r for r in proof['platinum_reasons'] if r in (
+            'aggio_65','ft_over_drop','reversal_unverified')]
+        if not finite(row.get('ev')) or row['ev'] <= 0:
+            platinum.append('positive_ev_required')
+        if not (finite(features.get('persistence')) and features['persistence'] > 0
+                and (features.get('paired_books') or 0) >= 2 and finite(oci) and oci > 0):
+            platinum.append('persistent_flow_required')
+        if 'zona_trappola_campo' in arb.get('penalties', []):
+            platinum.append('campo_trap')
+        proof.update(gold_reasons=gold, platinum_reasons=platinum,
+                     tier='BLU' if gold else 'GOLD' if platinum else 'PLATINUM')
     if not finite(row.get('ev')) or row['ev'] < 0:
         for gate in ('gold_reasons', 'platinum_reasons'):
             proof[gate].append('ev_negativo_o_assente')
