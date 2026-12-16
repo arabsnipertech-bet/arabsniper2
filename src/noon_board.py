@@ -77,6 +77,8 @@ def _candidate(market_id, row, role, selected_id):
         'opening_delta_pct': movement['opening_delta_pct'],
         'movement': movement,
         'observation_flags': observation_flags(features),
+        'two_engines': ((row.get('triad_rank') or {}).get(role) or {}).get('two_engines')
+                       if isinstance(row.get('triad_rank'), dict) else None,
     }
 
 

@@ -53,7 +53,10 @@ def display_status(tier, ev):
 def sort_key(item):
     spec = json.loads(item['event'])
     goal = spec['side'] == 'over' or spec['kind'] == 'btts' and spec['side'] == 'yes'
-    return (-item['probability'], not goal, item['priority'], item['key'])
+    # Two-engines arbiter first: true validations decide, the blended
+    # probability only breaks ties inside the same validation score.
+    arbiter = (item.get('two_engines') or {}).get('score', 0)
+    return (-arbiter, -item['probability'], not goal, item['priority'], item['key'])
 
 
 @lru_cache(maxsize=16384)
@@ -76,9 +79,11 @@ def elect_pool(pool, promotions=None):
         real = [c for c in board if c]
         prior = [(promotions or {}).get(role, {}) for role in BANDS]
         promoted = [order[c['event']] for c, order in zip(board, prior) if c and c['event'] in order]
-        return (-len(real), -len(promoted), sum(promoted), -sum(c['market'] == 'confirmed' for c in real),
+        return (-len(real), -len(promoted), sum(promoted),
+                -sum((c.get('two_engines') or {}).get('score', 0) for c in real),
+                -sum(c['market'] == 'confirmed' for c in real),
                 -sum(c['field'] == 'price' for c in real), -sum(c['field'] == 'fair' for c in real),
-                tuple(sort_key(c) if c else (1, True, 999, '') for c in board))
+                tuple(sort_key(c) if c else (1, 1, True, 999, '') for c in board))
     return dict(zip(BANDS, min((b for b in product(*([None, *pool.get(r, [])] for r in BANDS))
                                 if coherent(b)), key=rank)))
 
@@ -87,6 +92,14 @@ def alternatives(pool, board):
     ranked = {r: [c] if c else [] for r, c in board.items()}
     for role, first in board.items():
         if not first:
+            # NO BET official: gated candidates stay visible as alternatives
+            # with their label, judged and measured instead of hidden.
+            for c in sorted(pool[role], key=sort_key):
+                groups = [[c] if r == role else ranked[r] or [None] for r in BANDS]
+                if all(coherent(b, ordered=False) for b in product(*groups)):
+                    ranked[role].append(c)
+                    if len(ranked[role]) == 2:
+                        break
             continue
         for c in sorted(pool[role], key=sort_key):
             if c['probability'] > first['probability'] or any(p['event'] == c['event'] for p in ranked[role]):
