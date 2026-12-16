@@ -767,6 +767,11 @@
 <link rel="stylesheet" href="/gold-explorer-qualification.css?v=f1e567c81cdf"><style id="gold-snella-v1">
 body:not(.gold-snella) .slim-name{display:none}
 .gold-snella #app .brand h1{overflow-wrap:anywhere}
+.gold-snella #app .mx-compact>header .mx-compact-quotes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;max-width:100%}
+.gold-snella #app .mx-ranked-board>li>.mx-triad-heading b{font-size:14px}
+.gold-snella #app .mx-ranked-board>li>.mx-ranked-window{min-width:0}
+.gold-snella #app .mx-ranked-board>li>.mx-ranked-window .mx-triad-market strong{max-width:60%;line-height:1.15}
+.gold-snella #app .mx-ranked-board>li>.mx-ranked-window .mx-triad-market strong:not(:empty){font-size:clamp(18px,5vw,26px)}
 body.gold-snella{background:#071426;color:#eef4ff;font-family:system-ui,sans-serif}
 body.gold-snella #app .topbar{position:static;padding:10px;gap:8px;align-items:center;border:0;box-shadow:none;background:transparent}
 .gold-snella #app .brand h1{font:800 21px/1.2 system-ui;letter-spacing:-.03em}
@@ -774,14 +779,14 @@ body.gold-snella #app .topbar{position:static;padding:10px;gap:8px;align-items:c
 .gold-snella #app .mx-heading,.gold-snella #app .mx-counters,.gold-snella #app .ck-mobile-counts,
 .gold-snella #app .ck-dials,.gold-snella #app .ck-prob,.gold-snella #app .mx-compact-quotes-label,
 .gold-snella #app .ck-explorer,.gold-snella #app #fileSource{display:none!important}
-.gold-snella #app:not(.gold-access-locked) #goldAccess:not(:has(#goldAccessPromo:not([hidden]))),
-.gold-snella #app #goldShortlist,.gold-snella #app #goldShadow,.gold-snella #app #goldReserves,
-.gold-snella #app .top-actions>:not(.slim-switch):not([onclick*="manualRefresh"]):not(a[href*="explorer"]){display:none!important}
+.gold-snella #app:has(.mx-ranked-board):not(.gold-access-locked) #goldAccess:not(:has(#goldAccessPromo:not([hidden]))),
+.gold-snella #app:has(.mx-ranked-board) #goldShortlist,.gold-snella #app:has(.mx-ranked-board) #goldShadow,.gold-snella #app:has(.mx-ranked-board) #goldReserves,
+.gold-snella #app:has(.mx-ranked-board) .top-actions>:not(.slim-switch):not([onclick*="manualRefresh"]):not(a[href*="explorer"]){display:none!important}
 .gold-snella #app .gold-account-area{display:block;flex:0 1 auto;margin:0}
 .gold-snella #app .top-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start}
 .gold-snella #app .top-actions .btn{min-height:36px;padding:6px 10px;font-size:12px}
-.gold-snella #app .gold-workspace,.gold-snella #app .mx-results{display:block;max-width:1100px;margin:auto}
-body.gold-snella #app{display:block;width:min(1100px,96%);padding:4px 0 36px;margin:auto}
+.gold-snella #app:not(.gold-access-locked) .gold-workspace,.gold-snella #app .mx-results{display:block;max-width:1100px;margin:auto}
+body.gold-snella #app:not([hidden]){display:block;width:min(1100px,96%);padding:4px 0 36px;margin:auto}
 body.gold-snella #app[hidden]{display:none!important}
 .gold-snella #app .toolbar{padding:6px;margin:0;gap:5px}
 .gold-snella #app .day-buttons{display:flex;gap:4px;justify-content:space-between}
