@@ -765,6 +765,26 @@
     .gold-shadow-models > article { padding: 10px; border: 1px solid var(--border-soft); border-radius: 8px; }
     </style>
 <link rel="stylesheet" href="/gold-explorer-qualification.css?v=f1e567c81cdf"><style id="gold-snella-v1">
+#goldLoadBar{position:fixed;inset:0 0 auto;z-index:9999;width:100%;height:5px;border:none;accent-color:#36dbee}
+#goldQuick[hidden],#goldLoadBar[hidden],body:not(.gold-snella) #goldQuick,#app.gold-access-locked #goldQuick,#goldQuick p[hidden]{display:none!important}
+.gold-snella #app:has(#goldQuick:not([hidden])) :is(.mx-categories,.ck-filter-box,.mx-results-count,.mx-dashboard>.mx-caption,#marketRankings){display:none!important}
+.gold-snella #app [data-qhide]{display:none!important}
+.gold-snella #app #goldQuick{position:sticky;top:0;z-index:12;padding:6px 0;display:grid;gap:5px;background:#09192b;box-shadow:0 6px 12px #0002}
+#goldQuick input,#goldQuick button{box-sizing:border-box;min-width:0;width:100%;border:1px solid #37526b;border-radius:9px;background:#102840;color:#e3effa;font:600 clamp(11px,3vw,14px)/1.2 system-ui;cursor:pointer;padding:5px 1px;min-height:34px}
+#goldQuick input{font-size:16px;padding:8px 12px;cursor:text}
+#goldQuick input::placeholder{color:#b4c9df;font-size:14px}
+#goldQuick [role=group]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#goldQuick [aria-label="Selezione Triade"]{grid-template-columns:.65fr 1.22fr 1.15fr 1fr}
+#goldQuick button[aria-pressed=true]{background:#f2d394;color:#101d2f;border-color:#ffe3a7}
+#goldQuick button b{display:block;font-size:15px;margin-top:3px}
+#goldQuick p{margin:0;color:white;text-align:center}
+#goldQuick i,.gold-snella #app [data-qplaying] .mx-live:before{content:"";display:inline-block;width:9px;height:9px;flex-shrink:0;border-radius:50%;background:#ff293e;box-shadow:0 0 0 3px #ff304133;align-self:center}
+.gold-snella #app [data-qplaying] .mx-live{flex-wrap:wrap}
+.gold-snella #app .mx-live .cx-score strong{font-size:18px}
+@media(prefers-reduced-motion:no-preference){.gold-snella #app [data-qplaying] .mx-live:before{animation:qPulse 1.6s ease infinite}}
+@keyframes qPulse{50%{box-shadow:0 0 0 6px #ff304100}}
+@media(max-height:520px){.gold-snella #app #goldQuick{position:static}}
+
 body:not(.gold-snella) .slim-name{display:none}
 .gold-snella #app .brand h1{overflow-wrap:anywhere}
 .gold-snella #app .mx-compact>header .mx-compact-quotes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;max-width:100%}
@@ -867,6 +887,29 @@ body.gold-snella #app[hidden]{display:none!important}
       </div>
     </section>
 
+    <progress id="goldLoadBar" aria-label="Caricamento partite" hidden></progress>
+    <section id="goldQuick" hidden aria-label="Filtri rapidi">
+      <input id="goldQuery" type="search" autocomplete="off" placeholder="Cerca partita, squadra o campionato" aria-label="Cerca partita, squadra o campionato">
+      <div role="group" aria-label="Stato partita">
+        <button type="button" data-qphase="all" aria-pressed="true">Tutte<b>0</b></button>
+<button type="button" data-qphase="finished" aria-pressed="false">Terminate<b>0</b></button>
+<button type="button" data-qphase="live" aria-pressed="false"><i aria-hidden="true"></i> Live<b>0</b></button>
+<button type="button" data-qphase="upcoming" aria-pressed="false">Da iniziare<b>0</b></button>
+      </div>
+      <div role="group" aria-label="Livello">
+        <button type="button" data-qtier="all" aria-pressed="true">Tutte</button>
+<button type="button" data-qtier="BLU" aria-pressed="false">Blu</button>
+<button type="button" data-qtier="GOLD" aria-pressed="false">Gold</button>
+<button type="button" data-qtier="PLATINUM" aria-pressed="false">Platinum</button>
+      </div>
+      <div role="group" aria-label="Selezione Triade">
+        <button type="button" data-qrole="all" aria-pressed="true">Tutte</button>
+<button type="button" data-qrole="most_probable" aria-pressed="false">Più probabile</button>
+<button type="button" data-qrole="recommended_alternative" aria-pressed="false">Consigliata</button>
+<button type="button" data-qrole="high_odds_shot" aria-pressed="false">Colpaccio</button>
+      </div>
+      <p role="status" hidden>Nessuna partita trovata. <button type="button" data-qreset>Mostra tutte</button></p>
+    </section>
     <details id="goldShortlist" class="gold-shortlist" hidden>
       <summary id="goldShortlistTitle">Analisi storica sperimentale</summary>
       <div id="goldShortlistBody"></div>
@@ -1614,6 +1657,8 @@ body.gold-snella #app[hidden]{display:none!important}
 
     async function loadCurrentDay(options = {}) {
       const request = ++dayLoadSequence;
+      const progress=document.getElementById('goldLoadBar');
+      if(progress)progress.hidden=false;
       dayLoadController?.abort();dayLoadController=new AbortController();
       const signal=dayLoadController.signal;
       buildDayButtons();
@@ -1697,6 +1742,8 @@ body.gold-snella #app[hidden]{display:none!important}
         document.getElementById('matchCount').textContent = '0 partite';
         document.getElementById('liveStatus').textContent = pending ? 'Giornata in aggiornamento' : 'Errore caricamento';
         if (preservePosition) restoreViewportAnchor(anchor);
+      } finally {
+        if(progress&&request===dayLoadSequence)progress.hidden=true;
       }
     }
 
@@ -1969,6 +2016,8 @@ body.gold-snella #app[hidden]{display:none!important}
           (payload.matches||[]).some(m=>m.multimarket?.model_id==='lateral-matrix-v5.0')) {
         if(legacy)legacy.hidden=true;
         if(!window.ArabMatrix){host.innerHTML='<div class="empty">Interfaccia in aggiornamento. Ricarica la pagina.</div>';return;}
+        if(document.body.classList.contains('gold-snella')&&window.ArabMatrix.state)
+          Object.assign(window.ArabMatrix.state,{category:'all',family:'all',period:'all',phase:'all',search:'',sort:'time'});
         window.ArabMatrix.render(payload,host,{phase:contextState,stateLabel:contextStateLabel,
           liveBadge:contextLiveBadge,livePanel:contextLivePanel,firstHalf:contextFirstHalf,outcome:contextOutcome,timestamp:formatTimestamp});
         return;
@@ -2156,6 +2205,70 @@ body.gold-snella #app[hidden]{display:none!important}
       const at90=afterRegulation?`<small>90′ · ${regulation?regulation.join('–'):'punteggio non disponibile'}</small>`:'';
       return `<span class="cx-score"><b>${escapeHtml(v.label)}</b>${v.score?` <strong>${escapeHtml(v.score)}</strong>`:''}${v.minute?` <span>${escapeHtml(v.minute)}</span>`:''}${at90}<small>${v.observed_at?'Agg. '+escapeHtml(formatTimestamp(v.observed_at)):'Risultato da aggiornare'}</small></span>`;
     }
+    const qFilter={qphase:'all',qtier:'all',qrole:'all'};
+    function updateQuick(){
+      const bar=document.getElementById('goldQuick'),host=document.getElementById('matchResearch');
+      if(!bar||!host)return;
+      const active=document.body.classList.contains('gold-snella')&&currentPayload&&host.querySelector('.mx-dashboard');
+      bar.hidden=!active;
+      if(!active)return;
+      const normalize=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+      const terms=normalize(document.getElementById('goldQuery').value).split(' ');
+      const map=new Map((currentPayload.matches||[]).map(m=>[String(m.fixture.fixture_id),m]));
+      const counts={all:0,upcoming:0,finished:0,live:0};
+      const roles=['most_probable','recommended_alternative','high_odds_shot'];
+      let shown=0;
+      for(const card of host.querySelectorAll('.mx-card[data-live-fixture]')){
+        const match=map.get(card.dataset.liveFixture);if(!match)continue;
+        const f=contextFixture(match),v=match.multimarket?.matrix?.v7;
+        const status=f.live?.status||f.status_short||f.result?.status;
+        const phaseKey=contextState(match);
+        const live=['1H','2H','ET','BT','P','LIVE','HT'].includes(status)&&!contextLiveView(match).stale;
+        const key=phaseKey==='live'&&!live?'other':phaseKey;
+        card.toggleAttribute('data-qplaying',live);
+        const board=card.querySelector('[data-dynamic]')||card.querySelector('.mx-ranked-board');
+        let eligible=qFilter.qrole==='all'&&qFilter.qtier==='all';
+        if(board)Array.from(board.children).forEach((li,i)=>{
+          const role=li.dataset.v7Slot||roles[i],pick=v?.triad?.[role];
+          const tier=li.dataset.level||pick?.tier;
+          const ok=(qFilter.qrole==='all'||role===qFilter.qrole)&&(qFilter.qtier==='all'||tier===qFilter.qtier);
+          li.toggleAttribute('data-qhide',!ok);
+          if(ok&&tier&&tier!=='NO_BET')eligible=true;
+        });
+        const hay=normalize([f.match,f.league,f.country,f.home,f.away].join(' '));
+        eligible=eligible&&terms.every(t=>hay.includes(t));
+        if(eligible){counts.all++;if(key in counts)counts[key]++;}
+        const show=eligible&&(qFilter.qphase==='all'||key===qFilter.qphase);
+        card.toggleAttribute('data-qhide',!show);
+        if(show)shown++;
+      }
+      for(const group of host.querySelectorAll('.mx-inactive')){
+        const n=group.querySelectorAll('.mx-card:not([data-qhide])').length;
+        group.toggleAttribute('data-qhide',!n);
+        if(n)group.querySelector('summary').textContent='Rinviate, annullate o sospese · '+n;
+      }
+      for(const b of bar.querySelectorAll('button:not([data-qreset])')){
+        const k=Object.keys(qFilter).find(k=>b.dataset[k]);
+        if(k)b.setAttribute('aria-pressed',String(qFilter[k]===b.dataset[k]));
+        if(k==='qphase')b.querySelector('b').textContent=counts[b.dataset[k]];
+      }
+      bar.querySelector('p').hidden=!!shown||!map.size;
+    }
+    function bindQuick(){
+      const bar=document.getElementById('goldQuick');
+      if(!bar)return;
+      bar.oninput=updateQuick;
+      bar.onclick=e=>{
+        const b=e.target.closest('button');if(!b)return;
+        if(b.hasAttribute('data-qreset')){
+          document.getElementById('goldQuery').value='';
+          for(const k of Object.keys(qFilter))qFilter[k]='all';
+        }else for(const k of Object.keys(qFilter))if(b.dataset[k])qFilter[k]=b.dataset[k];
+        updateQuick();
+      };
+      new MutationObserver(updateQuick).observe(document.getElementById('matchResearch'),{childList:true});
+    }
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindQuick);else bindQuick();
     let contextStateFilter='all';
     function contextState(match) {
       const f=contextFixture(match),s=f.live?.status||f.status_short||f.result?.status;
@@ -2933,6 +3046,7 @@ body.gold-snella #app[hidden]{display:none!important}
       });
     }
     window.addEventListener('arabsniper-live-update',updateLiveFields);
+    window.addEventListener('arabsniper-live-update',updateQuick);
     // Only the calendar changes here; ordinary quote refresh remains manual.
     document.addEventListener('visibilitychange', checkCalendarRollover);
     window.addEventListener('focus', checkCalendarRollover);
