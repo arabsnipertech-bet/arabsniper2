@@ -55,6 +55,13 @@ test('open match respects half evidence, conflicts and probability order',async(
   assert.equal(board.high_odds_shot.market,'late');
   assert.equal(Object.keys(decide({initial:{}},[st,underFT],null,now,slot).current).length,1);
  }
+ const wide=make('wide',7,'ft','under',3.5,.529);
+ const blank={...make('blank',8,'sh','under',.5,.145,'high_odds_shot'),odd:6.60};
+ for(const slot of [60,30,15]){
+  const picks=decide({initial:{},favorite_gap:true},[wide,underFT,blank],null,now,slot);
+  assert.deepEqual(Object.keys(picks.current),['most_probable']);
+  assert.equal(Object.keys(decide({initial:{}},[wide,underFT],null,now,slot).current).length,1);
+ }
  const result=decide({initial:{}},[st,ft,pt,opposite,low],null,now,15);
  assert.equal(result.current.most_probable.market,'PT');
  assert.deepEqual(result.alternatives.most_probable,[]);

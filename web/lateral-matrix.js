@@ -1763,12 +1763,15 @@
    '<meter min="0" max="1" value="'+probability+'" aria-label="Probabilità stimata per '+esc(label)+'" aria-valuetext="'+percent+'">'+percent+'</meter>'+
    '<b>'+percent+'</b></div>';
  }
-  function rankedValidation(signal,record){
+  function rankedValidation(signal,record,gap){
    const arb=signal?.two_engines||record?.two_engines||{};
    const labels={market:'Validato mercato',statistics:'Validato statistiche',both:'Validato mercato + statistiche',none:'Senza validazione forte'};
    const id=arb.label_id;
+   const p=signal.probability??record.calibrated;
+   const note=Number.isFinite(p)&&p<.5?' · Probabilità sotto il 50%':'';
+   if(gap&&id==='both')return '<div class="mx-validation"><span class="mx-validation-badge" data-validation="none">Segnali sulla quota · Stima gol da verificare'+note+'</span></div>';
    if(!Object.hasOwn(labels,id))return '';
-   return '<div class="mx-validation"><span class="mx-validation-badge" data-validation="'+id+'">'+esc(labels[id])+'</span>'+
+   return '<div class="mx-validation"><span class="mx-validation-badge" data-validation="'+id+'">'+esc(labels[id]+note)+'</span>'+
     (arb.steam_confirmed?'<span class="mx-validation-badge" data-validation="steam">Steam · favorita vulnerabile</span>':'')+'</div>';
   }
   const rankedPositions=new Map();
@@ -1802,7 +1805,13 @@
   const live=group?.opening_in_range&&group.group==='down'&&!inactive?
    '<p class="mx-ranked-live" data-triad-live="'+esc(fid)+'">Over 0,5 PT · sotto osservazione dal 30′</p>':'';
   const choices=rankedChoices(v);
-  return live+'<ul class="mx-ranked-board" data-scan="'+esc(v.captured_at||'')+'" data-rates="'+esc(JSON.stringify(['ht','st','ft'].map(k=>[stats['home_'+k],stats['away_'+k]])))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
+  const favorite=v.decision_paths?.market?.favorite||{};
+  const home=stats.home_ft,away=stats.away_ft;
+  const gap=v.decision_paths?.favorite_gap??(['1','2'].includes(favorite.side)&&
+   favorite.odd>1&&favorite.odd<=1.30&&Number.isFinite(home)&&Number.isFinite(away)&&home+away>0&&
+   (favorite.side==='1'?home:away)<=.55*(home+away));
+  const caution=gap?'<p class="mx-ranked-live" data-favorite-gap>Il mercato indica una netta favorita. I gol attesi non mostrano lo stesso vantaggio. Il totale gol resta incerto.</p>':'';
+  return live+caution+'<ul class="mx-ranked-board" data-scan="'+esc(v.captured_at||'')+'" data-rates="'+esc(JSON.stringify(['ht','st','ft'].map(k=>[stats['home_'+k],stats['away_'+k]])))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
     const official=v.triad?.[role], noBet=official?.tier==='NO_BET';
     const saved=choices[role];
    const id=fid+'|'+role+'|'+(v.captured_at||''), index=Math.min(rankedPositions.get(id)||0,Math.max(0,saved.length-1));
@@ -1842,7 +1851,7 @@
     return '<div class="mx-ranked-pane" data-choice-pane="'+i+'"'+(i!==index?' hidden inert':'')+'>'+
      '<div class="mx-triad-market"><b>'+esc(label)+'</b><strong>'+(priced?num(s.odd,2):'Quota non confermata')+'</strong></div>'+
      (noBet||s.playable===false?'<small class="mx-ranked-study">Alternativa di studio</small>':'')+
-     rankedProbability(s.probability??rec.calibrated,label)+rankedValidation(s,rec)+
+     rankedProbability(s.probability??rec.calibrated,label)+rankedValidation(s,rec,gap)+
      (shortView?'':'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>')+(lambda.length?'<p class="mx-choice-goals">λ '+esc(lambda.join(' · '))+'</p>':goals?'<p class="mx-choice-goals">'+esc(goals)+'</p>':'')+
      '<details><summary data-value-state="'+(ev===null?'unknown':ev>0?'positive':ev<0?'negative':'neutral')+'">'+
      esc(value)+(shortView?' · Perché':'')+'</summary>'+(shortView?'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>':'')+'<small>'+esc(s.tier||'')+' · P fair '+v7Estimate(fair)+' · 1/Q '+v7Estimate(priced?1/s.odd:null)+

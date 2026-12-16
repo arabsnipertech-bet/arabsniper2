@@ -39,7 +39,8 @@ export function decide(g,choices,old,at,slot){
  const current={},changes=[];
  const narrow=(a,b)=>a.kind==='total'&&a.period==='ft'&&a.side==='under'&&a.line===2.5&&
   b.kind==='total'&&b.period==='sh'&&b.side==='over'&&b.line===1.5;
- const fits=(x,y)=>!narrow(x.spec,y.spec)&&!narrow(y.spec,x.spec)&&x.market!==y.market&&!x.excluded.includes(y.index)&&!y.excluded.includes(x.index);
+ const under=x=>x.spec.kind==='total'&&x.spec.side==='under';
+ const fits=(x,y)=>!(x.role!==y.role&&under(x)&&under(y)&&(g.favorite_gap||x.spec.period===y.spec.period))&&!narrow(x.spec,y.spec)&&!narrow(y.spec,x.spec)&&x.market!==y.market&&!x.excluded.includes(y.index)&&!y.excluded.includes(x.index);
  for(const x of pool){
   if(!['ht','sh'].includes(x.spec.period))continue;
   if(open&&['under','no'].includes(x.spec.side)&&!(x.field*x.odd>=1&&x.delta>=.001&&x.oci>0))x.blocked=true;
@@ -55,6 +56,7 @@ export function decide(g,choices,old,at,slot){
  function visit(i,used){
   if(i<roles.length){
    for(const x of groups[i]){
+    if(x&&under(x)&&used.filter(under).length>=2)continue;
     if(x&&!used.every(y=>fits(x,y)&&y.probability>=x.probability))continue;
     visit(i+1,x?[...used,x]:used);
    }
@@ -87,6 +89,7 @@ export function decide(g,choices,old,at,slot){
   const accepted=alternatives[role]=[];
   for(const x of pool.filter(x=>x.role===role&&!x.blocked).sort(rank)){
    if(x.probability>lead.probability)continue;
+   if(under(x)&&roles.filter(other=>other!==role&&[current[other],...(alternatives[other]||[])].some(y=>y&&under(y))).length>=2)continue;
    if(roles.every((other,j)=>[current[other],...(alternatives[other]||[])].every(y=>
     !y||fits(x,y)&&(i===j||(i<j?x.probability>=y.probability:x.probability<=y.probability))))){
     accepted.push(x);

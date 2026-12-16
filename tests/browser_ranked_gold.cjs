@@ -123,6 +123,15 @@ async function run(){
    await render(page,reddis);
    assert.equal(await page.locator('[data-v7-slot="most_probable"] [data-choice-pane]').count(),1);
    await verifyReadings(page);
+   {
+    const sample=fixture(1);
+    sample.v7.decision_paths={market:{favorite:{side:'2',odd:1.12}}};
+    Object.assign(sample.v7.statistics,{home_ft:1.28,away_ft:1.45});
+    Object.assign(sample.v7.triad.most_probable,{two_engines:{label_id:'both'},probability:.314});
+    await render(page,sample);
+    assert.equal(await page.locator('[data-favorite-gap]').count(),1);
+    assert.match(await page.locator('[data-v7-slot="most_probable"]').innerText(),/Stima gol da verificare.*50%/);
+   }
    await page.evaluate(()=>{
     document.body.innerHTML='<main id="app"><article class="mx-card mx-compact" data-live-fixture="42"><ul class="mx-ranked-board" data-scan="scan" data-ko="2026-12-15T12:30:00Z" data-rates="[[0.6,0.5],[1,1],[1.6,1.5]]"></ul></article></main>';
     const at=Date.now(),ko=Date.parse('2026-12-15T12:30:00Z');

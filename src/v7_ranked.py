@@ -70,10 +70,35 @@ def compatible_events(events):
     return all(is_coherent_with_selected(e, list(events[:i] + events[i+1:])) for i, e in enumerate(events))
 
 
+def favorite_gap(paths):
+    """Diagnostic only. A short 1X2 price does not predict total goals."""
+    field = paths.get('field') or {}
+    favorite = (paths.get('market') or {}).get('favorite') or {}
+    odd, side = favorite.get('odd'), favorite.get('side')
+    home = (field.get('lambda_home') or {}).get('ft')
+    away = (field.get('lambda_away') or {}).get('ft')
+    if not (side in ('1', '2') and all(finite(v) for v in (odd, home, away))
+            and 1 < odd <= 1.30 and min(home, away) >= 0 and home + away > 0):
+        return False
+    return (home if side == '1' else away) <= .55 * (home + away)
+
+
+@lru_cache(maxsize=4096)
+def under_period(event):
+    spec = json.loads(event)
+    return spec['period'] if spec['kind'] == 'total' and spec['side'] == 'under' else None
+
+
+def repeated_under(entries):
+    periods = [p for c in entries if (p := under_period(c['event']))]
+    return (len(periods) != len(set(periods)) or len(periods) >= 3 or
+            len(periods) > 1 and any(c.get('favorite_gap') for c in entries))
+
+
 def coherent(items, *, ordered=True):
     entries = [item for item in items if item]
     events = [item['event'] for item in entries]
-    return (len(set(events)) == len(events)
+    return (not (ordered and repeated_under(entries)) and len(set(events)) == len(events)
             and (not ordered or all(a['probability'] >= b['probability'] for a, b in zip(entries, entries[1:])))
             and compatible_events(tuple(sorted(events))))
 

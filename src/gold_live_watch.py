@@ -85,6 +85,7 @@ def proximity_watch(matches, now):
                      excluded=[i for i,k in enumerate(keys) if k == p['market'] or not compatible_events(tuple(sorted((k,p['market']))))])
         if prices:
             result[fid] = dict(kickoff=f['kickoff'], priority=priority, prices=prices,
+                               favorite_gap=bool((v.get('decision_paths') or {}).get('favorite_gap')),
                                initial=initial, captured=v.get('captured_at'), version=2)
     return result
 
