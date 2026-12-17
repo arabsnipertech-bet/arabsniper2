@@ -101,9 +101,11 @@
     const element=(tag,text)=>{const el=root.document.createElement(tag);el.textContent=text;return el;};
     const fmt=n=>Number.isFinite(n)?n.toFixed(2).replace('.',','):'—';
     const time=n=>new Date(n).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'});
-    if(d.interceptor?.pick){const ip=d.interceptor.pick,sec=element('section','');sec.className='mx-interceptor';sec.dataset.level=d.interceptor.level;sec.dataset.dynamic=row.at;
-      sec.append(element('b',(d.interceptor.level==='forte'?'FORTE':d.interceptor.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+' · '+ip.label+' · '+fmt(ip.odd)+' · Punteggio '+fmt(ip.score)));
-      sec.append(element('p',(ip.proofs||[]).join(' · ')||ip.reason||''));board.before(sec);}
+    if(d.interceptor){const ip=d.interceptor.pick,sec=element('section','');sec.className='mx-interceptor';sec.dataset.level=d.interceptor.level;sec.dataset.dynamic=row.at;
+      sec.append(element('b',ip?(d.interceptor.level==='forte'?'FORTE':d.interceptor.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+' · '+ip.label+' · '+fmt(ip.odd)+' · Punteggio '+fmt(ip.score):'NO BET intercettore'));
+      sec.append(element('p',ip?(ip.proofs||[]).join(' · ')||ip.reason||'':d.interceptor.no_bet_reason||'Prove insufficienti'));
+      if(d.interceptor.alternatives?.length)sec.append(element('small','Alternative: '+d.interceptor.alternatives.map(a=>(a.display_level==='forte'?'Forte':a.display_level==='intercettata'?'Intercettata':'Osservata · non validata')+' '+a.label+' '+fmt(a.odd)).join(' · ')));
+      board.before(sec);}
     const list=element('ul','');list.className='mx-ranked-board';list.dataset.dynamic=row.at;
     list.setAttribute('aria-label','Triade aggiornata');
     for(const [role,title] of Object.entries({most_probable:'Più probabile',recommended_alternative:'Consigliata',high_odds_shot:'Colpaccio'})){

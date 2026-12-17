@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectNear,decide,due} from '../workers/live-scores/proximity.mjs';
+import {collectNear,decide,due,interceptChoices,scoreInterceptor} from '../workers/live-scores/proximity.mjs';
 const role='most_probable',g={initial:{[role]:{market:'old',tier:'BLU',odd:1.9}}};
 const a={role,market:'new',index:0,excluded:[0],spec:{kind:'total',side:'over',period:'ft'},probability:.56,field:.57,odd:2,ev:.12,margin:.04,fair:.48,provider:100,delta:.01,trend:{oci:[30,null,null]},booksCount:2};
 const run=xs=>decide(g,xs,null,100,15);
@@ -63,4 +63,19 @@ test('provider delay can recover only the missed window and cannot extend past k
  assert.equal(due(w,{42:{status:'1H'}},start+8*min,start+min).length,0);
  assert.equal(due(w,{},start+15*min,start+min).length,0);
  assert.equal(due(w,{},start+60*min,start+min).length,0);
+});
+
+test('interceptor price support, alternatives and clean triad parity',()=>{
+ const q={spec:{kind:'total',period:'ht',side:'over',line:1.5},odd:2.4,fair:.4,field:.38,margin:.04,delta:0};
+ const c=scoreInterceptor(q);
+ assert.equal(c.score,1);assert.equal(c.level,'osservata');
+ const r=interceptChoices([q,{spec:{kind:'btts',period:'ht',side:'yes'},odd:4.5,fair:.2,field:.19,margin:.07,delta:0},
+  {spec:{kind:'result',period:'ft',side:'2'},odd:3.5,fair:.25,field:.24,margin:.07,delta:0}]);
+ assert.equal(r.alternatives.length,2);
+ assert.ok(r.alternatives.every(x=>x.display_level==='osservata'&&!x.validated));
+ for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
+  {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
+  const bad={...a,spec,market:'bad'};
+  assert.equal(run([bad]).current[role],undefined);
+ }
 });

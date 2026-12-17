@@ -30,7 +30,8 @@ def band(role, event, odd):
     low, high = BANDS[role]
     if spec['kind'] == 'result' and spec['side'] in ('1', '2'):
         high = min(high, 5.)
-    if role == 'most_probable' and spec['period'] == 'sh' and spec['side'] in ('under', 'no'):
+    # Bruno 17/12/2026: visible Triade below interceptor is goals/sign only.
+    if spec['period'] == 'sh' or spec['side'] in ('under', 'no', 'x'):
         return False
     if role == 'high_odds_shot' and spec['period'] == 'ht':
         if spec['kind'] == 'btts' and spec['side'] == 'yes':
