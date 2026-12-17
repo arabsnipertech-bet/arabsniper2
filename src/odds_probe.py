@@ -73,7 +73,7 @@ def main():
                'queries':[]}
         queries = [('bookmaker', {'fixture':fid,'bookmaker':b}) for b in book_ids]
         queries += [('bet', {'fixture':fid,'bet':b}) for b in bet_ids]
-        queries += [('league_date', {'league':f['league_id'],'season':f['season'],'date':f['date']})]
+        queries += [('league_date', {'league':f['league_id'],'season':f['season'],'date':datetime.fromisoformat(f['fixture']['kickoff']).astimezone(timezone.utc).date().isoformat()})]
         for route, params in queries:
             if c.request_count >= 1100:
                 break
