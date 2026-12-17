@@ -141,6 +141,8 @@ def _fixture_board(match):
             [role for role in triad if role not in ROLES]
     if not roles:
         roles = list(ROLES)
+    decision_paths = snapshot.get('decision_paths') if isinstance(snapshot.get('decision_paths'), dict) else {}
+    interceptor = decision_paths.get('interceptor') or snapshot.get('interceptor')
     return {
         'fixture_id': (str(fixture['fixture_id']) if fixture.get('fixture_id') is not None
                        else snapshot.get('fixture_id')),
@@ -149,6 +151,9 @@ def _fixture_board(match):
         'kickoff': snapshot.get('kickoff') or fixture.get('kickoff'),
         'forecast_sha256': snapshot.get('sha256'),
         'roles': {role: _role_board(role, triad.get(role), markets) for role in roles},
+        # Weekend shadow measurement: chosen vs alternatives vs NO BET,
+        # with market/proofs/families exactly as judged at noon.
+        'interceptor': deepcopy(interceptor) if isinstance(interceptor, dict) else None,
     }
 
 
@@ -164,7 +169,9 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
     """
     slot = _stamp(slot_at)
     board_days = []
-    counts = {'days': 0, 'fixtures': 0, 'official': 0, 'no_bet': 0, 'candidates': 0}
+    counts = {'days': 0, 'fixtures': 0, 'official': 0, 'no_bet': 0, 'candidates': 0,
+              'interceptor': {'forte': 0, 'intercettata': 0, 'osservata': 0,
+                              'no_bet': 0, 'alternatives': 0, 'missing': 0}}
     for day in days or []:
         day = day if isinstance(day, dict) else {}
         fixtures = [_fixture_board(match) for match in day.get('matches') or []]
@@ -174,6 +181,14 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
             for role in fixture['roles'].values():
                 counts['official' if role['status'] == 'OFFICIAL' else 'no_bet'] += 1
                 counts['candidates'] += len(role['candidates'])
+            interceptor = fixture.get('interceptor')
+            if isinstance(interceptor, dict):
+                level = interceptor.get('level')
+                if level in counts['interceptor']:
+                    counts['interceptor'][level] += 1
+                counts['interceptor']['alternatives'] += len(interceptor.get('alternatives') or [])
+            else:
+                counts['interceptor']['missing'] += 1
         board_days.append({'date': day.get('date'), 'fixtures': fixtures})
     board = {
         'schema_version': 1,

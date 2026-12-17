@@ -2,7 +2,7 @@
 import json
 from v7_probability import finite
 
-POLICY='INTERCEPTOR_WEEKEND_20261219'
+POLICY='INTERCEPTOR_WEEKEND_BALANCED_20261218'
 # key -> (label, lo, hi, strong_only, priority)
 MARKETS={
  'over15_ht':('Over 1,5 PT',2.00,2.99,False,0),
@@ -58,9 +58,15 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     if finite(movement_pp) and movement_pp<=-0.5:
         return {**base,'score':0,'level':'no_bet','proofs':[],'eligible':False,
                 'reason':'Movimento contrario forte'}
-    score=0.0;proofs=[]
-    if steam and key!='away_ft':
-        score+=3;proofs.append('Steam favorita vulnerabile')
+    score=0.0;proofs=[];families=set()
+    campo_diff=100*(campo-fair) if finite(campo) and finite(fair) else None
+    # Audit 17/12 + historic small steam sample: steam is support only.
+    # It never makes a Forte alone and is ignored when Campo strongly
+    # disagrees (Ajax: Campo about -22pp under fair).
+    steam_support=bool(steam and key!='away_ft'
+                       and (campo_diff is None or campo_diff>=-10))
+    if steam_support:
+        score+=1;proofs.append('Steam favorita vulnerabile (supporto)');families.add('steam')
     # Reachable live price support, calibrated on the historical primary
     # bands: fair*odd>=0.95 alone was common and not profitable, so it is
     # only +1 and needs low margin plus no strong rise in the quote. It can
@@ -71,20 +77,34 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     if price_better is True and finite(margin_pct) and margin_pct<=5:
         price_support=True
     if price_support:
-        score+=1;proofs.append('Prezzo vicino al fair, aggio basso')
-    if finite(campo) and finite(fair):
-        diff=100*(campo-fair)
-        if 5<=diff<=10:score+=2;proofs.append('Campo forte +5..+10')
-        elif diff>10:score+=1;proofs.append('Campo sopra fair oltre +10')
+        score+=1;proofs.append('Prezzo vicino al fair, aggio basso');families.add('market_price')
+    if campo_diff is not None:
+        diff=campo_diff
+        if 5<=diff<=10:
+            score+=1.5;proofs.append('Campo forte +5..+10');families.add('campo')
+        elif diff>10:
+            # Extreme Campo was inverted on 17/12 and historically fair
+            # beats Campo: record it, weak support only, never a Forte
+            # promotion by itself.
+            score+=0.5;proofs.append('Campo estremo oltre +10 da verificare')
         elif diff>=0:score+=0.5;proofs.append('Campo sopra fair')
         if 2<=diff<5 and key in ('over15_ht','away_ft','over25_ht','over25_ft'):
             score-=2;proofs.append('Trappola Campo +2..+5')
-    if finite(movement_pp) and movement_pp>=0.5:
-        score+=0.5;proofs.append('Movimento vero a favore')
-    if finite(movement_pp) and movement_pp>=0.5 and finite(campo) and finite(fair) and campo>=fair:
-        score+=0.5;proofs.append('Convergenza mercato/statistiche')
+    movement_support=bool(finite(movement_pp) and movement_pp>=0.5)
+    if movement_support:
+        score+=0.5;proofs.append('Movimento vero a favore');families.add('market_movement')
+    convergence=bool(movement_support and campo_diff is not None and campo_diff>=0)
+    if convergence:
+        # Recorded for weekend shadow measurement, no extra points:
+        # convergence did not discriminate on 17/12.
+        proofs.append('Convergenza mercato/statistiche (registrata)')
     threshold=4 if key=='over25_ft' else 3 if strong_only else 2
-    if score>=3 and score>=threshold:level='forte'
+    market_real=price_support or movement_support
+    independent=len(families)>=2
+    extreme_campo=campo_diff is not None and campo_diff>10
+    forte_gate=bool(score>=3 and score>=threshold and independent and market_real
+                    and not (extreme_campo and not movement_support))
+    if forte_gate:level='forte'
     elif score>=2 and not strong_only and key!='over25_ft':level='intercettata'
     elif score>=1:level='osservata'
     else:level='no_bet'
@@ -92,7 +112,13 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     reason=None if level in ('forte','intercettata') else (
         'Osservata, non validata: '+missing if level=='osservata' else 'Prove insufficienti: '+missing)
     return {**base,'score':round(score,2),'level':level,'proofs':proofs,'reason':reason,
-            'missing_proof':missing,'price_support':price_support,'eligible':True}
+            'missing_proof':missing,'price_support':price_support,'eligible':True,
+            'shadow':{'policy':POLICY,'families':sorted(families),
+                      'campo_diff_pp':round(campo_diff,2) if campo_diff is not None else None,
+                      'steam':bool(steam),'steam_support':steam_support,
+                      'movement_support':movement_support,'convergence':convergence,
+                      'extreme_campo':extreme_campo,'market_real':market_real,
+                      'independent_families':len(families),'forte_gate':forte_gate}}
 
 def _alternative(candidate):
     alt=dict(candidate)

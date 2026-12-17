@@ -69,6 +69,10 @@ test('interceptor price support, alternatives and clean triad parity',()=>{
  const q={spec:{kind:'total',period:'ht',side:'over',line:1.5},odd:2.4,fair:.4,field:.38,margin:.04,delta:0};
  const c=scoreInterceptor(q);
  assert.equal(c.score,1);assert.equal(c.level,'osservata');
+ const ajax=scoreInterceptor({spec:q.spec,odd:2.3,fair:.44,field:.222,margin:.0521,delta:.0178,steam:true});
+ assert.equal(ajax.level,'no_bet');assert.equal(ajax.shadow.steam_support,false);
+ const good=scoreInterceptor({...q,field:.47,delta:.006});
+ assert.equal(good.level,'forte');assert.equal(good.shadow.forte_gate,true);
  const r=interceptChoices([q,{spec:{kind:'btts',period:'ht',side:'yes'},odd:4.5,fair:.2,field:.19,margin:.07,delta:0},
   {spec:{kind:'result',period:'ft',side:'2'},odd:3.5,fair:.25,field:.24,margin:.07,delta:0}]);
  assert.equal(r.alternatives.length,2);
