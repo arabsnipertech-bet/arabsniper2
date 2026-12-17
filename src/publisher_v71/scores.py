@@ -101,7 +101,10 @@ def read(store, states, now, clock, log):
                or (fixtures.get(fid) or {}).get('refresh_failed')
                or (fixtures[fid].get('status') not in ('FT', 'AET', 'PEN') and
                    now - stamp(fixtures[fid]['observed_at']) > timedelta(minutes=6))}
-    rows = official_fixtures(store, now, {'ids': '-'.join(sorted(missing))}, log) if missing else []
+    rows = []
+    missing_sorted = sorted(missing)
+    for start in range(0, len(missing_sorted), 20):  # API-Football fixtures?ids max 20
+        rows.extend(official_fixtures(store, now, {'ids': '-'.join(missing_sorted[start:start+20])}, log))
     if not rows:
         return cached
     seen = utc(clock())
