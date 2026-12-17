@@ -16,8 +16,7 @@ def needs_refresh(payload, state, meta, now):
     start, observed = stamp(meta.get('kickoff')), stamp(now)
     if not start or not observed or not 0 < (start-observed).total_seconds() <= 14400: return False
     fid = str(meta['fixture_id'])
-    history = state.get('matrix_quotes', {}).get(fid)
-    if not history: return False
+    history = state.get('matrix_quotes', {}).get(fid) or {}
     saved = captured_prices(history, [{'spec': spec} for spec in base_specs()])
     expected = {market_id(spec) for group in saved.values() for token, spec in group['specs'].items()
                 if number(group['odds'].get(token)) is not None and group['odds'][token] > 1}
@@ -26,7 +25,15 @@ def needs_refresh(payload, state, meta, now):
                  if fresh(group.get('provider_updated_at'), now, meta['kickoff']) and
                     (group['complete'] or synthetic_margin(group) is not None)
                  for spec in group['specs'].values()}
-    return bool(expected-available)
+    # Bruno primaries missing/stale near kickoff trigger recovery even with
+    # no prior history. Failure retains the fixture; it never drops it.
+    primary_specs = [spec for spec in base_specs()
+                     if (spec.get('kind'), spec.get('period'), spec.get('side'), spec.get('line')) in {
+                         ('total','ht','over',1.5), ('total','ht','over',2.5),
+                         ('total','ft','over',3.5), ('total','ft','over',2.5),
+                         ('btts','ht','yes',None), ('result','ft','2',None)}]
+    primary_expected = {market_id(spec) for spec in primary_specs}
+    return bool((expected | primary_expected) - available)
 
 
 class NearKickoffRefresher:

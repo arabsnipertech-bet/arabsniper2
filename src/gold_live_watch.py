@@ -34,7 +34,7 @@ def proximity_watch(matches, now):
         v = ((match.get('multimarket') or {}).get('matrix') or {}).get('v7') or {}
         fid = str(f.get('fixture_id') or '')
         ko = stamp(f.get('kickoff'))
-        if (not fid.isdecimal() or not ko or ko <= now or f.get('status_short') != 'NS'
+        if (not fid.isdecimal() or not ko or ko <= now or f.get('status_short') not in ('NS','TBD')
                 or v.get('status') != 'published' or stamp(v.get('kickoff')) != ko
                 or str(v.get('fixture_id')) != fid or v.get('ranked_policy') != POLICY):
             continue
@@ -52,7 +52,7 @@ def proximity_watch(matches, now):
                 if not key or not q.get('bookmaker_id') or not isinstance(prob, (int,float)) or not 0 < prob < 1:
                     continue
                 spec = json.loads(key)
-                if spec.get('kind') not in ('result','total','btts'):
+                if spec.get('kind') not in ('result','total','asian_total','btts'):
                     continue
                 field = (((item.get('choice_explanation') or {}).get('independent_tracks') or {}).get('field') or {}).get('probability')
                 prices.append(dict(field=field, role=role, market=key, spec=spec, book=str(q['bookmaker_id']),
@@ -69,7 +69,7 @@ def proximity_watch(matches, now):
                     continue
                 q = rec.get('quote') or {}
                 spec = json.loads(key)
-                if (spec.get('kind') not in ('total','result','btts') or not q.get('bookmaker_id')
+                if (spec.get('kind') not in ('total','asian_total','result','btts') or not q.get('bookmaker_id')
                         or not rank.get('probability')):
                     continue
                 prices.append(dict(role=role, market=key, spec=spec, book=str(q['bookmaker_id']),

@@ -86,6 +86,8 @@ def total_pairs(payload):
                     side, line = match[1], float(match[2])
                     if line % 1 != .5: continue
                     odd = number(value.get('odd'))
+                    if value.get('suspended'):
+                        invalid.add(line); continue
                     pair = lines.setdefault(line, {})
                     if odd is None or odd <= 1 or side in pair and pair[side] != odd:
                         invalid.add(line)

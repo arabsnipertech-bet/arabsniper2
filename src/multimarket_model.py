@@ -97,7 +97,9 @@ def collect_quotes(payload, observed_at):
                         else:
                             side = {'home': '1', 'draw': 'x', 'away': '2', 'yes': 'yes', 'no': 'no'}.get(raw)
                         odd = number(value.get('odd'))
-                        if side in sides and odd and odd > 1:
+                        if value.get('suspended'):
+                            ambiguous = True
+                        elif side in sides and odd and odd > 1:
                             if side in odds and odds[side] != odd:
                                 ambiguous = True
                             odds[side] = odd

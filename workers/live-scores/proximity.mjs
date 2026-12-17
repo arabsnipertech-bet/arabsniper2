@@ -177,12 +177,13 @@ export function due(watch,scores,now,limitedAt=0){
 }
 export function price(raw,p){
  const {kind,period,side,line}=p.spec;
- const bid=({result:{ft:1},total:{ft:5,ht:6,sh:26},btts:{ft:8,ht:34,sh:35}})[kind]?.[period];
- if(!bid||p.bet&&Number(p.bet)!==bid)return;
+ const bids=kind==='asian_total'?(period==='ht'?[72]:[50,336]):[({result:{ft:1},total:{ft:5,ht:6,sh:26},btts:{ft:8,ht:34,sh:35}})[kind]?.[period]];
+ const bid=p.bet&&bids.includes(Number(p.bet))?Number(p.bet):bids[0];
+ if(!bid)return;
  const book=raw.bookmakers?.find(b=>String(b.id)===String(p.book));
  const bet=book?.bets?.find(b=>Number(b.id)===bid);
- const labels=kind==='result'?['Home','Draw','Away']:kind==='total'?['Over '+line,'Under '+line]:['Yes','No'];
- const sides=kind==='result'?['1','x','2']:kind==='total'?['over','under']:['yes','no'];
+ const labels=kind==='result'?['Home','Draw','Away']:kind==='total'||kind==='asian_total'?['Over '+line,'Under '+line]:['Yes','No'];
+ const sides=kind==='result'?['1','x','2']:kind==='total'||kind==='asian_total'?['over','under']:['yes','no'];
  const odds=labels.map(l=>{
   const v=bet?.values?.filter(x=>x.value===l);
   return v?.length===1&&!v[0].suspended?Number(v[0].odd):NaN;

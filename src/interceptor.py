@@ -102,7 +102,7 @@ def _alternative(candidate):
         alt['reason']='Osservata, non validata: '+(alt.get('missing_proof') or 'prove insufficienti')
     return alt
 
-def intercept(candidates):
+def intercept(candidates, missing_markets=None):
     """One pick/match; always up to two primary alternatives when available."""
     valid=[c for c in candidates if c]
     ranked=sorted(valid,key=lambda c:(-c['score'],-len(c['proofs']),c['priority']))
@@ -119,9 +119,16 @@ def intercept(candidates):
         elif ranked:
             best=sorted(ranked,key=lambda c:c['priority'])[0]
             reason=f"NO BET: nessun primario in fascia; più vicino {best['label']} @{best['odd']:.2f}, {best['reason'].lower()}"
+        elif missing_markets:
+            reason=('NO BET: quota primaria mancante o non verificabile ('
+                    + ', '.join(missing_markets)
+                    + '); partita mantenuta in lettura, recupero al prossimo ciclo')
         else:
             reason='NO BET: nessun mercato primario in fascia'
+        if missing_markets and 'quota primaria mancante' not in reason:
+            reason += '; quota primaria mancante o non verificabile (' + ', '.join(missing_markets) + '), recupero al prossimo ciclo'
         return {'policy':POLICY,'level':'no_bet','pick':None,'alternatives':alternatives,
+                'missing_primary_markets':list(missing_markets or []),
                 'no_bet_reason':reason}
     return {'policy':POLICY,'level':chosen['level'],'pick':chosen,'alternatives':alternatives,
             'no_bet_reason':None}
