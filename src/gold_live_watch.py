@@ -146,6 +146,8 @@ def publish_watch(s3, bucket, day, now):
                       CacheControl='private, no-store')
     except Exception as error:
         print('PROXIMITY_WATCH_FAILED', type(error).__name__, flush=True)
+    if not published:
+        return
     key = 'gold-live/watch/' + day['date'] + '.json'
     for attempt in range(3):
         try:
