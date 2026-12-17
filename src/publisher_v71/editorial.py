@@ -48,11 +48,16 @@ def academy(day, report=None, week=()):
 
 
 def fixture_copy(view):
-    """Publish fixture facts, without selection roles, markets, odds or forecasts."""
-    lines = []
-    for row in (view['free'], *view['previews']):
-        fields = [row['match'], row.get('league'), italian_time(row['kickoff'])]
-        lines.append(' · '.join(str(value) for value in fields if value))
+    """Open one real proposal; keep the next real proposals fully locked."""
+    row = view['free']
+    fields = [row['match'], row.get('league'), italian_time(row['kickoff'])]
+    lines = ['🎯 Proposta gratuita aperta',
+             ' · '.join(str(value) for value in fields if value)]
+    if row.get('market'):
+        odd = f" @ {amount(row.get('odd'), 2)}" if row.get('odd') is not None else ''
+        lines.append(f"{row['market']}{odd}")
+    for index, _preview in enumerate(view.get('previews', [])[:2], 1):
+        lines.append(f'🔒 Proposta Gold {index} · partita e selezione riservate')
     lines.append('Calendario, aggiornamenti e risultati nelle schede Gold.')
     return lines
 
@@ -141,7 +146,7 @@ def live_copy(view):
 
 def presentation(kind, view):
     if kind in FIXTURE_KINDS:
-        return 'SCHEDE', 'Le partite nel cruscotto Gold', fixture_copy(view)
+        return 'PROPOSTE GOLD', 'Una aperta, le altre in Gold', fixture_copy(view)
     if kind == 'agenda':
         return 'GOLD', 'Le partite di oggi in Gold', [
             f"🔒 {row['match']} · {row['league']} · {italian_time(row['kickoff'])}"

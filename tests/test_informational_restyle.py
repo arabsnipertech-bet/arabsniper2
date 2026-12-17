@@ -38,10 +38,13 @@ class InformationalRestyleTests(TestCase):
                     view = self.view()
                     original = deepcopy(view)
                     text = editorial.message(kind, view, 'AS71-TEST', channel, now=NOW, trial_ok=True)
-                    for row in [view['free'], *view['previews']]:
-                        self.assertIn(row['match'], text)
-                        self.assertIn(row['league'], text)
-                    for private in ('Over 2,5 finale', 'quota 1,91', 'Più probabile', 'stima V7', '10%'):
+                    self.assertIn(view['free']['match'], text)
+                    self.assertIn(view['free']['league'], text)
+                    self.assertIn('🎯 Proposta gratuita aperta', text)
+                    self.assertIn('Over 2,5 finale @ 1,91', text)
+                    self.assertIn('🔒 Proposta Gold 1 · partita e selezione riservate', text)
+                    self.assertNotIn(view['previews'][0]['match'], text)
+                    for private in ('quota 1,91', 'Più probabile', 'stima V7', '10%'):
                         self.assertNotIn(private, text)
                     self.assertIn('senza carta, addebiti o rinnovo automatico', text)
                     self.assertEqual(view, original)

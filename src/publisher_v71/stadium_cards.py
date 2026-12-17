@@ -234,12 +234,26 @@ def agenda(canvas, view, *, title='CALENDARIO\nDEL GIORNO', subtitle='Le partite
 
 
 def fixture_information(canvas, view):
-    fixtures = [view['free'], *view['previews']]
-    if len(fixtures) > 1:
-        agenda(canvas, {'fixtures': fixtures}, title='SCHEDE\nDEL GIORNO',
-               subtitle='Informazioni sulle partite nel cruscotto Gold')
+    row = view['free']
+    previews = view.get('previews', [])[:2]
+    if previews:
+        at = datetime.fromisoformat(row['kickoff'].replace('Z', '+00:00')).astimezone(ROME)
+        canvas.heading('PROPOSTE\nGOLD', 'Una aperta, le altre riservate')
+        canvas.panel((58, 537, 1022, 789))
+        canvas.text('🎯 PROPOSTA GRATUITA APERTA', (88, 560, 992, 605), 30, YELLOW, 'bold', 1, 'center')
+        canvas.text(row['match'], (88, 612, 992, 700), 43, WHITE, 'bold', 2, 'center', minimum=28)
+        detail = ' · '.join(str(value) for value in (
+            row.get('league'), at.strftime('%d/%m · %H:%M'), row.get('market'),
+            ('@ ' + f"{row['odd']:.2f}".replace('.', ',')) if row.get('odd') is not None else None) if value)
+        canvas.text(detail, (88, 710, 992, 765), 27, MUTED, lines=2, align='center')
+        for index, _preview in enumerate(previews):
+            top = 812 + index * 158
+            canvas.panel((58, top, 1022, top + 138))
+            canvas.text(f'🔒 PROPOSTA GOLD {index + 1}', (88, top + 18, 992, top + 66),
+                        34, YELLOW, 'bold', 1, 'center')
+            canvas.text('Partita e selezione riservate', (88, top + 74, 992, top + 118),
+                        28, MUTED, lines=1, align='center')
         return
-    row = fixtures[0]
     at = datetime.fromisoformat(row['kickoff'].replace('Z', '+00:00')).astimezone(ROME)
     canvas.heading('SCHEDE\nDEL GIORNO', row.get('league') or 'Informazioni sulla partita')
     canvas.panel((58, 537, 1022, 819))

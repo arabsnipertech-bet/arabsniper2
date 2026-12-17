@@ -199,8 +199,9 @@ def prior_ids(day, slot):
         folder.mkdir(parents=True, exist_ok=True)
         gh("run", "download", str(record["workflow_run"]["id"]),
            "-n", name, "-D", str(folder))
-        for p in json.loads((folder / "post.json").read_text())["picks"]:
-            seen.add(p["id"])
+        post = json.loads((folder / "post.json").read_text())
+        for p in [*post.get("picks", []), *post.get("reserved", [])]:
+            seen.add(str(p["id"]))
     return seen
 
 
@@ -295,7 +296,12 @@ def prepare():
         return
     from social_analysis import select
     chosen = select(board, now, start, end, excluded)
-    post = dict(slot=slot, picks=chosen, reserved=[], first=first, last=last, analysis_only=True)
+    # One real Gold proposal is opened on Telegram; the next two real
+    # candidates stay locked. Only id/kickoff are retained for expiry/dedup,
+    # never match, market or odds, and missing candidates are not invented.
+    post = dict(slot=slot, picks=chosen[:1],
+                reserved=[dict(id=row["id"], kickoff=row["kickoff"]) for row in chosen[1:3]],
+                first=first, last=last, analysis_only=True)
     try:
         from sports_daily_live import reserve_publication
         reserve_publication(post, now)
@@ -333,9 +339,9 @@ def refresh_reserved(post, now):
 
 def social_cta(post):
     lines = ["🎯 Questa è una delle selezioni gratuite del canale."]
-    if post.get("reserved"):
-        lines.append("🔒 Altre partite selezionabili nell’area Gold: scopri le analisi riservate.")
-    else:
+    for index, _row in enumerate(post.get("reserved", [])[:2], 1):
+        lines.append(f"🔒 Proposta Gold {index} · partita e selezione riservate")
+    if not post.get("reserved"):
         lines.append("🔎 Esplora l’area Gold per consultare le analisi disponibili e i prossimi aggiornamenti.")
     lines.append("🎁 Gold gratis 7 giorni: scrivi /prova a @ArabSniperBot")
     if post.get('live'):

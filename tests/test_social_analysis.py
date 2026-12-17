@@ -25,7 +25,7 @@ class AnalysisTest(unittest.TestCase):
         self.assertIsNone(self.choose([m])[0]['analysis']['home']['pt'])
     def test_unavailable_not_backfilled(self):
         p=dict(slot='12:30',picks=self.choose([match(1)]),analysis_only=True)
-        self.assertIn('1 schede su 4',caption(p));self.assertLess(len(caption(p).encode('utf-16-le'))//2,1024)
+        self.assertIn('Proposta gratuita aperta',caption(p));self.assertNotIn('Proposta Gold 1',caption(p));self.assertLess(len(caption(p).encode('utf-16-le'))//2,1024)
     def test_probabilities_are_existing_model_values(self):
         a={'matrix':{'rows':[{'spec':{'kind':'result','period':'ft','side':'1'},'statistical_pct':52.3},{'spec':{'kind':'total','period':'ft','side':'over','line':2.5},'statistical_pct':61.2},{'spec':{'kind':'btts','period':'ft','side':'yes'},'statistical_pct':None}]}}
         p=model_probabilities(a)

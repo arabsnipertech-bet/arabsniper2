@@ -69,20 +69,22 @@ def select(board,now,start,end,excluded=()):
     return attach_proposals(chosen,board,now)
 def fmt(v):return f'{v:.2f}'.replace('.',',') if number(v) else 'n.d.'
 def caption(post):
-    picks=post['picks'];lines=[f"📊 ArabSniper · Taccuino delle {post['slot']}"]
-    if not picks:return lines[0]+'\nNessuna nuova scheda con dati sufficienti e aggiornati nella fascia prevista.'
-    lines+=['Dalla pagina Gold: partite, statistiche, probabilità e migliore opzione del software nella grafica. Gol attesi: medie del modello, non risultati esatti. Medie segnati/subiti: dati storici del campione.']
-    if len(picks)<4:lines.append(f'Disponibili {len(picks)} schede su 4: nessuna integrazione con dati insufficienti.')
+    picks=post['picks'];lines=[f"📊 ArabSniper · Proposte Gold delle {post['slot']}"]
+    if not picks:return lines[0]+'\nNessuna nuova proposta con dati sufficienti e aggiornati nella fascia prevista.'
+    pick=picks[0]
+    lines.append('🎯 Proposta gratuita aperta\n'+pick['match']+' · '+moment(pick['kickoff']).astimezone(ROME).strftime('%H:%M')+'\n'+'\n'.join(proposal_lines(pick)))
+    for index,_row in enumerate(post.get('reserved',[])[:2],1):
+        lines.append(f'🔒 Proposta Gold {index} · partita e selezione riservate')
     live=post.get('sports_live')
     if live:lines.append('📡 LIVE SPORTIVO DEL GIORNO: '+live['match']+' · '+moment(live['kickoff']).astimezone(ROME).strftime('%H:%M')+'. Seguiremo gol, intervallo e finale.')
-    lines+=['Confrontate i dati e i loro limiti: campioni diversi e ipotesi del modello possono cambiare la lettura.','Blu e Studio: spunti statistici, non proposte Gold. Orari italiani.']
+    lines+=['Dalla pagina Gold: statistiche, probabilità e migliore opzione del software nella grafica. Gol attesi: medie del modello, non risultati esatti.','🎁 Gold gratis 7 giorni: scrivi /prova a @ArabSniperBot','18+ · Le analisi non garantiscono risultati. Orari italiani.']
     return '\n\n'.join(lines)
 def render(post,path):
     from PIL import Image,ImageDraw
     from social_card import font,paragraph
     im=Image.new('RGB',(1080,1920),'#091925');d=ImageDraw.Draw(im)
     d.text((50,35),'ArabSniperBet',font=font(39,'bold'),fill='#F5F3EB')
-    d.text((50,105),'IL TACCUINO DELLE PARTITE',font=font(39,'serif'),fill='#EAC070')
+    d.text((50,105),'PROPOSTE GOLD',font=font(39,'serif'),fill='#EAC070')
     d.text((50,165),post['day']+' · '+post['slot']+' · ORARI ITALIANI',font=font(23,'mono'),fill='#77DCD2')
     for i,p in enumerate(post['picks']):
         y=235+i*380;a=p['analysis'];h=a['home'];v=a['away']
@@ -95,6 +97,13 @@ def render(post,path):
             paragraph(d,50,y+125+line_no*29,line,22,970,28)
         for line_no,line in enumerate(proposal_lines(p)):
             paragraph(d,50,y+305+line_no*30,line,23,970,29,'bold' if line_no==0 else 'regular')
+    if len(post['picks'])==1:
+        for index,_row in enumerate(post.get('reserved',[])[:2]):
+            y=650+index*150
+            d.rounded_rectangle((50,y,1030,y+125),radius=18,fill='#162B39',outline='#EAC070',width=3)
+            paragraph(d,80,y+22,f'🔒 PROPOSTA GOLD {index+1}',34,900,45,'bold')
+            paragraph(d,80,y+72,'Partita e selezione riservate',27,900,40)
+        paragraph(d,50,980,'🎁 Gold gratis 7 giorni · /prova a @ArabSniperBot',34,980,55,'bold')
     if not post['picks']:paragraph(d,50,300,caption(post),42,960,700)
     paragraph(d,50,1780,'Gol attesi: stime, non certezze. PT/ST: primo/secondo tempo. Medie storiche FT su campioni disponibili; n.d. = dato insufficiente.',23,970,100)
     im.save(path,format='JPEG',quality=92)

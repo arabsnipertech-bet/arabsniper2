@@ -38,10 +38,12 @@ class ReservedTest(unittest.TestCase):
         text=slot_message(post)
         self.assertIn('/prova',text)
         self.assertIn('selezioni gratuite',text)
+        self.assertIn('🔒 Proposta Gold 1 · partita e selezione riservate',text)
+        self.assertNotIn('Proposta Gold 2',text)
         self.assertNotIn('SECRET',text)
         self.assertLessEqual(len(text.encode('utf-16-le'))//2,1024)
         post['reserved']=[]
-        self.assertNotIn('Altre partite selezionabili',slot_message(post))
+        self.assertNotIn('Proposta Gold 1',slot_message(post))
     def test_live_announcement_removed_when_free_post_expires(self):
         post=self.post();post['picks']=[]
         post['live']=dict(kickoff='2026-11-05T18:30:00+01:00')
@@ -51,6 +53,6 @@ class ReservedTest(unittest.TestCase):
         post=self.post();post['reserved']=post['reserved'][:1];post['text']=slot_message(post)
         _,text=selection(post,self.now)
         self.assertEqual(post['reserved'],[])
-        self.assertNotIn('Altre partite selezionabili',text)
+        self.assertNotIn('Proposta Gold 1',text)
 
 if __name__=='__main__': unittest.main()
