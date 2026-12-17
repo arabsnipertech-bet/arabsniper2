@@ -265,7 +265,10 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
             steam=bool(arb.get('steam_confirmed')))
         if c: c.update(market_id=key,event=event)
         cands.append(c)
-    paths['interceptor']=interceptor.intercept(cands)
+    priced_primary={c['market'] for c in cands if c and finite(c.get('odd'))}
+    missing_primary=[interceptor.MARKETS[k][0] for k in interceptor.MARKETS
+                     if k not in priced_primary]
+    paths['interceptor']=interceptor.intercept(cands, missing_primary)
     result = {}
     for role, choice in zip(options, board):
         if choice:

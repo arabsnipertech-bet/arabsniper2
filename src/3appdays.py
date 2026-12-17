@@ -2144,6 +2144,11 @@ def scan_dates(
             try:
                 primary = scheduled_odds(client, [fixture_meta(row) for row in fixtures], target_date, iso_now)
                 log("Primary odds coverage " + json.dumps(primary, sort_keys=True))
+            except Exception as exc:
+                # Iron rule: primary-odds recovery failure never excludes a
+                # fixture from reading/Gold. Continue with partial data;
+                # complete_day retains it and the next cycle retries.
+                log(f"⚠️ Recupero quote primarie fallito, partite mantenute in lettura: {exc}")
             finally:
                 client.odds_observer.flush()
         refreshed_matches: List[Dict[str, Any]] = []

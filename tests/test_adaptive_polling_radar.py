@@ -23,14 +23,14 @@ def meta(hours, score=62):
 class AdaptivePolling(TestCase):
     def test_boundaries_and_neutral_tier(self):
         for hours, score, kind, period, seconds in [
-            (19,69,'total','ht',28800),(18,69,'total','ht',10800),
-            (19,69,'halves_total','ft',28800),(19,70,'total','ht',10800),
-            (19,69,'total','ft',10800),(7,60,'btts','ht',10800),
-            (6,90,'result','ft',2700),(.1,50,'total','sh',2700)]:
+            (19,69,'total','ht',3600),(18,69,'total','ht',3600),
+            (19,69,'halves_total','ft',28800),(19,70,'total','ht',3600),
+            (19,69,'total','ft',3600),(7,60,'btts','ht',1800),
+            (6,90,'result','ft',1800),(.1,50,'total','sh',2700)]:
             with self.subTest(hours=hours,score=score,period=period):
                 self.assertEqual(adaptive_cooldown(meta(hours,score),kind,period,NOW),seconds)
-        self.assertEqual(adaptive_cooldown({},'total','ht',NOW),10800)
-        self.assertEqual(adaptive_cooldown({**meta(22,84),'competition_tier':'senior_division_2'},'total','ht',NOW),28800)
+        self.assertEqual(adaptive_cooldown({},'total','ht',NOW),3600)
+        self.assertEqual(adaptive_cooldown({**meta(22,84),'competition_tier':'senior_division_2'},'total','ht',NOW),3600)
 
     def test_cold_first_query_only_ft_then_eight_hour_probe_and_hot_retry(self):
         state = {'bookmakers':[{'id':29}]}
@@ -51,12 +51,11 @@ class AdaptivePolling(TestCase):
             worker.register_fixture(metadata); worker.enrich(payload,100)
             return requests
         first=collect(NOW)
-        self.assertEqual(first,[{'fixture':100,'bet':1},{'fixture':100,'bet':5}])
-        self.assertNotIn(6,[r.get('bet') for r in collect(NOW+timedelta(hours=7,minutes=59))])
-        self.assertIn(6,[r.get('bet') for r in collect(NOW+timedelta(hours=8))])
+        self.assertEqual(first,[{'fixture':100,'bet':1},{'fixture':100,'bet':5},{'fixture':100,'bet':6}])
+        self.assertIn(6,[r.get('bet') for r in collect(NOW+timedelta(hours=1))])
         self.assertIn(6,[r.get('bet') for r in collect(NOW+timedelta(hours=24))])
-        self.assertNotIn(6,[r.get('bet') for r in collect(NOW+timedelta(hours=24,minutes=44))])
-        self.assertIn(6,[r.get('bet') for r in collect(NOW+timedelta(hours=24,minutes=45))])
+        self.assertNotIn(6,[r.get('bet') for r in collect(NOW+timedelta(hours=24,minutes=29))])
+        self.assertIn(6,[r.get('bet') for r in collect(NOW+timedelta(hours=24,minutes=30))])
 
     def test_no_extra_spend_on_empty_far_fixture_and_ordering(self):
         client = Mock()

@@ -111,7 +111,7 @@
         sec.setAttribute('aria-label','Nessuna primaria validata');
         const badge=element('span','NO BET');badge.className='mx-nobet-badge';
         const copy=element('span','');copy.className='mx-nobet-copy';
-        const best=d.interceptor.alternatives?.[0], missing=String(best?.missing_proof||'').split(':')[0];
+        const best=d.interceptor.alternatives?.[0], missing=[String(best?.missing_proof||'').split(':')[0],d.interceptor.missing_primary_markets?.length?'quota primaria mancante: '+d.interceptor.missing_primary_markets.join(', '):''].filter(Boolean).join(' · ');
         copy.append(element('b','Nessuna primaria validata'),element('small',best?'Migliore osservata '+best.label+' @'+fmt(best.odd)+(missing?' · '+missing:''):String(d.interceptor.no_bet_reason||'Prove insufficienti').replace(/^NO BET:\s*/,'')));
         sec.append(badge,copy);
         if(d.interceptor.alternatives?.length){

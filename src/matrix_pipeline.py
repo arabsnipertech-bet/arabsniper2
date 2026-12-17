@@ -123,7 +123,11 @@ def complete_day(ns, client, day, as_of):
                 journal = getattr(client, 'odds_observer', None)
                 if journal is not None:
                     journal.restore_openings(state, meta, observed)
-                attach(a,payload or {},state,meta,observed)
+                try:
+                    attach(a,payload or {},state,meta,observed)
+                except Exception as exc:
+                    meta['odds_recovery_status'] = 'primary_recovery_failed_retained'
+                    a['notes'].append('Quote primarie non recuperate: partita mantenuta, NO BET/alternative con dati parziali, recupero al prossimo ciclo.')
                 if all(k in ns for k in ('atomic_write_json','STATE_FILE')):
                     ns['atomic_write_json'](ns['STATE_FILE'],state)
         else:

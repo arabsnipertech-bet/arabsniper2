@@ -76,7 +76,7 @@ class RecoveryTests(unittest.TestCase):
         result=c.enrich(empty,100)
         requested=[call.args[1] for call in client.get.call_args_list
                    if call.args and call.args[0]=='odds']
-        self.assertEqual(requested,[{'fixture':100,'bet':1},{'fixture':100,'bet':905}])
+        self.assertEqual(requested,[{'fixture':100,'bet':1},{'fixture':100,'bet':5}])
         self.assertIn(('1x2_ft','1'),coverage(result,100,NOW))
 
     def test_unknown_or_low_quota_does_not_probe(self):
@@ -91,21 +91,21 @@ class RecoveryTests(unittest.TestCase):
         start=(datetime.fromisoformat(NOW)+timedelta(hours=100)).isoformat()
         answer=payload()
         answer['response'][0]['fixture']['date']=start
-        answer['response'][0]['bookmakers'][0]['bets']=[{'id':8,'name':'Both Teams Score','values':[
-            {'value':'Yes','odd':'1.9'},{'value':'No','odd':'1.9'}]}]
+        answer['response'][0]['bookmakers'][0]['bets']=[{'id':5,'name':'Goals Over/Under','values':[
+            {'value':'Over 2.5','odd':'1.9'},{'value':'Under 2.5','odd':'1.9'}]}]
         requests=[]
         client=Mock();client.request_count=0
         def get(path,params,**kw):
             client.request_count+=1
             if path=='status':return {'response':{'requests':{'current':1000,'limit_day':75000}}}
             requests.append(params)
-            return answer if params.get('bet')==8 else {'response':[]}
+            return answer if params.get('bet')==5 else {'response':[]}
         client.get.side_effect=get
         c=OddsEnricher(client,{},NOW,max_calls=2,market_catalog=[{'id':8,'name':'Both Teams Score'}])
         c.register_fixture({'fixture_id':100,'kickoff':start})
         recovered=c.enrich({'collection':{'complete':True},'response':[]},100)
-        self.assertEqual(requests,[{'fixture':100,'bet':1},{'fixture':100,'bet':8}])
-        self.assertEqual(coverage(recovered,100,NOW),{('gg_ft','1')})
+        self.assertEqual(requests,[{'fixture':100,'bet':1},{'fixture':100,'bet':5}])
+        self.assertEqual(coverage(recovered,100,NOW),{('over25_ft','1')})
         self.assertNotIn(('1x2_ft','1'),coverage(recovered,100,NOW))
     def test_cooldown_persists_and_failed_requests_not_cached(self):
         c,client=self.collector({'response':[]});c.enrich(payload(),100)
@@ -154,7 +154,7 @@ class AdaptiveTests(unittest.TestCase):
                'queries':{'99:bet:5':NOW, '100:bet:1':NOW}, 'bookmakers':[{'id':2}]}
         c=OddsEnricher(client,state,now=NOW,market_catalog=[{'id':5,'name':'Goals Over/Under'}])
         c.enrich(payload(),100)
-        self.assertEqual(requests,[{'fixture':100,'bet':5}, {'fixture':100,'bookmaker':2}])
+        self.assertEqual(requests,[{'fixture':100,'bet':5},{'fixture':100,'bet':6},{'fixture':100,'bet':34},{'fixture':100,'bet':50},{'fixture':100,'bet':336},{'fixture':100,'bet':72},{'fixture':100,'bookmaker':2}])
         self.assertEqual(c.stats['odds_targeted_cooldown_skips'],1)
         self.assertNotIn('route_health',c.state)
 

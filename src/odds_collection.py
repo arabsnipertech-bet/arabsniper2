@@ -13,7 +13,13 @@ from gold_competitions import excluded_known_meta
 from market_discovery import identify, clean, VERSION as DISCOVERY_VERSION
 
 TARGETS = ('1x2_ft', 'over25_ft', 'over35_ft', 'over15_ht', 'over25_ht', 'gg_ht', 'gg_ft', 'over05_ht', 'over05_sh', 'combo_ht_sh')
-PRIMARY_MARKETS = {'1x2_ft', 'over25_ft'}
+# Bruno primary markets plus context. Away (2 FT) is inside the complete
+# 1X2 triple, so 1x2_ft completeness is the 2 FT completeness check.
+BRUNO_PRIMARY_MARKETS = ('over15_ht', 'over25_ht', 'over35_ft', 'gg_ht', '1x2_ft')
+PRIMARY_MARKETS = {*BRUNO_PRIMARY_MARKETS, 'over25_ft'}
+PRIMARY_LABELS = {'over15_ht':'Over 1,5 PT','over25_ht':'Over 2,5 PT',
+                  'over35_ft':'Over 3,5 FT','gg_ht':'GG PT','1x2_ft':'2 FT (1X2 completo)',
+                  'over25_ft':'Over 2,5 FT'}
 BET_IDS = {'1x2_ft':(1,), 'over25_ft':(5,50,336), 'over35_ft':(5,50,336),
            'over15_ht':(6,72), 'over25_ht':(6,72), 'gg_ht':(34,), 'gg_ft':(8,),
            'over05_ht':(6,72), 'over05_sh':(26,), 'combo_ht_sh':(184,)}
@@ -40,8 +46,16 @@ def secondary_competition(meta):
             score in (None, 84) and meta.get('competition_tier') in ('senior_division_2', 'senior_division_3'))
 
 
+def primary_route(market_kind, period):
+    return ((market_kind, period) in {('total','ht'),('asian_total','ht'),
+            ('total','ft'),('asian_total','ft'),('btts','ht'),('result','ft')})
+
 def adaptive_cooldown(meta, market_kind, period, now):
     hours = hours_to_kickoff(meta, now)
+    if primary_route(market_kind, period):
+        # Primary recovery is never penalised by lower-division polling:
+        # retry within the next Fast/proximity cycle, sooner near kickoff.
+        return 1800 if hours is not None and 0 < hours <= 12 else 3600
     if hours is not None and 0 < hours <= 6:
         return 2700
     if (hours is not None and hours > 18 and secondary_competition(meta)
@@ -58,9 +72,11 @@ def fixture_priority(kickoff, previous, now):
     result = any(s.get('kind') == 'result' and s.get('period') == 'ft' for s in priced)
     goals = {(s.get('period'), s.get('line')) for s in priced
              if s.get('kind') in ('total', 'asian_total') and s.get('side') == 'over'}
-    gaps = result and not {('ht', 1.5), ('ft', 2.5), ('ft', 3.5)} <= goals
-    return (0 if hours is not None and 0 < hours <= 12 or gaps else 1,
-            hours if hours is not None else float('inf'))
+    gg = any(s.get('kind') == 'btts' and s.get('period') == 'ht' and s.get('side') == 'yes'
+             for s in priced)
+    gaps = not gg or not {('ht', 1.5), ('ht', 2.5), ('ft', 2.5), ('ft', 3.5)} <= goals
+    tier = 0 if hours is not None and 0 < hours <= 12 else 1 if result and gaps else 2
+    return (tier, hours if hours is not None else float('inf'))
 
 
 def discovery_routes(catalog, rows, counts, *, with_identity=False):
@@ -72,14 +88,17 @@ def discovery_routes(catalog, rows, counts, *, with_identity=False):
         targets=SEMANTIC_TARGETS.get((identity['kind'],identity['period']),())
         if targets and min(counts[t] for t in targets)<8:
             routes[bet['id']]=(min(counts[t] for t in targets), identity['kind'], identity['period'])
-    ordered = sorted(routes, key=lambda bid: (routes[bid][0], str(bid)))
+    ordered = sorted(routes, key=lambda bid: (
+        0 if primary_route(routes[bid][1], routes[bid][2]) else 1,
+        routes[bid][0], str(bid)))
     return [(bid, *routes[bid][1:]) for bid in ordered] if with_identity else ordered
 
 
-def coverage(payload, fid, now, target_only=True):
+def coverage(payload, fid, now, target_only=True, fresh_only=False, kickoff=None):
     quotes = collect_quotes(payload or {}, now)
     result = {(market, book) for market, books in quotes.get(str(fid), {}).items()
-              if not target_only or market in TARGETS for book, row in books.items() if row['provider_updated_at']}
+              if not target_only or market in TARGETS for book, row in books.items()
+              if row['provider_updated_at'] and (not fresh_only or fresh(row['provider_updated_at'], now, kickoff))}
     result.update(('combo_ht_sh', group['bookmaker_id'])
                   for group in direct_combo_groups(payload or {}, fid, now).values())
     return result
@@ -119,15 +138,17 @@ def scheduled_odds(client, fixtures, target_date, clock):
             rows = by_fixture[fid]
             bases[fid] = {**scheduled, 'response': rows, 'results': len(rows)}
 
-    for fid, meta in upcoming.items():
+    ordered_upcoming = sorted(upcoming.items(), key=lambda item: (
+        stamp(item[1].get('kickoff')) or stamp('9999-01-01T00:00:00+00:00'), item[0]))
+    for fid, meta in ordered_upcoming:
         now = clock()
         if stamp(meta['kickoff']) <= stamp(now):
             continue
         base = bases.get(fid)
-        known = {market for market, _ in coverage(base, fid, now)}
+        known = {market for market, _ in coverage(base, fid, now, fresh_only=True, kickoff=meta.get('kickoff'))}
         direct_failed = False
         recover = not PRIMARY_MARKETS <= known
-        if recover and getattr(client, 'fast_scope', None) and report['fixture_queries'] >= 8:
+        if recover and getattr(client, 'fast_scope', None) and report['fixture_queries'] >= 32:
             report['fixture_recovery_deferred'] += 1
             recover = False
         if recover:
@@ -135,19 +156,30 @@ def scheduled_odds(client, fixtures, target_date, clock):
             direct = client.get('odds', {'fixture': int(fid)}, enrich_odds=False)
             if direct is not None:
                 base = merge_payload(direct, base, fid, clock()) if base and base['response'] else direct
-                known = {market for market, _ in coverage(base, fid, clock())}
+                known = {market for market, _ in coverage(base, fid, clock(), fresh_only=True, kickoff=meta.get('kickoff'))}
             else:
                 report['fixture_errors'] += 1
                 direct_failed = True
         report['complete_1x2'] += '1x2_ft' in known
         report['complete_over25'] += 'over25_ft' in known
         report['complete_primary'] += PRIMARY_MARKETS <= known
+        for market in PRIMARY_MARKETS:
+            report[f'complete_{market}'] += market in known
+            report[f'missing_{market}'] += market not in known
+        # Iron rule: a failed/empty primary recovery never drops the fixture.
+        # Partial data is retained for Gold NO BET/alternatives and retried
+        # on the next Fast/proximity cycle.
+        report['retained_partial_fixtures'] += not PRIMARY_MARKETS <= known
         if base is not None and not direct_failed and not any(row.get('bookmakers') for row in base.get('response', [])):
             report['api_empty'] += 1
         client.prefetched_odds[fid] = base
 
     if enricher is not None:
-        for fid, meta in upcoming.items():
+        def enrichment_order(item):
+            fid, meta = item
+            known = {m for m, _ in coverage(client.prefetched_odds.get(fid), fid, clock(), fresh_only=True, kickoff=meta.get('kickoff'))}
+            return (PRIMARY_MARKETS <= known, stamp(meta.get('kickoff')) or stamp('9999-01-01T00:00:00+00:00'))
+        for fid, meta in sorted(upcoming.items(), key=enrichment_order):
             if not enricher.allowed():
                 break
             if fid in client.prefetched_odds:
@@ -265,7 +297,7 @@ class OddsEnricher:
             if (m.get('fixture') or {}).get('status_short') in ('NS', 'TBD')
             and not excluded_known_meta(m['fixture'])
             and (hours_to_kickoff(m['fixture'], now) or 0) > 0
-            and fixture_priority(m['fixture'].get('kickoff'), m, now)[0] == 0}
+            and fixture_priority(m['fixture'].get('kickoff'), m, now)[0] <= 1}
 
     def register_fixture(self, meta):
         """Trusted fixture metadata from the fixtures endpoint, never inferred odds."""
@@ -291,7 +323,9 @@ class OddsEnricher:
         before = {item for item in before_all if item[0] in TARGETS}
         current_all, current = before_all, before
         present_books = {str(b['id']) for r in rows for b in r.get('bookmakers', []) if b.get('id') is not None}
-        counts = {k:sum(m==k for m,b in before) for k in TARGETS}
+        fresh_before = {item for item in coverage(base, fid, self.now, fresh_only=True,
+                        kickoff=meta.get('kickoff')) if item[0] in TARGETS}
+        counts = {k:sum(m==k for m,b in fresh_before) for k in TARGETS}
         # Query sparsest goal markets first, but do not alter eligibility thresholds.
         start = stamp(meta.get('kickoff')) or min(starts)
         meta = {**meta, 'kickoff': start.isoformat()}
@@ -308,16 +342,31 @@ class OddsEnricher:
         distant = hours > 18 and secondary_competition(meta)
         routes = discovery_routes(self.market_catalog, rows, counts, with_identity=True)
         identities = {bid: (kind, period) for bid, kind, period in routes}
-        markets = list(identities)
+        # Known API-Football primary routes stay reachable even if catalogue
+        # discovery is sparse: 1X2/2FT, FT totals, HT totals, GG PT.
+        for bid, identity, targets in ((1,('result','ft'),('1x2_ft',)),
+                (5,('total','ft'),('over25_ft','over35_ft')),
+                (6,('total','ht'),('over15_ht','over25_ht')),
+                (34,('btts','ht'),('gg_ht',)),
+                (50,('asian_total','ft'),('over25_ft','over35_ft')),
+                (336,('asian_total','ft'),('over35_ft',)),
+                (72,('asian_total','ht'),('over15_ht','over25_ht'))):
+            if bid not in identities and any(not counts[t] for t in targets):
+                identities[bid] = identity
+                routes.append((bid, *identity))
         history = self.state.setdefault('queries', {})
         cursor = self.state.setdefault('cursors', {}).get(str(fid), 0)
         missing = [b['id'] for b in self.catalog if not distant and str(b['id']) not in present_books]
         missing = missing[cursor % len(missing):]+missing[:cursor % len(missing)] if missing else []
         # Keep catalogue expansion reachable even when all eight query slots have
         # sparse markets: interleave unknown operators and exact market routes.
-        queries = []
-        for index in range(max(len(markets), len(missing))):
-            if index < len(markets): queries.append(('bet', markets[index]))
+        markets = list(identities)
+        primary_bets = [b for b in markets if primary_route(*identities[b])]
+        other_bets = [b for b in markets if b not in primary_bets]
+        # All missing-primary routes before bookmaker expansion/other markets.
+        queries = [('bet', b) for b in primary_bets]
+        for index in range(max(len(other_bets), len(missing))):
+            if index < len(other_bets): queries.append(('bet', other_bets[index]))
             if index < len(missing): queries.append(('bookmaker', missing[index]))
         uncovered = not before
         if uncovered and not distant and not primary_scanned and not queries:
@@ -341,21 +390,21 @@ class OddsEnricher:
         attempts = 0
         # Retain bounded calls for known priority fixtures on subsequent calendar days.
         call_limit = self.max_calls
-        if not prioritized and hours > 12 and not (counts['1x2_ft'] and any(not counts[k] for k in ('over15_ht','over25_ft','over35_ft'))):
+        if not prioritized and hours > 12 and all(counts[k] for k in PRIMARY_MARKETS):
             call_limit = max(0, self.max_calls - 8*len(self.priority_fixtures))
         for kind, value in queries:
             route_kind, period = identities[value] if kind == 'bet' else (kind, 'ft')
             cooldown = adaptive_cooldown(meta, route_kind, period, self.now)
             key = f'{fid}:{kind}:{value}'
             checked = stamp(history.get(key))
-            if distant and cooldown == 28800 and not checked:
+            if distant and cooldown == 28800 and not primary_route(route_kind, period) and not checked:
                 # Start the eight-hour observation window without spending a call.
                 deferred = self.state.setdefault('deferred_since', {})
                 checked = stamp(deferred.setdefault(key, self.now))
             if checked and (stamp(self.now)-checked).total_seconds() < cooldown:
                 self.stats['odds_targeted_cooldown_skips'] += 1
                 continue
-            if attempts >= (2 if distant_without_book else 8):
+            if attempts >= (2 if distant_without_book else 3 if distant else 8):
                 break
             if self.calls >= call_limit or not self.allowed():
                 self.stats['odds_targeted_budget_stops'] += 1

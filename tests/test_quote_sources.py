@@ -123,17 +123,20 @@ class ExactSources(unittest.TestCase):
         calendar['response'] += partial['response']
         direct = feed([winner], book=777, at='2026-10-24T18:00:00+00:00')
         direct['response'][0]['fixture'] = {'id': 101, 'date': kickoff}
-        client.get.side_effect = [calendar, direct]
+        direct100 = feed([winner], book=778, at='2026-10-24T18:00:00+00:00')
+        client.get.side_effect = [calendar, direct100, direct]
         meta = dict(META, kickoff=kickoff, league_id=101, season=2026, status_short='NS')
         report = scheduled_odds(client, [meta, dict(meta, fixture_id=101),
                                         dict(meta, fixture_id=102, status_short='PST')], '2026-10-28', lambda: NOW)
         self.assertEqual([c.args[1] for c in client.get.call_args_list], [
-            {'date': '2026-10-27', 'league': 101, 'season': 2026}, {'fixture': 101}])
+            {'date': '2026-10-27', 'league': 101, 'season': 2026}, {'fixture': 100}, {'fixture': 101}])
         self.assertEqual(client.get.call_args_list[0].kwargs['odds_fixture_ids'], {'100', '101'})
         self.assertFalse(client.get.call_args_list[1].kwargs['enrich_odds'])
+        self.assertFalse(client.get.call_args_list[2].kwargs['enrich_odds'])
         client.odds_enricher.enrich.assert_not_called()
         self.assertEqual(set(client.prefetched_odds), {'100', '101'})
-        self.assertEqual(report['complete_primary'], 2)
+        self.assertEqual(report['complete_primary'], 0)  # GG PT/Over PT/Over 3,5 still missing
+        self.assertEqual(report['retained_partial_fixtures'], 2)
         self.assertEqual({r['bookmakers'][0]['id'] for r in client.prefetched_odds['101']['response']}, {2, 777})
 
     def test_old_complete_pair_from_any_operator_precedes_new_partial_quote(self):
@@ -352,8 +355,8 @@ class TargetedRefresh(unittest.TestCase):
     def test_saved_first_missing_stale_and_four_hour_boundary(self):
         self.assertTrue(needs_refresh({},saved(),META,NOW))
         self.assertTrue(needs_refresh(feed(at='2026-10-26T16:00:00+00:00'),saved(),META,NOW))
-        self.assertFalse(needs_refresh(feed(),saved(),META,NOW))
-        self.assertFalse(needs_refresh({}, {},META,NOW))
+        self.assertTrue(needs_refresh(feed(),saved(),META,NOW))  # other primaries missing
+        self.assertTrue(needs_refresh({}, {},META,NOW))  # primary missing, no history
         self.assertFalse(needs_refresh({},saved(),META,'2026-10-26T15:59:59+00:00'))
         self.assertFalse(needs_refresh({},saved(),META,START))
 
@@ -361,7 +364,7 @@ class TargetedRefresh(unittest.TestCase):
         c=self.client();state=saved();refresh=NearKickoffRefresher(c,state,2)
         self.assertTrue(refresh.recover({},META,NOW)['response'])
         refresh.recover({},META,NOW)
-        self.assertEqual(c.request_count,2);self.assertEqual(refresh.report['fixtures_recovered'],1)
+        self.assertEqual(c.request_count,2);self.assertEqual(refresh.report['fixtures_recovered'],0)  # primaries still missing
         again=NearKickoffRefresher(c,state,2);again.recover({},META,NOW)
         self.assertEqual(c.request_count,2);self.assertEqual(again.report['cooldown_skips'],1)
         c=self.client();refresh=NearKickoffRefresher(c,saved(),1)

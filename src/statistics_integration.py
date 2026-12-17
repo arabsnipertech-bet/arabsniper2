@@ -146,12 +146,19 @@ def install(ns, matrix_mode=False):
             client.odds_enricher.register_fixture(meta)
         prefetched = getattr(client, 'prefetched_odds', None)
         payload = prefetched.pop(str(meta['fixture_id']), None) if isinstance(prefetched, dict) else None
-        if not (payload and any(r.get('bookmakers') for r in payload.get('response') or [])):
-            payload = client.get('odds', {'fixture': int(meta['fixture_id'])})
+        try:
+            if not (payload and any(r.get('bookmakers') for r in payload.get('response') or [])):
+                payload = client.get('odds', {'fixture': int(meta['fixture_id'])})
+        except Exception:
+            payload = payload or {}
+            meta['odds_recovery_status'] = 'primary_recovery_failed_retained'
         observed = ns['iso_now']()
         if matrix_mode:
             from near_kickoff_quotes import recover_near_kickoff
-            payload = recover_near_kickoff(client, payload, state, meta, observed)
+            try:
+                payload = recover_near_kickoff(client, payload, state, meta, observed)
+            except Exception:
+                meta['odds_recovery_status'] = 'primary_recovery_failed_retained'
             observed = ns['iso_now']()
         if stamp(observed) >= kickoff:
             return None
