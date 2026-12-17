@@ -1,7 +1,7 @@
 import json
 import unittest
 from copy import deepcopy
-from gold_competitions import (TOP, CUPS, SCOPE_ID, profile, fixture_allowed,
+from gold_competitions import (TOP, ALLOWED_CUPS, SCOPE_ID, profile, fixture_allowed,
                                output_allowed, enforce_day)
 from opportunity_policy import (annotate, scoring_gap, goal_context, evaluate,
                                  best_opportunity, POLICY_ID)
@@ -46,17 +46,17 @@ class GoldScope(unittest.TestCase):
     def test_each_country_and_explicit_domestic_cup_is_allowed(self):
         for country, aliases in TOP.items():
             for name in aliases: self.assertTrue(profile({'country': country, 'name': name})['allowed'], (country, name))
-        for country, aliases in CUPS.items():
+        for country, aliases in ALLOWED_CUPS.items():
             for name in aliases: self.assertTrue(profile({'country': country, 'name': name})['allowed'], (country, name))
         self.assertTrue(profile({'country': 'Romania', 'name': 'Cupa României'})['allowed'])
         self.assertTrue(profile({'country': 'Czech-Republic', 'name': 'Czech Liga'})['allowed'])
         self.assertTrue(profile({'country': 'South-Korea', 'name': 'K League 1'})['allowed'])
 
     def test_minor_youth_unknown_and_unlisted_cups_are_blocked(self):
-        for country, name in [('Romania', 'Liga IV'), ('Cyprus', '1. Division'), ('Latvia', 'Virsliga'),
+        for country, name in [('Romania', 'Liga IV'), ('Cyprus', 'Second Division'), ('Latvia', 'Virsliga'),
             ('Lithuania', 'A Lyga'), ('Italy', 'Serie D - Girone A'), ('Italy', 'Primavera U19'),
             ('England', 'Premier League 2'), ('Japan', 'Japan Football League'), ('USA', 'USL League Two'),
-            ('Belgium', 'Jupiler Pro League'), ('Brazil', 'Copa Rio'), ('Brazil', 'Copa do Brasil'),
+            ('Belgium', 'National Division 1'), ('Brazil', 'Copa Rio'), ('Brazil', 'Copa do Brasil'),
             ('Australia', 'Australia Cup'), ('World', 'UEFA Youth League'), ('World', 'AFC Cup'),
             ('World', 'Friendlies Clubs'), ('Italy', 'Serie A Women'), ('Unknown', 'Premier League')]:
             self.assertFalse(profile({'country': country, 'name': name, 'type': 'Cup'})['allowed'], (country, name))
