@@ -4,11 +4,28 @@ import interceptor as I
 def spec(k,p,s,l=None):return {'kind':k,'period':p,'side':s,'line':l}
 class T(unittest.TestCase):
  def test_bands(self):
-  self.assertEqual(I.score_candidate(spec('total','ht','over',1.5),2.5,.35,.42)['level'],'intercettata')
+  # Campo alone is honest Osservata, not a validated pick.
+  self.assertEqual(I.score_candidate(spec('total','ht','over',1.5),2.5,.35,.42)['level'],'osservata')
   self.assertEqual(I.score_candidate(spec('btts','ht','yes'),4.5,.2,.27)['level'],'osservata')
-  self.assertEqual(I.score_candidate(spec('btts','ht','yes'),4.5,.2,.27,steam=True)['level'],'forte')
-  self.assertEqual(I.score_candidate(spec('result','ft','2'),3.5,.25,.32,steam=True)['score'],2)
+  # Steam is support only: GG PT needs price/movement too for Forte.
+  self.assertEqual(I.score_candidate(spec('btts','ht','yes'),4.5,.2,.27,steam=True)['level'],'osservata')
+  self.assertEqual(I.score_candidate(spec('btts','ht','yes'),4.5,.2,.27,margin_pct=4,movement_pp=.6,steam=True)['level'],'forte')
+  self.assertEqual(I.score_candidate(spec('result','ft','2'),3.5,.25,.32,steam=True)['score'],1.5)
   self.assertEqual(I.score_candidate(spec('total','ht','over',2.5),3.5,.25,.32)['level'],'osservata')
+ def test_audit_20261217_false_forti_demoted(self):
+  # Ajax: steam ignored, Campo strongly contrary.
+  ajax=I.score_candidate(spec('total','ht','over',1.5),2.30,.44,.222,margin_pct=5.21,movement_pp=1.78,steam=True)
+  self.assertEqual(ajax['level'],'no_bet');self.assertFalse(ajax['shadow']['steam_support'])
+  # Gent/Craiova: extreme Campo + movement = Osservata/Intercettata, not Forte.
+  gent=I.score_candidate(spec('result','ft','2'),4.46,.20,.367,margin_pct=3.7,movement_pp=1.58)
+  craiova=I.score_candidate(spec('total','ht','over',1.5),2.90,.329,.460,margin_pct=4.91,movement_pp=1.56)
+  self.assertEqual((gent['level'],craiova['level']),('osservata','intercettata'))
+  # Lugano: Campo forte alone, no real price/movement = Osservata.
+  lugano=I.score_candidate(spec('result','ft','2'),3.10,.29,.378,margin_pct=4.8,movement_pp=.11)
+  self.assertEqual(lugano['level'],'osservata')
+  # Balanced candidate still Forte: Campo moderate + price + movement.
+  good=I.score_candidate(spec('total','ht','over',1.5),2.4,.40,.47,margin_pct=4,movement_pp=.6)
+  self.assertEqual(good['level'],'forte');self.assertTrue(good['shadow']['forte_gate'])
  def test_trap(self):
   c=I.score_candidate(spec('total','ht','over',1.5),2.5,.4,.43)
   self.assertEqual(c['score'],-1.5)

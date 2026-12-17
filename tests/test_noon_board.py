@@ -114,7 +114,10 @@ class NoonBuilder(unittest.TestCase):
         self.assertEqual(shot['no_bet_reason'], 'Nessuna quota verificabile in fascia')
         self.assertEqual(fixture['roles']['recommended_alternative']['status'], 'NO_BET')
         self.assertEqual(board['counts'], {'days': 1, 'fixtures': 1, 'official': 1,
-                                           'no_bet': 2, 'candidates': 4})
+                                           'no_bet': 2, 'candidates': 4,
+                                           'interceptor': {'forte': 0, 'intercettata': 0,
+                                                           'osservata': 0, 'no_bet': 0,
+                                                           'alternatives': 0, 'missing': 1}})
         json.dumps(board, allow_nan=False)  # board must stay serialisable
 
     def test_no_studio_section_when_not_supplied_and_input_not_mutated(self):
