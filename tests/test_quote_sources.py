@@ -395,7 +395,7 @@ class HttpBudget(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('bounded_quote_engine',Path(__file__).resolve().parents[1]/'src/3appdays.py')
         cls.e=importlib.util.module_from_spec(spec);sys.modules[spec.name]=cls.e;spec.loader.exec_module(cls.e)
 
-    def test_retries_and_pagination_never_exceed_budget_or_return_partial(self):
+    def test_retries_and_pagination_never_exceed_budget_partial_marked(self):
         c=self.e.APIClient('test-only');c._throttle=Mock();c.session=Mock()
         c.session.get.return_value=Mock(status_code=500,text='test')
         with patch.object(self.e,'API_RETRIES',(0,0,0)):
@@ -406,7 +406,7 @@ class HttpBudget(unittest.TestCase):
         page={'paging':{'current':1,'total':2},**feed()}
         c.session.get.return_value=Mock(status_code=200,json=Mock(return_value=page))
         result,used=c.get_bounded('odds',{'fixture':100},1)
-        self.assertIsNone(result);self.assertEqual(used,1)
+        self.assertFalse(result['collection']['complete']);self.assertEqual(used,1)
         self.assertEqual(c.session.get.call_count,1)
         self.assertIsNone(c._http_remaining)
 
@@ -418,7 +418,8 @@ class HttpBudget(unittest.TestCase):
                {'paging':{'current':2,'total':3},**feed(book=2)}]
         c.session.get.side_effect=[Mock(status_code=200,json=Mock(return_value=p)) for p in pages]
         result,used=c.get_bounded('odds',{'fixture':100},3)
-        self.assertIsNone(result);self.assertEqual(used,3)
+        self.assertFalse(result['collection']['complete'])
+        self.assertEqual(result['collection']['pages_fetched'],2);self.assertEqual(used,3)
         self.assertEqual(c.session.get.call_count,3)
         self.assertIs(c.odds_enricher,enricher);enricher.enrich.assert_not_called()
 

@@ -95,9 +95,12 @@ class NearKickoffRefresher:
         cooldown[fid] = now
         self.report['fixtures_attempted'] += 1
         extra = self.request('odds', {'fixture': int(fid)}, available)
-        if not extra or not extra.get('collection', {}).get('complete'):
+        if not extra or (not extra.get('collection', {}).get('complete')
+                         and not extra.get('response')):
             self.report['errors'] += 1
             return payload
+        if not extra.get('collection', {}).get('complete'):
+            self.report['errors'] += 1  # partial kept only if coverage grows
         candidate = merge_payload(payload or {}, extra, fid, now)
         # Never replace a complete original pair with a partial targeted response.
         if not coverage(payload, fid, now, False) <= coverage(candidate, fid, now, False): return payload

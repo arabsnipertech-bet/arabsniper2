@@ -36,7 +36,9 @@ def descriptor(path, params):
             return {'teams': {str(params['team'])}, 'league': None}
         if set(params) == {'league', 'season', 'last', 'status'}:
             return {'teams': set(), 'league': f"{params['league']}::{params['season']}"}
-    if (path == 'fixtures/headtohead' and set(params) == {'h2h', 'last'}
+    if (path == 'fixtures/headtohead'
+            and (set(params) == {'h2h', 'last'}
+                 or set(params) == {'h2h', 'last', 'status'} and params.get('status') == 'FT-AET-PEN')
             and re.fullmatch(r'\d+-\d+', str(params.get('h2h')))):
         return {'teams': set(str(params['h2h']).split('-')), 'league': None}
     return None

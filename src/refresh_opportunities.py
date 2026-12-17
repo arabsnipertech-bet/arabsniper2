@@ -81,7 +81,7 @@ def cached_refresh_safe(paths):
                    'src/v7_movement_shadow.py','src/v7_shadow_metrics.py','src/decision_shadow.py',
                    'src/v7_learning.py','src/v7_archive.py','src/selection_studies.py','src/gold_explorer.py',
                    'src/selected_qualification.py','src/quote_cache.py','src/decision_telemetry.py',
-                   'src/two_track_decision.py'}
+                   'src/two_track_decision.py', 'src/interceptor.py', 'src/two_engines.py'}
     # This migration changes the computed market universe, not the Poisson
     # kernel or source statistics; the dedicated tests require identical core probabilities.
     if 'src/market_scope.py' in paths: price_files.add('src/lateral_matrix.py')
@@ -96,7 +96,7 @@ def cached_refresh_safe(paths):
                  'scripts/check-v7-empirical.py', 'scripts/check-v7-empirical-browser.cjs',
                  'scripts/v7-selection-reliability-preflight.py',
                  'scripts/v7-selected-qualification-preflight.py'}
-    return bool(set(paths) & price_files) and all(
+    return bool(set(paths) & (price_files | auxiliary)) and all(
         p in price_files | auxiliary or p.startswith(('web/', 'tests/', 'docs/')) for p in paths)
 
 

@@ -165,7 +165,11 @@ export function decide(g,choices,old,at,slot){
 }
 export function due(watch,scores,now,limitedAt=0){
  return Object.entries(watch||{}).flatMap(([id,g])=>{
-  const ko=Date.parse(g.kickoff), left=(ko-now)/minute;
+  // A rescheduled kickoff reported by the live feed replaces the frozen
+  // watch kickoff; otherwise every proximity slot fires at the old time
+  // and the odds rows are discarded for a date mismatch.
+  const reported=Date.parse(scores?.[id]?.provider_kickoff||'');
+  const ko=Number.isFinite(reported)&&['NS','TBD'].includes(scores[id].status||'NS')?reported:Date.parse(g.kickoff), left=(ko-now)/minute;
   if(!/^\d+$/.test(id)||!g.prices?.length||!(left>0)||scores[id]&&!['NS','TBD'].includes(scores[id].status))return [];
   const slot=[5,15,30,60,120].find(t=>{
    const start=ko-t*minute;
@@ -191,7 +195,7 @@ export function price(raw,p){
  if(!odds.every(o=>Number.isFinite(o)&&o>1)||!sides.includes(side))return;
  const sum=odds.reduce((s,o)=>s+1/o,0), odd=odds[sides.indexOf(side)];
  if(sum<1||sum>1.3)return;
- return {odd,fair:1/odd/sum,margin:sum-1,ev:p.probability*odd-1};
+ return {odd,fair:1/odd/sum,margin:sum-1,ev:Number.isFinite(p.probability)?p.probability*odd-1:null};
 }
 export function movement(history,now){
  const last=history.at(-1), change=a=>100*(a.odd-last.odd)/a.odd;
@@ -242,6 +246,17 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   }
   const at=clock();
   if(at>=ko||!Array.isArray(data?.response)||Object.keys(data.errors||{}).length)continue;
+  const reported=[...new Set((data.response||[]).filter(r=>String(r.fixture?.id)===id)
+   .map(r=>Date.parse(r.fixture.date)).filter(Number.isFinite))];
+  if(reported.length===1&&reported[0]!==ko&&reported[0]>at){
+   // Kickoff moved: release this slot claim and let due() re-fire at the
+   // new time instead of consuming the slot on a date mismatch.
+   delete s.nearClaims[key];
+   s.scores={...s.scores,[id]:{...(s.scores?.[id]||{}),status:'NS',
+    provider_kickoff:new Date(reported[0]).toISOString()}};
+   s.nearRescheduled=(s.nearRescheduled||0)+1;
+   continue;
+  }
   const rows=(data.response||[]).filter(r=>String(r.fixture?.id)===id&&Date.parse(r.fixture.date)===ko&&
     at>=Date.parse(r.update)&&at-Date.parse(r.update)<=3600000);
   const rec={id,ko,slot,at,response:rows};
@@ -251,7 +266,17 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
   const ledger='prematch/series/'+id+'/'+ko+'.json';
   const saved=g.version===2&&old?.ko===ko&&old.ledger===ledger?await bucket.get(ledger):null;
   const series=saved?await saved.json():old?.ko===ko&&old.series||{}, choices=[];
-  for(const p of g.prices){
+  for(const watched of g.prices){
+   // Primary-watch entries may not know a bookmaker yet (book='*'):
+   // discover the first complete same-book pair deterministically.
+   let p=watched;
+   if(p.book==='*'){
+    const candidates=[...new Set(rows.flatMap(r=>(r.bookmakers||[]).map(b=>String(b.id))))]
+     .filter(b=>/^\d+$/.test(b)).sort((a,b)=>Number(a)-Number(b));
+    const found=candidates.find(b=>rows.some(r=>price(r,{...p,book:b})));
+    if(!found)continue;
+    p={...p,book:found};
+   }
    const points=rows.map(r=>({...price(r,p),provider:Date.parse(r.update)})).filter(x=>x.odd);
    if(points.length!==1)continue;
    const books={};
@@ -274,7 +299,7 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
      delta:prior?point.fair-prior.fair:0,
      persistent:!!before&&prior.fair-before.fair>=.001&&point.fair-prior.fair>=.001});
   }
-  choices.sort((a,b)=>b.ev-a.ev);
+  choices.sort((a,b)=>(b.ev??-1)-(a.ev??-1));
   let decision;
   if(g.version===2&&clock()<ko){
    const prior=old?.ko===ko&&old?.decision?.captured===g.captured?old.decision:null;
