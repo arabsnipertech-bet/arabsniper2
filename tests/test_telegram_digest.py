@@ -83,7 +83,7 @@ class TelegramTest(unittest.TestCase):
         self.assertEqual(WINDOWS['10:45'],('10:45','12:30',4))
         self.assertNotIn('10:45',EDITORIAL)
         post=dict(slot='10:45',day='2026-11-08',picks=[],analysis_only=True)
-        self.assertIn('Taccuino',slot_message(post))
+        self.assertIn('Proposte Gold',slot_message(post))
         self.assertNotIn('Riscontri',slot_message(post))
 
     def test_external_backup_dispatch_is_strictly_gated(self):
