@@ -71,7 +71,7 @@ class GoldScope(unittest.TestCase):
     def test_saved_output_filtered_without_destroying_archive_or_reappearing(self):
         allowed, excluded = match('1'), match('2')
         allowed['fixture'].update(country='Romania', league='Liga I')
-        excluded['fixture'].update(country='Cyprus', league='1. Division')
+        excluded['fixture'].update(country='Cyprus', league='Second Division')
         original = deepcopy(excluded)
         day = {'matches': [allowed, excluded]}
         enforce_day(day); once = deepcopy(day); enforce_day(day)
@@ -93,7 +93,7 @@ class GoldScope(unittest.TestCase):
     def test_same_policy_new_exclusions_rebuild_empty_exports(self):
         day = {'date': '2026-10-26', 'matches': []}
         refresh_day(day, {}, NOW)
-        m = match(); m['fixture'].update(country='Cyprus', league='1. Division')
+        m = match(); m['fixture'].update(country='Cyprus', league='Second Division')
         day['matches'].append(m)
         day['market_rankings'] = {'over25_ft': [{'fixture_id': 'obsolete'}]}
         refresh_day(day, {}, NOW)
