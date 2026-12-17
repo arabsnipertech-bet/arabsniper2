@@ -77,6 +77,13 @@ test('interceptor price support, alternatives and clean triad parity',()=>{
   {spec:{kind:'result',period:'ft',side:'2'},odd:3.5,fair:.25,field:.24,margin:.07,delta:0}]);
  assert.equal(r.alternatives.length,2);
  assert.ok(r.alternatives.every(x=>x.display_level==='osservata'&&!x.validated));
+ const gated=scoreInterceptor({...q,field:.47});
+ assert.equal(gated.score,2.5);assert.equal(gated.level,'forte');
+ const secondary={spec:{kind:'total',period:'ft',side:'over',line:2.5},odd:2.4,fair:.4,field:.47,margin:.07,delta:0};
+ const primary={...q,field:.41,delta:.006};
+ const ranked=interceptChoices([secondary,primary]);
+ assert.equal(ranked.pick.market,'over15_ht');assert.equal(ranked.alternatives[0].market,'over25_ft');
+ assert.equal(interceptChoices([secondary]).level,'no_bet');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};

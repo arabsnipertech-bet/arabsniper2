@@ -2,7 +2,7 @@
 import json
 from v7_probability import finite
 
-POLICY='INTERCEPTOR_WEEKEND_BALANCED_20261218'
+POLICY='INTERCEPTOR_WEEKEND_BALANCED_20261218_V2'
 # key -> (label, lo, hi, strong_only, priority)
 MARKETS={
  'over15_ht':('Over 1,5 PT',2.00,2.99,False,0),
@@ -10,7 +10,7 @@ MARKETS={
  'gg_ht':('GG PT',4.00,5.99,True,2),
  'away_ft':('2 FT',3.00,4.99,False,3),
  'over25_ht':('Over 2,5 PT',3.00,5.50,True,4),
- 'over25_ft':('Over 2,5 FT',2.00,99.0,True,5), # exception score>=4 below
+ 'over25_ft':('Over 2,5 FT',2.00,99.0,True,5), # secondary: pick only if Forte gated
 }
 def market_key(spec):
     k,p,s,l=spec.get('kind'),spec.get('period'),spec.get('side'),spec.get('line')
@@ -23,10 +23,10 @@ def market_key(spec):
     return None
 
 def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support):
-    if key in ('gg_ht','over25_ht') and score<3:
+    if key in ('gg_ht','over25_ht') and score<2.5:
         return 'manca la prova forte: questo mercato entra solo come Forte'
-    if key=='over25_ft' and score<4:
-        return 'manca una prova eccezionale: Over 2,5 FT entra solo con punteggio 4'
+    if key=='over25_ft' and score<2.5:
+        return 'Over 2,5 FT secondario: entra come scelta solo se Forte con cancelli'
     if finite(campo) and finite(fair):
         diff=100*(campo-fair)
         if 2<=diff<5 and key in ('over15_ht','away_ft','over25_ht','over25_ft'):
@@ -98,14 +98,16 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
         # Recorded for weekend shadow measurement, no extra points:
         # convergence did not discriminate on 17/12.
         proofs.append('Convergenza mercato/statistiche (registrata)')
-    threshold=4 if key=='over25_ft' else 3 if strong_only else 2
+    # Balance correction before Night 18/12: Forte opens at 2.5, but
+    # only through the gates. Steam is never enough alone and is already
+    # ignored against contrary Campo; extreme Campo needs true movement.
     market_real=price_support or movement_support
     independent=len(families)>=2
     extreme_campo=campo_diff is not None and campo_diff>10
-    forte_gate=bool(score>=3 and score>=threshold and independent and market_real
+    forte_gate=bool(score>=2.5 and independent and market_real
                     and not (extreme_campo and not movement_support))
     if forte_gate:level='forte'
-    elif score>=2 and not strong_only and key!='over25_ft':level='intercettata'
+    elif score>=1.5 and not strong_only:level='intercettata'
     elif score>=1:level='osservata'
     else:level='no_bet'
     missing=_missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support)
@@ -128,14 +130,25 @@ def _alternative(candidate):
         alt['reason']='Osservata, non validata: '+(alt.get('missing_proof') or 'prove insufficienti')
     return alt
 
+def _rank(candidate):
+    # True Bruno primaries rank before secondary Over 2.5 FT. The
+    # secondary can be the pick only when it is Forte through the gates;
+    # otherwise it stays an alternative/context line.
+    secondary=candidate['market']=='over25_ft'
+    if candidate['level']=='forte':tier=0
+    elif not secondary and candidate['level']=='intercettata':tier=1
+    elif not secondary and candidate['level']=='osservata':tier=2
+    elif secondary and candidate['level'] in ('intercettata','osservata'):tier=3
+    elif not secondary:tier=4
+    else:tier=5
+    return (tier,-candidate['score'],-len(candidate['proofs']),candidate['priority'])
+
 def intercept(candidates, missing_markets=None):
     """One pick/match; always up to two primary alternatives when available."""
     valid=[c for c in candidates if c]
-    ranked=sorted(valid,key=lambda c:(-c['score'],-len(c['proofs']),c['priority']))
+    ranked=sorted(valid,key=_rank)
     eligible=[c for c in ranked if c.get('eligible')]
-    pick=next((c for c in eligible if c['level'] in ('forte','intercettata')),None)
-    observed=next((c for c in eligible if c['level']=='osservata'),None)
-    chosen=pick or observed
+    chosen=next((c for c in eligible if _rank(c)[0]<=2),None)
     alternatives=[_alternative(c) for c in eligible if c is not chosen][:2]
     if not chosen:
         if eligible:
