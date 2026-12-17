@@ -30,9 +30,18 @@ EXCLUDED = [
     ('Czech-Republic','3. liga - CFL A'), ('Czechia','ČFL - Group C'), ('Czechia','MSFL'),
     ('Austria','Regionalliga West'), ('Austria','Regionalliga - Tirol'), ('Austria','Landesliga'),
     ('Romania','Liga III - Serie 1'), ('Romania','Liga 3 - Seria 12'), ('Romania','Liga IV'),
-    ('Germany','3. Liga'), ('France','National'), ('Netherlands','Tweede Divisie'),
+    ('France','National'), ('Netherlands','Tweede Divisie'),
     ('Portugal','Liga 3'), ('Scotland','League One'), ('Spain','Primera División RFEF - Group 2'),
     ('Scotland','League Two'), ('England','League Two Women'), ('England','League Two U21'),
+    ('China','League One'), ('China','League Two'), ('Mexico','Liga de Expansion MX'),
+    ('Uruguay','Segunda Division'), ('Paraguay','Division Intermedia'), ('Bolivia','Nacional B'),
+    ('Venezuela','Segunda Division'), ('Serbia','Prva Liga'), ('Azerbaijan','Birinci Dasta'),
+    ('Kazakhstan','1. Division'), ('Northern Ireland','Championship'),
+    ('Argentina','Primera B Metropolitana'), ('Argentina','Torneo Federal A'),
+    ('USA','MLS Next Pro'), ('Colombia','Primera C'), ('Peru','Liga 3'), ('South Korea','K3 League'),
+    ('Hungary','NB II'), ('Israel','Liga Leumit'), ('Qatar','Second Division'),
+    ('Slovenia','2. SNL'), ('Wales','Cymru North'), ('Cyprus','Second Division'),
+    ('England','National League North'), ('Italy','Super Cup'), ('Finland','League Cup'),
 ]
 ALLOWED = [
     ('England','League Two'), ('England','English League Two'), ('England','Sky Bet League Two'),
@@ -40,7 +49,10 @@ ALLOWED = [
     ('Poland','I Liga'), ('Norway','1. Division'), ('Ukraine','Premier League'),
     ('Slovakia','Super Liga'), ('Bulgaria','Second League'), ('Czechia','2. Liga'),
     ('Austria','2. Liga'), ('Romania','Liga II'), ('Romania','Cupa României'),
-    ('Japan','J3 League'), ('China','League Two')
+    ('Japan','J3 League'), ('Germany','3. Liga'), ('England','National League'),
+    ('Belgium','Pro League'), ('Belgium','Challenger Pro League'), ('Hungary','NB I'),
+    ('Israel','Premier League'), ('Qatar','Stars League'), ('Slovenia','PrvaLiga'),
+    ('Wales','Cymru Premier'), ('Cyprus','First Division'), ('Brazil','Serie C')
 ]
 
 

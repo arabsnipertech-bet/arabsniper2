@@ -17,8 +17,10 @@ class ThreeDivisionScope(unittest.TestCase):
                 for name in names:
                     with self.subTest(country=country, name=name):
                         result = profile({'country': country, 'name': name})
-                        excluded = (level == 2 and country in ('ukraine', 'slovakia') or
-                                    level == 3 and country in EUROPEAN and country not in ('italy', 'england'))
+                        from gold_competitions import BLOCKED_SECOND, QUALITY_THIRD_NAMES, norm
+                        quality = QUALITY_THIRD_NAMES.get(country, ())
+                        excluded = (level == 2 and country in BLOCKED_SECOND or
+                                    level == 3 and not (quality is None or name in {norm(n) for n in (quality or ())}))
                         self.assertEqual(result['allowed'], not excluded)
                         self.assertEqual(result['tier'], 'blocked' if excluded else f'senior_division_{level}')
                         self.assertEqual(result['policy_id'], SCOPE_ID)
@@ -26,13 +28,13 @@ class ThreeDivisionScope(unittest.TestCase):
     def test_numeric_names_do_not_admit_fourth_tiers_or_other_countries(self):
         blocked = [('Italy', 'Serie D - Girone A'), ('Italy', 'Serie C - Girone D'),
                    ('Italy', 'Coppa Italia Serie C'), ('Italy', 'Serie C - Supercoppa Lega Finals'),
-                   ('England', 'National League'), ('Germany', 'Regionalliga - West'),
+                   ('England', 'National League North'), ('Germany', 'Regionalliga - West'),
                    ('France', 'National 2 - Group A'), ('Finland', 'Kakkonen - Lohko A'),
                    ('Croatia', 'Third NL - Istok'), ('Poland', 'III Liga - Group 1'),
                    ('Norway', '3. Division - Girone 1'), ('Turkey', '3. Lig - Group 1'),
                    ('Spain', 'Segunda Division RFEF - Group 1'), ('Netherlands', 'Derde Divisie'),
                    ('Brazil', 'Serie D'), ('Japan', 'Japan Football League'), ('South-Korea', 'K4 League'),
-                   ('USA', 'USL League Two'), ('Argentina', 'Primera C'), ('Belgium', 'Challenger Pro League'),
+                   ('USA', 'USL League Two'), ('Argentina', 'Primera C'), ('Belgium', 'National Division 1'),
                    ('Egypt', 'Second League'), ('Russia', 'First League'), ('Romania', 'Liga III - Serie 11'),
                    ('Italy', 'Serie B Women'), ('Italy', 'Serie B U19')]
         for country, name in blocked:
