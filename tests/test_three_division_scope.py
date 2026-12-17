@@ -20,7 +20,7 @@ class ThreeDivisionScope(unittest.TestCase):
                         from gold_competitions import BLOCKED_SECOND, QUALITY_THIRD_NAMES, norm
                         quality = QUALITY_THIRD_NAMES.get(country, ())
                         excluded = (level == 2 and country in BLOCKED_SECOND or
-                                    level == 3 and not (quality is None or name in {norm(n) for n in (quality or ())}))
+                                    level == 3 and not (quality is None or norm(name) in {norm(n) for n in (quality or ())}))
                         self.assertEqual(result['allowed'], not excluded)
                         self.assertEqual(result['tier'], 'blocked' if excluded else f'senior_division_{level}')
                         self.assertEqual(result['policy_id'], SCOPE_ID)
