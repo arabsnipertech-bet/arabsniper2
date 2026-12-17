@@ -22,23 +22,56 @@ def market_key(spec):
     if k=='result' and p=='ft' and s=='2':return 'away_ft'
     return None
 
+def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support):
+    if key in ('gg_ht','over25_ht') and score<3:
+        return 'manca la prova forte: questo mercato entra solo come Forte'
+    if key=='over25_ft' and score<4:
+        return 'manca una prova eccezionale: Over 2,5 FT entra solo con punteggio 4'
+    if finite(campo) and finite(fair):
+        diff=100*(campo-fair)
+        if 2<=diff<5 and key in ('over15_ht','away_ft','over25_ht','over25_ft'):
+            return 'statistica in zona trappola +2..+5 sopra il fair'
+        if diff<0:
+            return 'statistica sotto il fair'
+    if not price_support:
+        if finite(margin_pct) and margin_pct>5:
+            return 'prezzo non abbastanza vicino al fair: aggio sopra 5%'
+        if finite(movement_pp) and movement_pp<-0.2:
+            return 'quota salita: movimento contrario'
+        return 'manca la prova prezzo vicino al fair con aggio basso'
+    if not finite(movement_pp) or movement_pp<0.5:
+        return 'manca movimento vero a favore o convergenza'
+    return 'manca una seconda prova vera'
+
 def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=False,price_better=None):
     key=market_key(spec)
     if not key:return None
     label,lo,hi,strong_only,prio=MARKETS[key]
+    base={'market':key,'label':label,'odd':odd,'priority':prio,'fair':fair,'campo':campo,
+          'margin_pct':margin_pct,'movement_pp':movement_pp}
     if not finite(odd) or not lo<=odd<=hi:
-        return {'market':key,'label':label,'odd':odd,'score':0,'level':'no_bet','proofs':[],'reason':'Quota fuori fascia '+label,'priority':prio}
+        return {**base,'score':0,'level':'no_bet','proofs':[],'eligible':False,
+                'reason':'Quota fuori fascia '+label}
     if finite(margin_pct) and margin_pct>8:
-        return {'market':key,'label':label,'odd':odd,'score':0,'level':'no_bet','proofs':[],'reason':'Aggio sopra 8%','priority':prio}
+        return {**base,'score':0,'level':'no_bet','proofs':[],'eligible':False,
+                'reason':'Aggio sopra 8%'}
     if finite(movement_pp) and movement_pp<=-0.5:
-        return {'market':key,'label':label,'odd':odd,'score':0,'level':'no_bet','proofs':[],'reason':'Movimento contrario forte','priority':prio}
+        return {**base,'score':0,'level':'no_bet','proofs':[],'eligible':False,
+                'reason':'Movimento contrario forte'}
     score=0.0;proofs=[]
     if steam and key!='away_ft':
         score+=3;proofs.append('Steam favorita vulnerabile')
-    # Live price proof: explicit flag, else fair*odd>1 (historical definition)
-    if price_better is None:price_better=finite(fair) and fair*odd>1
-    if price_better:
-        score+=2;proofs.append('Prezzo migliore del fair')
+    # Reachable live price support, calibrated on the historical primary
+    # bands: fair*odd>=0.95 alone was common and not profitable, so it is
+    # only +1 and needs low margin plus no strong rise in the quote. It can
+    # support another proof, never validate a pick by itself.
+    price_support=bool(finite(fair) and finite(margin_pct) and margin_pct<=5
+                       and fair*odd>=0.95
+                       and (not finite(movement_pp) or movement_pp>=-0.2))
+    if price_better is True and finite(margin_pct) and margin_pct<=5:
+        price_support=True
+    if price_support:
+        score+=1;proofs.append('Prezzo vicino al fair, aggio basso')
     if finite(campo) and finite(fair):
         diff=100*(campo-fair)
         if 5<=diff<=10:score+=2;proofs.append('Campo forte +5..+10')
@@ -48,7 +81,6 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
             score-=2;proofs.append('Trappola Campo +2..+5')
     if finite(movement_pp) and movement_pp>=0.5:
         score+=0.5;proofs.append('Movimento vero a favore')
-    # convergence: market movement + statistics
     if finite(movement_pp) and movement_pp>=0.5 and finite(campo) and finite(fair) and campo>=fair:
         score+=0.5;proofs.append('Convergenza mercato/statistiche')
     threshold=4 if key=='over25_ft' else 3 if strong_only else 2
@@ -56,19 +88,40 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     elif score>=2 and not strong_only and key!='over25_ft':level='intercettata'
     elif score>=1:level='osservata'
     else:level='no_bet'
-    reason=None if level!='no_bet' else 'Prove insufficienti'
-    if level=='osservata':reason='Osservata, non validata: manca una prova vera'
-    return {'market':key,'label':label,'odd':odd,'score':round(score,2),'level':level,'proofs':proofs,'reason':reason,'priority':prio,'fair':fair,'campo':campo}
+    missing=_missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support)
+    reason=None if level in ('forte','intercettata') else (
+        'Osservata, non validata: '+missing if level=='osservata' else 'Prove insufficienti: '+missing)
+    return {**base,'score':round(score,2),'level':level,'proofs':proofs,'reason':reason,
+            'missing_proof':missing,'price_support':price_support,'eligible':True}
+
+def _alternative(candidate):
+    alt=dict(candidate)
+    alt['display_level']=candidate['level'] if candidate['level'] in ('forte','intercettata') else 'osservata'
+    alt['validated']=candidate['level'] in ('forte','intercettata')
+    if not alt['validated'] and not str(alt.get('reason') or '').startswith('Osservata'):
+        alt['reason']='Osservata, non validata: '+(alt.get('missing_proof') or 'prove insufficienti')
+    return alt
 
 def intercept(candidates):
-    """candidates: scored dicts. One pick/match, alternatives max2, observed fill."""
+    """One pick/match; always up to two primary alternatives when available."""
     valid=[c for c in candidates if c]
     ranked=sorted(valid,key=lambda c:(-c['score'],-len(c['proofs']),c['priority']))
-    pick=next((c for c in ranked if c['level'] in ('forte','intercettata')),None)
-    observed=next((c for c in ranked if c['level']=='osservata'),None)
+    eligible=[c for c in ranked if c.get('eligible')]
+    pick=next((c for c in eligible if c['level'] in ('forte','intercettata')),None)
+    observed=next((c for c in eligible if c['level']=='osservata'),None)
     chosen=pick or observed
-    alts=[c for c in ranked if c is not chosen and c['level'] in ('forte','intercettata','osservata')][:2]
+    alternatives=[_alternative(c) for c in eligible if c is not chosen][:2]
     if not chosen:
-        reason=ranked[0]['reason'] if ranked else 'Nessun mercato primario in fascia'
-        return {'policy':POLICY,'level':'no_bet','pick':None,'alternatives':[],'no_bet_reason':reason}
-    return {'policy':POLICY,'level':chosen['level'],'pick':chosen,'alternatives':alts,'no_bet_reason':None}
+        if eligible:
+            best=eligible[0]
+            reason=(f"NO BET: miglior primario {best['label']} @{best['odd']:.2f} "
+                    f"punteggio {best['score']:.1f}; {best.get('missing_proof') or 'prove insufficienti'}")
+        elif ranked:
+            best=sorted(ranked,key=lambda c:c['priority'])[0]
+            reason=f"NO BET: nessun primario in fascia; più vicino {best['label']} @{best['odd']:.2f}, {best['reason'].lower()}"
+        else:
+            reason='NO BET: nessun mercato primario in fascia'
+        return {'policy':POLICY,'level':'no_bet','pick':None,'alternatives':alternatives,
+                'no_bet_reason':reason}
+    return {'policy':POLICY,'level':chosen['level'],'pick':chosen,'alternatives':alternatives,
+            'no_bet_reason':None}
