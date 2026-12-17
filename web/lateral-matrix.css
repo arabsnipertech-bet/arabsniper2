@@ -542,3 +542,26 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
 .mx-interceptor[data-level=forte]{border-color:#10B981;background:rgba(16,185,129,.14)}
 .mx-interceptor[data-level=osservata]{border-style:dashed;opacity:.85}
 .mx-interceptor strong{color:#d5a539;font-size:1.2em}
+.mx-interceptor.is-compact-nobet{display:flex;align-items:center;gap:.75rem;border:1px solid rgba(96,165,250,.38);border-left:4px solid #64748b;border-radius:.8rem;padding:.65rem .75rem;margin:.55rem 0;background:linear-gradient(90deg,rgba(30,64,175,.34),rgba(15,23,42,.72))}
+.mx-nobet-badge{flex:0 0 auto;padding:.28rem .55rem;border:1px solid rgba(148,163,184,.55);border-radius:999px;background:#334155;color:#e2e8f0;font-size:.72rem;font-weight:800;letter-spacing:.04em}
+.mx-nobet-copy{display:grid;gap:.12rem;min-width:10rem;flex:1}
+.mx-nobet-copy b{color:#f8fafc;font-size:.95rem}
+.mx-nobet-copy small{color:#b6c8d6;line-height:1.35}
+.mx-nobet-copy small b{color:#fbbf24;font-size:inherit}
+.mx-interceptor-alts{display:flex;gap:.5rem;margin-left:auto}
+.mx-interceptor-alt{display:grid;gap:.18rem;min-width:8.5rem;padding:.5rem .6rem;border:1px solid rgba(34,211,238,.42);border-radius:.65rem;background:rgba(8,47,73,.62)}
+.mx-interceptor-alt small{color:#67e8f9;font-size:.64rem;font-weight:800;letter-spacing:.05em}
+.mx-interceptor-alt>span{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem}
+.mx-interceptor-alt b{color:#f8fafc;font-size:.88rem}
+.mx-interceptor-alt strong{color:#fbbf24;font-size:1rem}
+.mx-ranked-board.is-compact-nobet{margin-top:.35rem}
+.mx-ranked-board>li.mx-triad-compact-nobet{flex-direction:row;align-items:center;justify-content:space-between;gap:.75rem;padding:.45rem .65rem;border-color:rgba(100,116,139,.45);background:rgba(15,23,42,.42);font-size:.82rem}
+.mx-triad-compact-nobet b{color:#cbd5e1}
+.mx-triad-compact-nobet span{color:#a5f3fc;text-align:right}
+@media(max-width:700px){
+ .mx-interceptor.is-compact-nobet{align-items:flex-start;flex-wrap:wrap;gap:.55rem}
+ .mx-nobet-copy{min-width:calc(100% - 6rem)}
+ .mx-interceptor-alts{width:100%;margin-left:0}
+ .mx-interceptor-alt{flex:1;min-width:0}
+ .mx-ranked-board>li.mx-triad-compact-nobet{padding:.4rem .55rem}
+}
