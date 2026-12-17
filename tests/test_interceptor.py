@@ -4,8 +4,8 @@ import interceptor as I
 def spec(k,p,s,l=None):return {'kind':k,'period':p,'side':s,'line':l}
 class T(unittest.TestCase):
  def test_bands(self):
-  # Campo alone is honest Osservata, not a validated pick.
-  self.assertEqual(I.score_candidate(spec('total','ht','over',1.5),2.5,.35,.42)['level'],'osservata')
+  # Campo forte alone is Intercettata at 1.5, never Forte.
+  self.assertEqual(I.score_candidate(spec('total','ht','over',1.5),2.5,.35,.42)['level'],'intercettata')
   self.assertEqual(I.score_candidate(spec('btts','ht','yes'),4.5,.2,.27)['level'],'osservata')
   # Steam is support only: GG PT needs price/movement too for Forte.
   self.assertEqual(I.score_candidate(spec('btts','ht','yes'),4.5,.2,.27,steam=True)['level'],'osservata')
@@ -20,12 +20,30 @@ class T(unittest.TestCase):
   gent=I.score_candidate(spec('result','ft','2'),4.46,.20,.367,margin_pct=3.7,movement_pp=1.58)
   craiova=I.score_candidate(spec('total','ht','over',1.5),2.90,.329,.460,margin_pct=4.91,movement_pp=1.56)
   self.assertEqual((gent['level'],craiova['level']),('osservata','intercettata'))
-  # Lugano: Campo forte alone, no real price/movement = Osservata.
+  # Lugano: Campo forte alone = Intercettata at 1.5, never Forte.
   lugano=I.score_candidate(spec('result','ft','2'),3.10,.29,.378,margin_pct=4.8,movement_pp=.11)
-  self.assertEqual(lugano['level'],'osservata')
+  self.assertEqual(lugano['level'],'intercettata')
   # Balanced candidate still Forte: Campo moderate + price + movement.
   good=I.score_candidate(spec('total','ht','over',1.5),2.4,.40,.47,margin_pct=4,movement_pp=.6)
   self.assertEqual(good['level'],'forte');self.assertTrue(good['shadow']['forte_gate'])
+ def test_balance_v2_thresholds_and_ranking(self):
+  # Forte opens at 2.5 only through two-family + real-market gates.
+  gated=I.score_candidate(spec('total','ht','over',1.5),2.4,.40,.47,margin_pct=4)
+  self.assertEqual((gated['score'],gated['level']),(2.5,'forte'))
+  # Extreme Campo at 2.5 without movement stays out of Forte.
+  extreme=I.score_candidate(spec('total','ht','over',1.5),2.4,.40,.51,margin_pct=4,steam=True)
+  self.assertEqual(extreme['score'],2.5);self.assertNotEqual(extreme['level'],'forte')
+  # Strong-only markets do not become Intercettata at 1.5.
+  gg=I.score_candidate(spec('btts','ht','yes'),4.5,.2,.27)
+  self.assertEqual((gg['score'],gg['level']),(1.5,'osservata'))
+  # Secondary Over 2.5 FT is alternative/context unless Forte gated.
+  secondary=I.score_candidate(spec('total','ft','over',2.5),2.4,.4,.47,margin_pct=7)
+  primary=I.score_candidate(spec('total','ht','over',1.5),2.4,.4,.41,margin_pct=4,movement_pp=.6)
+  r=I.intercept([secondary,primary])
+  self.assertEqual(r['pick']['market'],'over15_ht')
+  self.assertEqual(r['alternatives'][0]['market'],'over25_ft')
+  r=I.intercept([secondary])
+  self.assertEqual(r['level'],'no_bet');self.assertEqual(r['alternatives'][0]['market'],'over25_ft')
  def test_trap(self):
   c=I.score_candidate(spec('total','ht','over',1.5),2.5,.4,.43)
   self.assertEqual(c['score'],-1.5)
