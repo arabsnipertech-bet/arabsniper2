@@ -1,7 +1,7 @@
 import json
 import unittest
 from copy import deepcopy
-from gold_competitions import (TOP, CUPS, SCOPE_ID, profile, fixture_allowed,
+from gold_competitions import (TOP, ALLOWED_CUPS, SCOPE_ID, profile, fixture_allowed,
                                output_allowed, enforce_day)
 from opportunity_policy import (annotate, scoring_gap, goal_context, evaluate,
                                  best_opportunity, POLICY_ID)
@@ -46,17 +46,17 @@ class GoldScope(unittest.TestCase):
     def test_each_country_and_explicit_domestic_cup_is_allowed(self):
         for country, aliases in TOP.items():
             for name in aliases: self.assertTrue(profile({'country': country, 'name': name})['allowed'], (country, name))
-        for country, aliases in CUPS.items():
+        for country, aliases in ALLOWED_CUPS.items():
             for name in aliases: self.assertTrue(profile({'country': country, 'name': name})['allowed'], (country, name))
         self.assertTrue(profile({'country': 'Romania', 'name': 'Cupa României'})['allowed'])
         self.assertTrue(profile({'country': 'Czech-Republic', 'name': 'Czech Liga'})['allowed'])
         self.assertTrue(profile({'country': 'South-Korea', 'name': 'K League 1'})['allowed'])
 
     def test_minor_youth_unknown_and_unlisted_cups_are_blocked(self):
-        for country, name in [('Romania', 'Liga IV'), ('Cyprus', '1. Division'), ('Latvia', 'Virsliga'),
+        for country, name in [('Romania', 'Liga IV'), ('Cyprus', 'Second Division'), ('Latvia', 'Virsliga'),
             ('Lithuania', 'A Lyga'), ('Italy', 'Serie D - Girone A'), ('Italy', 'Primavera U19'),
             ('England', 'Premier League 2'), ('Japan', 'Japan Football League'), ('USA', 'USL League Two'),
-            ('Belgium', 'Jupiler Pro League'), ('Brazil', 'Copa Rio'), ('Brazil', 'Copa do Brasil'),
+            ('Belgium', 'National Division 1'), ('Brazil', 'Copa Rio'), ('Brazil', 'Copa do Brasil'),
             ('Australia', 'Australia Cup'), ('World', 'UEFA Youth League'), ('World', 'AFC Cup'),
             ('World', 'Friendlies Clubs'), ('Italy', 'Serie A Women'), ('Unknown', 'Premier League')]:
             self.assertFalse(profile({'country': country, 'name': name, 'type': 'Cup'})['allowed'], (country, name))
@@ -71,7 +71,7 @@ class GoldScope(unittest.TestCase):
     def test_saved_output_filtered_without_destroying_archive_or_reappearing(self):
         allowed, excluded = match('1'), match('2')
         allowed['fixture'].update(country='Romania', league='Liga I')
-        excluded['fixture'].update(country='Cyprus', league='1. Division')
+        excluded['fixture'].update(country='Cyprus', league='Second Division')
         original = deepcopy(excluded)
         day = {'matches': [allowed, excluded]}
         enforce_day(day); once = deepcopy(day); enforce_day(day)
@@ -93,7 +93,7 @@ class GoldScope(unittest.TestCase):
     def test_same_policy_new_exclusions_rebuild_empty_exports(self):
         day = {'date': '2026-10-26', 'matches': []}
         refresh_day(day, {}, NOW)
-        m = match(); m['fixture'].update(country='Cyprus', league='1. Division')
+        m = match(); m['fixture'].update(country='Cyprus', league='Second Division')
         day['matches'].append(m)
         day['market_rankings'] = {'over25_ft': [{'fixture_id': 'obsolete'}]}
         refresh_day(day, {}, NOW)

@@ -9,8 +9,8 @@ import json
 import re
 import unicodedata
 
-SCOPE_ID = 'gold-senior-whitelist-v2.3'
-SCOPE_DESCRIPTION = 'Divisioni senior, coppe autorizzate e competizioni ufficiali delle nazionali.'
+SCOPE_ID = 'gold-senior-whitelist-v2.4'
+SCOPE_DESCRIPTION = 'Lista seria 17/12/2026: pulizia minori, Blocco A aperto, Blocco B chiuso in attesa sonda quote.'
 
 
 def norm(value):
@@ -40,6 +40,11 @@ TOP = {
     'peru': ('Primera Division', 'Liga 1'), 'usa': ('Major League Soccer', 'MLS'),
     'uruguay': ('Primera Division', 'Primera Division - Apertura', 'Primera Division - Clausura'),
     'venezuela': ('Primera Division',),
+    'belgium': ('Pro League', 'Jupiler Pro League', 'First Division A'),
+    'hungary': ('NB I',), 'israel': ('Premier League', 'Ligat Haal', "Ligat Ha'al"),
+    'qatar': ('Stars League', 'Qatar Stars League'),
+    'slovenia': ('PrvaLiga', 'Prva Liga', '1. SNL'), 'wales': ('Cymru Premier',),
+    'cyprus': ('First Division',),
 }
 # Country-scoped aliases, never a substring/prefix rule. Provider spellings were
 # checked against https://www.api-football.com/coverage on 2026-10-27.
@@ -69,6 +74,10 @@ SECOND = {
     'mexico': ('Liga de Expansion MX',), 'paraguay': ('Division Intermedia',),
     'peru': ('Segunda Division', 'Liga 2'), 'usa': ('USL Championship',),
     'uruguay': ('Segunda Division',), 'venezuela': ('Segunda Division',),
+    'belgium': ('Challenger Pro League',), 'hungary': ('NB II',),
+    'israel': ('Liga Leumit',), 'qatar': ('Second Division',),
+    'slovenia': ('2. SNL',), 'wales': ('Cymru North', 'Cymru South'),
+    'cyprus': ('Second Division',),
 }
 THIRD = {
     'austria': ('Regionalliga - Mitte', 'Regionalliga - Ost', 'Regionalliga - West',
@@ -114,16 +123,33 @@ THIRD = {
     'usa': ('USL League One', 'NISA', 'MLS Next Pro'),
     'uruguay': ('Primera Division Amateur', 'Primera Divisional C'),
     'venezuela': ('Tercera Division',),
+    'belgium': ('National Division 1', 'Eerste Nationale', 'First Amateur Division'),
+    'hungary': ('NB III', 'NB III - Northeast', 'NB III - Northwest', 'NB III - Southeast', 'NB III - Southwest'),
+    'israel': ('Liga Alef',), 'qatar': ('Third Division',),
+    'slovenia': ('3. SNL',), 'wales': ('Ardal Leagues',), 'cyprus': ('Third Division',),
 }
 
 # The historical tier catalogue above also identifies old saved fixtures during migration.
 EUROPEAN = frozenset(('austria','azerbaijan','bulgaria','croatia','denmark','finland','france',
     'germany','england','ireland','northern ireland','italy','kazakhstan','norway','netherlands',
     'poland','portugal','czech republic','romania','scotland','serbia','slovakia','spain','sweden',
-    'switzerland','turkey','ukraine'))
-QUALITY_THIRDS = frozenset(('italy', 'england'))
+    'switzerland','turkey','ukraine','belgium','hungary','israel','slovenia','wales','cyprus'))
+QUALITY_THIRDS = frozenset(('italy', 'england', 'germany', 'brazil', 'japan', 'australia'))
+# Bruno 17/12/2026: only-first countries and weak seconds stay closed even
+# though the historical catalogue above still identifies their fixtures.
+BLOCKED_SECOND = frozenset(('mexico','uruguay','paraguay','bolivia','venezuela','china',
+    'serbia','azerbaijan','kazakhstan','northern ireland','ukraine','slovakia',
+    'hungary','israel','qatar','slovenia','wales','cyprus'))
+# Third tiers admitted by name: Italy A/B/C scale, England, Germany 3. Liga,
+# Brazil Serie C, Japan J3 (Japan kept whole), Australia NPL minors (kept whole).
+QUALITY_THIRD_NAMES = {
+    'italy': None, 'australia': None,  # whole catalogue entry admitted
+    'england': ('League One',), 'germany': ('3. Liga',),
+    'brazil': ('Serie C',), 'japan': ('J3 League', 'J2/J3 League'),
+}
 FOURTH = {'england': ('League Two', 'EFL League Two', 'English League Two',
                       'Sky Bet League Two', 'Football League Two')}
+FIFTH = {'england': ('National League', 'English National League', 'Vanarama National League')}
 # These whole-token families are blocked before admission. Unknown lower levels
 # already fail the exact positive catalogue, including future group numbers.
 BLOCKED_FAMILIES = {
@@ -154,7 +180,24 @@ CUPS = {
     'sweden': ('Svenska Cupen',), 'switzerland': ('Schweizer Cup',),
     'turkey': ('Cup', 'Super Cup'), 'ukraine': ('Cup', 'Super Cup'),
     'china': ('FA Cup', 'Super Cup'), 'japan': ('Emperor Cup', "Emperor's Cup", 'Emperors Cup', 'J-League Cup', 'Super Cup'),
+    'belgium': ('Cup', 'Belgian Cup', 'Super Cup'), 'hungary': ('Magyar Kupa', 'Cup'),
+    'israel': ('State Cup', 'Toto Cup', 'Super Cup'), 'qatar': ('Emir Cup', 'Qatar Cup', 'QSL Cup'),
+    'slovenia': ('Cup', 'Slovenian Cup'), 'wales': ('Welsh Cup', 'League Cup'),
+    'cyprus': ('Cup', 'Cyprus Cup'),
 }
+# Bruno 17/12/2026: national/League cups only for major European leagues,
+# plus cups with real fixture/odds feedback (Romania, Japan kept whole).
+# Super Cups and minor League Cups are closed.
+ALLOWED_CUPS = {
+    'england': ('FA Cup', 'League Cup'), 'italy': ('Coppa Italia',),
+    'germany': ('DFB Pokal',), 'spain': ('Copa del Rey',),
+    'france': ('Coupe de France',), 'netherlands': ('KNVB Beker',),
+    'portugal': ('Taca de Portugal',), 'scotland': ('FA Cup', 'Scottish Cup', 'League Cup'),
+    'belgium': ('Cup', 'Belgian Cup'), 'turkey': ('Cup',),
+    'romania': ('Cupa Romaniei',),
+    'japan': ('Emperor Cup', "Emperor's Cup", 'Emperors Cup', 'J-League Cup'),
+}
+RETIRED_BROWSER = {'argentina': ['federal a', 'primera b metropolitana', 'torneo federal a'], 'austria': ['ofb cup', 'regionalliga', 'regionalliga mitte', 'regionalliga north', 'regionalliga ost', 'regionalliga salzburg', 'regionalliga south', 'regionalliga tirol', 'regionalliga west'], 'azerbaijan': ['birinci dasta', 'i liqa', 'ii liqa', 'second league'], 'belgium': ['eerste nationale', 'first amateur division', 'national division 1', 'super cup'], 'bolivia': ['copa simon bolivar', 'nacional b'], 'bulgaria': ['3rd league', 'super cup', 'third league', 'third league northeast', 'third league northwest', 'third league southeast', 'third league southwest', 'treta liga'], 'china': ['fa cup', 'league one', 'league two', 'super cup'], 'colombia': ['primera c'], 'croatia': ['2 nl', 'second nl', 'super cup'], 'cyprus': ['cyprus cup', 'third division'], 'czech republic': ['3 liga', '3 liga cfl a', '3 liga cfl b', '3 liga msfl', '3 liga promotion play off', 'cfl', 'msfl'], 'denmark': ['2 division', '2nd division', '2nd division group 1', '2nd division group 2', 'dbu pokalen'], 'england': ['community shield'], 'finland': ['suomen cup', 'ykkonen'], 'france': ['championnat national', 'ligue 3', 'national', 'trophee des champions'], 'germany': ['super cup'], 'hungary': ['magyar kupa', 'nb ii', 'nb iii'], 'ireland': ['fai cup', 'fai national league', 'super cup'], 'israel': ['liga alef', 'liga leumit', 'state cup', 'super cup', 'toto cup'], 'italy': ['super cup', 'supercoppa italiana'], 'japan': ['super cup'], 'kazakhstan': ['2 division', 'second league', 'super cup'], 'mexico': ['liga de expansion mx', 'liga premier serie a', 'liga premier serie b', 'primera premier'], 'netherlands': ['super cup', 'tweede divisie'], 'northern ireland': ['charity shield', 'irish cup', 'premier intermediate league'], 'norway': ['2 division', '2 division group 1', '2 division group 2', '2 division play offs', '2 divisjon', '3 division', '3 divisjon', 'nm cupen', 'postnord ligaen', 'super cup'], 'paraguay': ['division intermedia', 'primera b', 'primera b nacional'], 'peru': ['liga 3'], 'poland': ['2 liga', 'ii liga', 'ii liga east', 'ii liga west', 'iii liga', 'iv liga', 'super cup'], 'portugal': ['liga 3', 'super cup', 'taca da liga'], 'qatar': ['emir cup', 'qatar cup', 'qsl cup', 'third division'], 'romania': ['liga 3', 'liga iii', 'liga iii play offs', 'liga iii serie 1', 'liga iii serie 10', 'liga iii serie 2', 'liga iii serie 3', 'liga iii serie 4', 'liga iii serie 5', 'liga iii serie 6', 'liga iii serie 7', 'liga iii serie 8', 'liga iii serie 9', 'supercupa'], 'scotland': ['league one'], 'serbia': ['prva liga', 'srpska liga', 'srpska liga belgrade', 'srpska liga east', 'srpska liga vojvodina', 'srpska liga west'], 'slovakia': ['2 liga', '3 liga', '3 liga bratislava', '3 liga center', '3 liga east', '3 liga play offs', '3 liga west', 'ii liga', 'iii liga'], 'slovenia': ['2 snl', '3 snl', 'slovenian cup'], 'south korea': ['k3 league'], 'spain': ['primera division rfef', 'primera division rfef group 1', 'primera division rfef group 2', 'primera division rfef group 3', 'primera division rfef group 4', 'primera division rfef group 5', 'primera division rfef play offs', 'primera federacion', 'super cup'], 'sweden': ['ettan', 'ettan norra', 'ettan relegation round', 'ettan sodra', 'svenska cupen'], 'switzerland': ['1 liga promotion', 'promotion league', 'schweizer cup'], 'turkey': ['2 lig', '2 lig red', '2 lig white', 'super cup'], 'ukraine': ['druha liga', 'druha liga group a', 'druha liga group b', 'druha liha', 'persha liga', 'persha liha', 'super cup'], 'uruguay': ['primera division amateur', 'primera divisional c'], 'usa': ['mls next pro', 'nisa', 'usl league one'], 'venezuela': ['tercera division'], 'wales': ['ardal leagues', 'cymru north', 'cymru south', 'welsh cup']}
 INTERNATIONAL = {'UEFA Champions League', 'UEFA Europa League', 'UEFA Conference League',
     'UEFA Europa Conference League', 'AFC Champions League', 'AFC Champions League Elite',
     'CONMEBOL Libertadores', 'Copa Libertadores', 'CONMEBOL Sudamericana', 'Copa Sudamericana',
@@ -169,8 +212,8 @@ TEAM_FORBIDDEN = re.compile(r'\b(?:u\s*\d{1,2}|under\s*\d+|youth|reserve|reserve
 SENIOR_ROMAN_NAMES = frozenset(('willem ii',))
 TOP_NAMES = {k: {norm(n) for n in names} for k, names in TOP.items()}
 LOWER_NAMES = {level: {k: {norm(n) for n in names} for k, names in mapping.items()}
-               for level, mapping in ((2, SECOND), (3, THIRD), (4, FOURTH))}
-CUP_NAMES = {k: {norm(n) for n in names} for k, names in CUPS.items()}
+               for level, mapping in ((2, SECOND), (3, THIRD), (4, FOURTH), (5, FIFTH))}
+CUP_NAMES = {k: {norm(n) for n in names} for k, names in ALLOWED_CUPS.items()}
 INTERNATIONAL_NAMES = {norm(n) for n in INTERNATIONAL}
 NATIONAL_NAMES = {
     'uefa nations league': 'uefa', 'euro championship': 'uefa',
@@ -213,10 +256,10 @@ def excluded_family(country, name):
 
 
 def browser_exclusions():
-    """Names old versions could show, plus vendor variants of the explicit bans."""
+    """Country-scoped names v2.4 retired, so stored boards cannot reshow them."""
     result = {country: set(names) for country, names in BLOCKED_NAMES.items()}
-    for country in EUROPEAN-QUALITY_THIRDS:
-        result.setdefault(country, set()).update(LOWER_NAMES[3].get(country, ()))
+    for country, names in RETIRED_BROWSER.items():
+        result.setdefault(country, set()).update(norm(name) for name in names)
     return {country: sorted(names) for country, names in sorted(result.items())}
 
 
@@ -234,14 +277,20 @@ def profile(league):
     elif name in TOP_NAMES.get(country, set()):
         allowed, tier, reason = True, 'senior_top_division', 'whitelisted_top_division'
     elif country in TOP_NAMES and name in LOWER_NAMES[2].get(country, set()):
-        allowed, tier, reason = True, 'senior_division_2', 'whitelisted_second_division'
-    elif country in TOP_NAMES and name in LOWER_NAMES[3].get(country, set()):
-        if country in EUROPEAN and country not in QUALITY_THIRDS:
+        if country in BLOCKED_SECOND:
             reason = 'excluded_lower_division'
         else:
+            allowed, tier, reason = True, 'senior_division_2', 'whitelisted_second_division'
+    elif country in TOP_NAMES and name in LOWER_NAMES[3].get(country, set()):
+        quality = QUALITY_THIRD_NAMES.get(country, ())
+        if quality is None or name in {norm(n) for n in quality}:
             allowed, tier, reason = True, 'senior_division_3', 'whitelisted_third_division'
+        else:
+            reason = 'excluded_lower_division'
     elif name in LOWER_NAMES[4].get(country, ()):
         allowed, tier, reason = True, 'senior_division_4', 'whitelisted_quality_exception'
+    elif name in LOWER_NAMES[5].get(country, ()):
+        allowed, tier, reason = True, 'senior_division_5', 'whitelisted_quality_exception'
     elif name in CUP_NAMES.get(country, set()):
         allowed, tier, reason = True, 'national_cup', 'whitelisted_national_cup'
     return {'allowed': allowed, 'score': 84 if allowed else 0, 'tier': tier, 'reason': reason,
