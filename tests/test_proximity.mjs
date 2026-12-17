@@ -67,3 +67,11 @@ test('open match respects half evidence, conflicts and probability order',async(
  assert.deepEqual(result.alternatives.most_probable,[]);
  assert.equal(decide({initial:{}},[st,pt],null,now,30).current.most_probable.market,'PT');
 });
+
+test('rescheduled kickoff moves proximity window; missing probability has no EV',()=>{
+ const moved=new Date(now+65*minute).toISOString();
+ const queue=due(watch,{42:{status:'NS',provider_kickoff:moved}},now+5*minute);
+ assert.equal(queue[0].slot,60);
+ assert.equal(queue[0].ko,Date.parse(moved));
+ assert.equal(price(raw,{...pick,probability:null}).ev,null);
+});

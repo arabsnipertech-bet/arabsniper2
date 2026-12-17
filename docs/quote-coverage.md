@@ -33,15 +33,20 @@ missing/stale current market can trigger one uncached fixture request per
 cycle, with a persistent 30-minute cooldown. `NEAR_KICKOFF_MAX_HTTP_CALLS`
 defaults to 40 (0 disables; ceiling 200). The hard limit includes status checks,
 retries and pagination. Supplemental enrichment is disabled for that request.
-Unknown quota or the larger of 7,500 calls / 10% of the daily allocation left
-as reserve blocks recovery. Failed/incomplete requests preserve original data;
+Unknown quota or the unified reserve (5% of the daily allocation, capped at
+500 calls) blocks recovery. Failed/incomplete requests preserve original data;
 re-downloading an old snapshot never renews its freshness. Diagnostics are
 stored under `near_kickoff_quotes.last_run` in the existing quote state.
 
 `auditor/quote_coverage.py` compares the prior and new parser on identical live
 responses, read-only, with a 400-HTTP-call total audit cap. The denominator is
 five requested markets per audited upcoming fixture in today's published Gold
-feed. A valid quote needs a complete fresh pair and 0–9% overround (the Gold
+feed: Over 1.5 HT, Over 2.5 HT, Over 2.5 FT, Over 3.5 FT and the Combo.
+GG HT (BTTS first half) and 2 FT (away win, inside the complete 1X2) are
+not in this denominator, so these percentages are not primary-market
+coverage. Runtime primary coverage (including GG HT and 2 FT as a complete
+1X2) is reported by the primary-odds recovery counters. The discovery audit
+adds GG HT but still excludes 2 FT. A valid quote needs a complete fresh pair and 0–9% overround (the Gold
 8% rule is still applied separately). Equivalent standard/Asian settlements
 are counted once. Standard-row fill, real market coverage, synthetic coverage
 and the extra effect of targeted refresh are reported separately. Cached

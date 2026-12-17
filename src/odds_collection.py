@@ -148,7 +148,7 @@ def scheduled_odds(client, fixtures, target_date, clock):
         known = {market for market, _ in coverage(base, fid, now, fresh_only=True, kickoff=meta.get('kickoff'))}
         direct_failed = False
         recover = not PRIMARY_MARKETS <= known
-        if recover and getattr(client, 'fast_scope', None) and report['fixture_queries'] >= 32:
+        if recover and getattr(client, 'fast_scope', None) and report['fixture_queries'] >= 128:
             report['fixture_recovery_deferred'] += 1
             recover = False
         if recover:
@@ -307,7 +307,8 @@ class OddsEnricher:
         self.now = self.fixed_now or datetime.now(timezone.utc).isoformat()
         prioritized = str(fid) in self.priority_fixtures
         self.priority_fixtures.discard(str(fid))
-        if not base or not base.get('collection', {}).get('complete'):
+        if not base or (not base.get('collection', {}).get('complete')
+                        and not base.get('response')):
             return base
         rows = base.get('response', [])
         meta = self.fixtures.get(str(fid), {})
@@ -426,9 +427,15 @@ class OddsEnricher:
             self.calls += max(1,used)
             self.stats['odds_targeted_requests'] += max(1,used)
             attempts += 1
-            if extra is None or extra.get('collection',{}).get('complete') is False:
+            if extra is None:
                 self.stats['odds_targeted_errors'] += 1
                 continue  # Failed request is not cached as an empty result.
+            if extra.get('collection',{}).get('complete') is False:
+                # Partial pages still carry usable complete pairs; merge
+                # below only accepts them if coverage does not regress.
+                self.stats['odds_targeted_errors'] += 1
+                if not extra.get('response'):
+                    continue
             history[key] = self.now
             if kind == 'bookmaker':
                 self.state['cursors'][str(fid)] = cursor = cursor+1

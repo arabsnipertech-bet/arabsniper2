@@ -9,7 +9,7 @@ from multimarket_model import stamp
 from opportunity_policy import POLICY_ID, goal_market, numeric
 from platinum_policy import POLICY_ID as PLATINUM_POLICY_ID
 from gold_competitions import (SCOPE_ID, profile as whitelist_profile, fixture_allowed,
-                               enforce_day, output_allowed)
+                               fixture_profile, enforce_day, output_allowed)
 
 LEGACY = {'over25_ft': specification('total', 'ft', 'over', 2.5),
           'over15_ht': specification('total', 'ht', 'over', 1.5),
@@ -95,7 +95,18 @@ def complete_day(ns, client, day, as_of):
     rows = (response or {}).get('response', [])
     enforce_day(day)
     seen = {str(m.get('fixture', {}).get('fixture_id')) for m in day.get('matches', [])}
+    existing = {str(m.get('fixture', {}).get('fixture_id')): m for m in day.get('matches', [])}
     for raw in rows:
+        # Rescheduled kickoff: update retained meta instead of skipping
+        # the fixture as already seen with its old time.
+        raw_fid = str((raw.get('fixture') or {}).get('id'))
+        if raw_fid in existing and fixture_allowed(raw):
+            meta = existing[raw_fid].setdefault('fixture', {})
+            reported = (raw.get('fixture') or {}).get('date')
+            if reported and meta.get('kickoff') and reported != meta['kickoff']:
+                meta['kickoff_rescheduled_from'] = meta['kickoff']
+                meta['kickoff'] = reported
+                meta['status_short'] = ((raw.get('fixture') or {}).get('status') or {}).get('short', meta.get('status_short'))
         fid = str((raw.get('fixture') or {}).get('id'))
         if not fixture_allowed(raw) or fid in seen: continue
         meta = ns['fixture_meta'](raw)
@@ -143,9 +154,20 @@ def complete_day(ns, client, day, as_of):
         day.setdefault('matches', []).append(item)
         seen.add(fid)
     day['matches'].sort(key=lambda m: ((m.get('fixture') or {}).get('kickoff') or '', str((m.get('fixture') or {}).get('fixture_id'))))
+    drop_reasons, status_counts = Counter(), Counter()
+    for r in rows:
+        decision = fixture_profile(r)
+        status_counts[str(((r.get('fixture') or {}).get('status') or {}).get('short') or 'unknown')] += 1
+        if not decision['allowed']:
+            drop_reasons[decision['reason']] += 1
     day['universal_coverage'] = {'available_fixture_ids': len({str(r.get('fixture', {}).get('id')) for r in rows if fixture_allowed(r)}) if response is not None else None,
+        'provider_fixture_rows': len(rows) if response is not None else None,
         'displayed_fixtures': len(day['matches']),
         'excluded_by_competition': sum(not fixture_allowed(r) for r in rows),
+        'drop_counters': {'exclusion_reasons': dict(drop_reasons),
+                          'provider_status_counts': dict(status_counts),
+                          'allowed_fixtures': sum(fixture_allowed(r) for r in rows),
+                          'displayed_fixtures': len(day['matches'])},
         'coverage_basis': 'provider_schedule' if response is not None else 'provider_unavailable',
         'competition_policy': SCOPE_ID,
         'statistics_without_prices_are_retained': True}

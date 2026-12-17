@@ -140,7 +140,7 @@ for line in sys.stdin:
         baseline.stdin.close();baseline.wait(timeout=30)
     report={'version':1,'date':date,'started_at':started.isoformat(),'completed_at':datetime.now(timezone.utc).isoformat(),
         'source_revision':os.environ.get('GITHUB_SHA'),'baseline_revision':BASELINE,'read_only':True,
-        'scope':'Upcoming published Gold fixtures today, ordered by kickoff; five exact requested markets each',
+        'scope':'Upcoming published Gold fixtures today, ordered by kickoff; five exact requested markets each (Over 1.5 HT, Over 2.5 HT, Over 2.5 FT, Over 3.5 FT, Combo); GG HT and 2 FT excluded, not primary-market coverage',
         'eligible_fixtures':len(ordered),'audited_fixtures':completed,'api_errors':errors,
         'not_audited':len(ordered)-completed,'market_denominator':5*completed,
         'api_calls':api.request_count,'api_call_cap':cap,'near_kickoff_refresh':refresh.report,

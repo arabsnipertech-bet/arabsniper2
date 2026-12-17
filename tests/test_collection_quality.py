@@ -94,23 +94,28 @@ class OddsPaginationTests(unittest.TestCase):
         self.assertIsNotNone(c.get('odds',{'fixture':100}))
         self.assertEqual(c._get_page.call_count,1)
 
-    def test_missing_or_inconsistent_page_never_publishes_partial(self):
+    def test_missing_or_inconsistent_page_keeps_partial_marked_incomplete(self):
         for page in (None,self.page(1,2,2),self.page(2,3,2)):
             with self.subTest(page=page):
                 c=self.client([self.page(),self.quota(),page])
-                self.assertIsNone(c.get('odds',{'fixture':100}))
+                result=c.get('odds',{'fixture':100})
+                self.assertEqual(len(result['response']),1)
+                self.assertFalse(result['collection']['complete'])
+                self.assertEqual(result['collection']['pages_fetched'],1)
                 self.assertEqual(c.odds_pagination_incomplete,1)
                 self.assertEqual(c.odds_books_recovered,0)
 
     def test_quota_reserve_or_unknown_quota_stops_extra_calls(self):
         for quota in (self.quota(74900),None):
             c=self.client([self.page(),quota])
-            self.assertIsNone(c.get('odds',{'fixture':100}))
+            result=c.get('odds',{'fixture':100})
+            self.assertFalse(result['collection']['complete'])
+            self.assertEqual(len(result['response']),1)
             self.assertEqual(c._get_page.call_count,2)
 
     def test_extra_page_budget_and_other_endpoints(self):
         c=self.client([self.page(),self.quota()]);c.odds_extra_pages=2000
-        self.assertIsNone(c.get('odds',{'fixture':100}))
+        self.assertFalse(c.get('odds',{'fixture':100})['collection']['complete'])
         c=self.client([{'response':[]}])
         self.assertEqual(c.get('fixtures',{'id':100}),{'response':[]})
         self.assertEqual(c._get_page.call_count,1)

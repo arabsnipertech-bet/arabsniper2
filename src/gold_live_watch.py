@@ -27,6 +27,16 @@ def update_watch(previous, matches, published_at):
     return out
 
 
+PRIMARY_SPECS = [
+    ({'kind':'total','period':'ht','side':'over','line':1.5}, 'Over 1,5 PT'),
+    ({'kind':'total','period':'ft','side':'over','line':3.5}, 'Over 3,5 FT'),
+    ({'kind':'btts','period':'ht','side':'yes'}, 'GG PT'),
+    ({'kind':'result','period':'ft','side':'2'}, '2 FT'),
+    ({'kind':'total','period':'ht','side':'over','line':2.5}, 'Over 2,5 PT'),
+    ({'kind':'total','period':'ft','side':'over','line':2.5}, 'Over 2,5 FT'),
+]
+
+
 def proximity_watch(matches, now):
     result = {}
     for match in matches:
@@ -34,10 +44,16 @@ def proximity_watch(matches, now):
         v = ((match.get('multimarket') or {}).get('matrix') or {}).get('v7') or {}
         fid = str(f.get('fixture_id') or '')
         ko = stamp(f.get('kickoff'))
+        # A fixture retained with partial/no Triade prices must still be
+        # watched near kickoff so its primary quotes can be recovered.
+        # A published snapshot from another policy/kickoff is not trusted.
+        published = (v.get('status') == 'published' and stamp(v.get('kickoff')) == ko
+                     and str(v.get('fixture_id')) == fid and v.get('ranked_policy') == POLICY)
         if (not fid.isdecimal() or not ko or ko <= now or f.get('status_short') not in ('NS','TBD')
-                or v.get('status') != 'published' or stamp(v.get('kickoff')) != ko
-                or str(v.get('fixture_id')) != fid or v.get('ranked_policy') != POLICY):
+                or (v and not published)):
             continue
+        if not published:
+            v = {}
         prices = []
         priority = False
         for role, pick in (v.get('triad') or {}).items():
@@ -74,6 +90,25 @@ def proximity_watch(matches, now):
                     continue
                 prices.append(dict(role=role, market=key, spec=spec, book=str(q['bookmaker_id']),
                                    bet=q.get('bet_id'), probability=rank['probability'], label=rec.get('label') or key))
+        # Primary markets are watched even when the Triade has no usable
+        # price for them (or no Triade at all). book='*' asks the worker to
+        # discover a complete same-book pair from the fresh odds response;
+        # probability/field may be absent and then only the Interceptor
+        # price proofs can speak, never an invented Campo value.
+        watched_markets = {p['market'] for p in prices}
+        for spec, label in PRIMARY_SPECS:
+            key = json.dumps(spec, sort_keys=True, separators=(',', ':'))
+            if key in watched_markets:
+                continue
+            rec = markets.get(key) or {}
+            q = rec.get('quote') or {}
+            prob = rec.get('calibrated', rec.get('statistics'))
+            prices.append(dict(field=rec.get('statistics'), role='recommended_alternative',
+                               market=key, spec=spec,
+                               book=str(q['bookmaker_id']) if q.get('bookmaker_id') else '*',
+                               bet=q.get('bet_id'),
+                               probability=prob if isinstance(prob, (int, float)) and 0 < prob < 1 else None,
+                               label=rec.get('label') or label, primary_watch=True))
         keys = sorted({p['market'] for p in prices})
         for p in prices:
             rec = markets.get(p['market']) or {}
@@ -91,10 +126,10 @@ def proximity_watch(matches, now):
 
 
 def publish_watch(s3, bucket, day, now):
+    if not day.get('date'):
+        return
     matches = day.get('matches') or []
     snapshots = [((m.get('multimarket') or {}).get('matrix') or {}).get('v7') for m in matches]
-    if not any(isinstance(v, dict) and v.get('ranked_policy') == POLICY for v in snapshots):
-        return
     published = [v for v in snapshots if isinstance(v, dict) and v.get('ranked_policy') == POLICY and v.get('sha256')]
     if published:
         def counts(v):
@@ -111,6 +146,8 @@ def publish_watch(s3, bucket, day, now):
                       CacheControl='private, no-store')
     except Exception as error:
         print('PROXIMITY_WATCH_FAILED', type(error).__name__, flush=True)
+    if not published:
+        return
     key = 'gold-live/watch/' + day['date'] + '.json'
     for attempt in range(3):
         try:

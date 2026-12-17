@@ -298,6 +298,11 @@ class APIClient:
         self.odds_extra_pages = 0
         self.odds_books_recovered = 0
         self.odds_pagination_incomplete = 0
+        self.api_retries = 0
+        self.api_retry_skipped_deterministic = 0
+        self.pagination_alerts = []
+        self.pagination_pages_fetched = 0
+        self.pagination_incomplete_generic = 0
         self.odds_quota_checked = False
         self.odds_quota_remaining = None
         self.odds_quota_at_call = 0
@@ -345,9 +350,11 @@ class APIClient:
             if self.history_cache is not None and use_cache:
                 from history_cache import descriptor
                 if descriptor(path, params) is not None:
-                    return self.history_cache.get(path, params,
+                    result = self.history_cache.get(path, params,
                         lambda endpoint, query: self._get_page(endpoint, query, use_cache=False))
+                    return self._complete_pagination(path, params, result)
             result = self._get_page(path, params, use_cache)
+            result = self._complete_pagination(path, params, result)
             if self.history_cache is not None and path == 'fixtures' and 'date' in params:
                 self.history_cache.observe(result)
             return result
@@ -356,9 +363,9 @@ class APIClient:
         if first is None:
             return None
         total = (first.get("paging") or {}).get("total", 1)
-        if not isinstance(total, int) or isinstance(total, bool) or total < 1 or total > 100:
-            return self._odds_incomplete("invalid_page_count")
         rows = list(first.get("response") or [])
+        if not isinstance(total, int) or isinstance(total, bool) or total < 1 or total > 100:
+            return self._odds_partial(first, rows, 1, None, "invalid_page_count", odds_fixture_ids)
         initial_books = {(r.get("fixture", {}).get("id"), b.get("id")) for r in rows for b in r.get("bookmakers", [])}
         if total > 1 and not self.odds_quota_checked:
             status = self._get_page("status", {}, use_cache=False)
@@ -367,17 +374,19 @@ class APIClient:
             used, limit = requests_info.get("current"), requests_info.get("limit_day")
             if isinstance(used, int) and isinstance(limit, int) and limit > 0:
                 self.odds_quota_remaining = max(0, limit-used)
-                self.odds_quota_reserve = max(250, int(limit*.05))
+                self.odds_quota_reserve = min(500, int(limit*.05))  # unified quota_reserve policy
                 self.odds_quota_at_call = self.request_count
         for page in range(2, total+1):
             remaining = None if self.odds_quota_remaining is None else self.odds_quota_remaining-(self.request_count-self.odds_quota_at_call)
             if self.odds_extra_pages >= 2000 or remaining is None or remaining <= self.odds_quota_reserve+len(API_RETRIES):
-                return self._odds_incomplete("pagination_budget_or_quota")
+                return self._odds_partial(first, rows, page-1, total,
+                                          "pagination_budget_or_quota", odds_fixture_ids)
             self.odds_extra_pages += 1
             payload = self._get_page(path, {**params, "page": page}, use_cache=False)
             paging = (payload or {}).get("paging") or {}
             if not payload or paging.get("current") != page or paging.get("total") != total or not payload.get("response"):
-                return self._odds_incomplete("missing_or_changed_page")
+                return self._odds_partial(first, rows, page-1, total,
+                                          "missing_or_changed_page", odds_fixture_ids)
             rows.extend(payload["response"])
         all_books = {(r.get("fixture", {}).get("id"), b.get("id")) for r in rows for b in r.get("bookmakers", [])}
         self.odds_books_recovered += len(all_books-initial_books)
@@ -397,11 +406,69 @@ class APIClient:
             result = self.odds_enricher.enrich(result, params["fixture"])
         return result
 
-    def _odds_incomplete(self, reason):
+    def _odds_partial(self, first, rows, pages_fetched, pages_total, reason, odds_fixture_ids=None):
+        # Keep the good pages already fetched, clearly marked incomplete:
+        # enrichment/observation guards keyed on collection.complete still
+        # refuse to treat this as a complete response, but the fixture is
+        # not stripped of usable primary quotes by a later page failure.
         self.odds_pagination_incomplete += 1
         self.last_error = {"path": "odds", "errors": reason, "at": iso_now()}
-        log(f"Quote non pubblicabili: {reason}; paginazione incompleta.")
-        return None
+        log(f"Quote parziali conservate: {reason}; pagine {pages_fetched}/{pages_total}.")
+        if odds_fixture_ids is not None:
+            rows = [r for r in rows if str((r.get('fixture') or {}).get('id')) in odds_fixture_ids]
+        observed_at = iso_now()
+        for row in rows:
+            row['_observed_at'] = observed_at
+        return {**first, "response": rows, "results": len(rows),
+                "collection": {"pages_fetched": pages_fetched, "pages_total": pages_total,
+                               "complete": False, "partial_reason": reason,
+                               "observed_at": observed_at}}
+
+    def _odds_incomplete(self, reason):
+        return self._odds_partial({}, [], 0, None, reason)
+
+    def _complete_pagination(self, path, params, first):
+        """Fetch remaining advertised pages for catalogues/fixtures.
+
+        A truncated catalogue or fixture list must never pass silently:
+        partial data is kept, marked incomplete and counted as an alert.
+        """
+        if not isinstance(first, dict) or "page" in params:
+            return first
+        paging = first.get("paging") or {}
+        total = paging.get("total", 1)
+        if total == 1:
+            return first
+        rows = first.get("response")
+        if (not isinstance(total, int) or isinstance(total, bool) or total < 1
+                or total > 20 or not isinstance(rows, list)):
+            self.pagination_incomplete_generic += 1
+            self.pagination_alerts.append({"path": path, "reason": "invalid_page_count",
+                                           "pages_total": total, "at": iso_now()})
+            log(f"Paginazione {path} non valida: total={total!r}; dati parziali conservati.")
+            return {**first, "collection": {"pages_fetched": 1, "pages_total": total,
+                                            "complete": False, "partial_reason": "invalid_page_count"}}
+        merged = list(rows)
+        fetched = 1
+        for page in range(2, total+1):
+            payload = self._get_page(path, {**params, "page": page}, use_cache=False)
+            pp = (payload or {}).get("paging") or {}
+            if (not payload or pp.get("current") != page or pp.get("total") != total
+                    or not isinstance(payload.get("response"), list)):
+                self.pagination_incomplete_generic += 1
+                self.pagination_alerts.append({"path": path, "reason": "missing_or_changed_page",
+                                               "pages_fetched": fetched, "pages_total": total,
+                                               "at": iso_now()})
+                log(f"Paginazione {path} incompleta: {fetched}/{total} pagine; dati parziali conservati.")
+                return {**first, "response": merged, "results": len(merged),
+                        "collection": {"pages_fetched": fetched, "pages_total": total,
+                                       "complete": False, "partial_reason": "missing_or_changed_page"}}
+            merged.extend(payload["response"])
+            fetched += 1
+            self.pagination_pages_fetched += 1
+        return {**first, "response": merged, "results": len(merged),
+                "paging": {**paging, "current": total},
+                "collection": {"pages_fetched": total, "pages_total": total, "complete": True}}
 
     def get_bounded(self, path, params, max_calls):
         """Hard HTTP budget including retries, status checks and every odds page."""
@@ -453,6 +520,12 @@ class APIClient:
                     self.last_error = {"path": path, "errors": "rateLimit" if limited else "http_error",
                                        "status_code": response.status_code, "at": iso_now()}
                     log(f"⚠️ API {path} HTTP {response.status_code}: {response.text[:180]}")
+                    if response.status_code not in (408, 429) and response.status_code < 500:
+                        # Deterministic client error: retrying the identical
+                        # request only burns quota and scan time.
+                        self.api_retry_skipped_deterministic += 1
+                        return None
+                    self.api_retries += attempt < len(API_RETRIES)-1
                     continue
                 payload = response.json()
                 if not isinstance(payload, dict):
@@ -472,6 +545,11 @@ class APIClient:
                         "at": iso_now(),
                     }
                     log(f"⚠️ API {path} errors: {errors}")
+                    transient = limited or (isinstance(errors, dict) and 'requests' in errors)
+                    if not transient:
+                        self.api_retry_skipped_deterministic += 1
+                        return None
+                    self.api_retries += attempt < len(API_RETRIES)-1
                     continue
                 if "response" not in payload:
                     self.last_error = {
@@ -487,6 +565,8 @@ class APIClient:
                     self.cache[key] = payload
                 return payload
             except Exception as exc:
+                # Network/timeout/JSON failures are transient by nature.
+                self.api_retries += attempt < len(API_RETRIES)-1
                 log(f"⚠️ API {path} exception: {exc}")
         return None
 
@@ -1189,7 +1269,16 @@ def get_team_recent_matches(client: APIClient, team_id: int, last: int = MAX_TEA
 
 
 def get_h2h_matches(client: APIClient, home_id: int, away_id: int, last: int = MAX_H2H_MATCHES) -> List[Dict[str, Any]]:
-    payload = client.get("fixtures/headtohead", {"h2h": f"{home_id}-{away_id}", "last": last})
+    # last=N must count finished meetings only: an upcoming return leg
+    # otherwise occupies a slot and shrinks the Campo H2H sample.
+    # Fall back to the unfiltered shape if the provider rejects/empties
+    # the status filter, so this can never empty a previously usable sample.
+    payload = client.get("fixtures/headtohead",
+                         {"h2h": f"{home_id}-{away_id}", "last": last, "status": "FT-AET-PEN"})
+    if not (payload or {}).get("response"):
+        fallback = client.get("fixtures/headtohead", {"h2h": f"{home_id}-{away_id}", "last": last})
+        if (fallback or {}).get("response"):
+            payload = fallback
     rows: List[Dict[str, Any]] = []
     for fixture_row in (payload or {}).get("response", []) or []:
         if not fixture_allowed(fixture_row, ()):
@@ -2018,10 +2107,18 @@ def _preserve_existing_match(
     preserved = json.loads(json.dumps(item))
     fixture = preserved.setdefault("fixture", {})
     if status_row:
-        status = ((status_row.get("fixture", {}) or {}).get("status", {}) or {})
+        provider_fixture = status_row.get("fixture", {}) or {}
+        status = provider_fixture.get("status", {}) or {}
         fixture["status_short"] = status.get("short")
         fixture["status_long"] = status.get("long")
         fixture["elapsed"] = status.get("elapsed")
+        # A rescheduled kickoff must replace the frozen meta, otherwise
+        # freshness/proximity windows keep firing at the old time.
+        reported = provider_fixture.get("date")
+        if reported and fixture.get("kickoff") and reported != fixture["kickoff"]:
+            fixture["kickoff_rescheduled_from"] = fixture["kickoff"]
+            fixture["kickoff"] = reported
+            fixture["fixture_updated_at"] = iso_now()
     from match_lifecycle import observed_live_state
     fixture["live"] = observed_live_state(status_row, iso_now(), fixture.get("live"))
     fixture["data_freshness"] = "preserved"
@@ -3276,6 +3373,11 @@ def scan_dates(client: APIClient, target_dates: Sequence[str], excluded_countrie
         "odds_extra_pages": getattr(client, "odds_extra_pages", 0),
         "odds_books_recovered": getattr(client, "odds_books_recovered", 0),
         "odds_pagination_incomplete": getattr(client, "odds_pagination_incomplete", 0),
+        "api_retries": getattr(client, "api_retries", 0),
+        "api_retry_skipped_deterministic": getattr(client, "api_retry_skipped_deterministic", 0),
+        "pagination_pages_fetched": getattr(client, "pagination_pages_fetched", 0),
+        "pagination_incomplete_generic": getattr(client, "pagination_incomplete_generic", 0),
+        "pagination_alerts": getattr(client, "pagination_alerts", []),
         "last_error": client.last_error,
         "total_api_fixtures": total_api_fixtures,
         "total_output_matches": total_matches,
@@ -3391,7 +3493,9 @@ def main() -> None:
     if os.getenv("ARAB_DEEP_ODDS_ENABLED", "1").lower() not in {"0", "false", "no"}:
         from odds_collection import OddsEnricher
         collection_state = read_json(DATA_DIR / "arab_quote_odds_collection.json", {})
-        limits = dict(max_calls=64, max_seconds=120) if args.fast else {}
+        limits = (dict(max_calls=max(64, min(1024, int(os.environ.get('ARAB_FAST_ODDS_BUDGET', '256')))),
+                       max_seconds=max(120, min(900, int(os.environ.get('ARAB_FAST_ODDS_SECONDS', '300')))))
+                  if args.fast else {})
         client.odds_enricher = OddsEnricher(client, collection_state, market_catalog=catalog.get('bets', []), **limits)
         client.odds_enricher.refresh_catalog()
     from history_cache import HistoryCache
