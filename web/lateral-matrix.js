@@ -1811,15 +1811,22 @@
    favorite.odd>1&&favorite.odd<=1.30&&Number.isFinite(home)&&Number.isFinite(away)&&home+away>0&&
    (favorite.side==='1'?home:away)<=.55*(home+away));
   const caution=gap?'<p class="mx-ranked-live" data-favorite-gap>Il mercato indica una netta favorita. I gol attesi non mostrano lo stesso vantaggio. Il totale gol resta incerto.</p>':'';
-  const ic=v.decision_paths?.interceptor, ip=ic?.pick;
+  const ic=v.decision_paths?.interceptor, ip=ic?.pick, compactNoBet=Boolean(ic&&!ip);
   const altLabel=a=>(a.display_level==='forte'?'Forte':a.display_level==='intercettata'?'Intercettata':'Osservata · non validata')+' '+a.label+' '+num(a.odd,2);
-  const interceptor=ip?'<section class="mx-interceptor" data-level="'+esc(ic.level)+'"><b>'+esc(ic.level==='forte'?'FORTE':ic.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+'</b> '+esc(ip.label)+' <strong>'+num(ip.odd,2)+'</strong> <span>Punteggio '+num(ip.score,1)+'</span><p>'+esc((ip.proofs||[]).join(' · ')||ip.reason||'')+'</p>'+(ic.alternatives?.length?'<small>Alternative: '+esc(ic.alternatives.map(altLabel).join(' · '))+'</small>':'')+'</section>':ic?'<section class="mx-interceptor" data-level="no_bet"><b>NO BET intercettore</b><p>'+esc(ic.no_bet_reason||'Prove insufficienti')+'</p>'+(ic.alternatives?.length?'<small>Alternative: '+esc(ic.alternatives.map(altLabel).join(' · '))+'</small>':'')+'</section>':'';
-  return live+caution+interceptor+'<ul class="mx-ranked-board" data-scan="'+esc(v.captured_at||'')+'" data-rates="'+esc(JSON.stringify(['ht','st','ft'].map(k=>[stats['home_'+k],stats['away_'+k]])))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
+  const altCard=a=>'<span class="mx-interceptor-alt"><small>'+esc(a.display_level==='forte'?'FORTE':a.display_level==='intercettata'?'INTERCETTATA':'OSSERVATA · NON VALIDATA')+'</small><span><b>'+esc(a.label)+'</b><strong>'+num(a.odd,2)+'</strong></span></span>';
+  const bestAlt=ic?.alternatives?.[0], missing=String(bestAlt?.missing_proof||'').split(':')[0];
+  const noBetCopy=bestAlt?'Migliore osservata <b>'+esc(bestAlt.label)+' @'+num(bestAlt.odd,2)+'</b>'+(missing?' · '+esc(missing):''):esc(String(ic?.no_bet_reason||'Prove insufficienti').replace(/^NO BET:\s*/,''));
+  const interceptor=ip?'<section class="mx-interceptor" data-level="'+esc(ic.level)+'"><b>'+esc(ic.level==='forte'?'FORTE':ic.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+'</b> '+esc(ip.label)+' <strong>'+num(ip.odd,2)+'</strong> <span>Punteggio '+num(ip.score,1)+'</span><p>'+esc((ip.proofs||[]).join(' · ')||ip.reason||'')+'</p>'+(ic.alternatives?.length?'<small>Alternative: '+esc(ic.alternatives.map(altLabel).join(' · '))+'</small>':'')+'</section>':ic?'<section class="mx-interceptor is-compact-nobet" data-level="no_bet" aria-label="Nessuna primaria validata"><span class="mx-nobet-badge">NO BET</span><span class="mx-nobet-copy"><b>Nessuna primaria validata</b><small>'+noBetCopy+'</small></span>'+(ic.alternatives?.length?'<span class="mx-interceptor-alts">'+ic.alternatives.slice(0,2).map(altCard).join('')+'</span>':'')+'</section>':'';
+  return live+caution+interceptor+'<ul class="mx-ranked-board'+(compactNoBet?' is-compact-nobet':'')+'" data-scan="'+esc(v.captured_at||'')+'" data-rates="'+esc(JSON.stringify(['ht','st','ft'].map(k=>[stats['home_'+k],stats['away_'+k]])))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
     const official=v.triad?.[role], noBet=official?.tier==='NO_BET';
     const saved=choices[role];
    const id=fid+'|'+role+'|'+(v.captured_at||''), index=Math.min(rankedPositions.get(id)||0,Math.max(0,saved.length-1));
     const header='<div class="mx-triad-heading"><b>'+esc(title)+'</b></div>'+
-     (noBet&&!inactive&&saved.length?'<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(official.no_bet_reason||official.motivation||'Nessuna scelta verificabile')+'</p>':'');
+     (noBet&&!inactive&&saved.length&&!compactNoBet?'<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(official.no_bet_reason||official.motivation||'Nessuna scelta verificabile')+'</p>':'');
+   if(compactNoBet&&!inactive&&(noBet||!saved.length)){
+    const study=saved[0];
+    return '<li class="mx-triad-compact-nobet" data-v7-slot="'+role+'" data-level="NO_BET"><b>'+esc(title)+'</b><span>'+(study?esc(title==='Colpaccio'?'Colpaccio studio ':'Studio ')+esc(study.label||study.market_id)+' @'+num(study.odd,2):'—')+'</span></li>';
+   }
    if(inactive||!saved.length)return '<li data-v7-slot="'+role+'" data-level="NO_BET">'+header+'<p><b>'+
     (inactive?'Gara '+esc(match.fixture.status_long||match.fixture.status_short):'NO BET')+'</b> · '+
     esc(inactive?'Proposte sospese':official?.no_bet_reason||official?.motivation||'Nessuna scelta verificabile')+'</p></li>';

@@ -80,14 +80,14 @@
   function showDecision(card,row,id,now){
     const board=card.querySelector('.mx-ranked-board[data-scan]');
     if(!board)return;
-    const d=row?.decision, current=card.querySelector('ul[data-dynamic]');
+    const d=row?.decision, current=card.querySelector('ul[data-dynamic]'), currentInterceptor=card.querySelector('[data-dynamic-interceptor]');
     const valid=d&&row.ko===Date.parse(board.dataset.ko)&&d.captured===board.dataset.scan&&
       now>=row.at&&now<row.ko&&now-row.at<=3600000&&(!scores[id]||['NS','TBD'].includes(scores[id].status));
     if(valid&&current?.dataset.dynamic===String(row.at))return;
     if(current){
       const archive=card.querySelector('[data-fast-archive]');
       if(archive){archive.before(board);archive.remove();}
-      current.remove();
+      current.remove();currentInterceptor?.remove();
       const badge=card.querySelector('[data-fast-level]');
       if(badge){badge.textContent=badge.dataset.fastLevel;delete badge.dataset.fastLevel;}
     }
@@ -101,18 +101,44 @@
     const element=(tag,text)=>{const el=root.document.createElement(tag);el.textContent=text;return el;};
     const fmt=n=>Number.isFinite(n)?n.toFixed(2).replace('.',','):'—';
     const time=n=>new Date(n).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'});
-    if(d.interceptor){const ip=d.interceptor.pick,sec=element('section','');sec.className='mx-interceptor';sec.dataset.level=d.interceptor.level;sec.dataset.dynamic=row.at;
-      sec.append(element('b',ip?(d.interceptor.level==='forte'?'FORTE':d.interceptor.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+' · '+ip.label+' · '+fmt(ip.odd)+' · Punteggio '+fmt(ip.score):'NO BET intercettore'));
-      sec.append(element('p',ip?(ip.proofs||[]).join(' · ')||ip.reason||'':d.interceptor.no_bet_reason||'Prove insufficienti'));
-      if(d.interceptor.alternatives?.length)sec.append(element('small','Alternative: '+d.interceptor.alternatives.map(a=>(a.display_level==='forte'?'Forte':a.display_level==='intercettata'?'Intercettata':'Osservata · non validata')+' '+a.label+' '+fmt(a.odd)).join(' · ')));
+    const compactNoBet=Boolean(d.interceptor&&!d.interceptor.pick);
+    if(d.interceptor){const ip=d.interceptor.pick,sec=element('section','');sec.className='mx-interceptor'+(compactNoBet?' is-compact-nobet':'');sec.dataset.level=d.interceptor.level;sec.dataset.dynamicInterceptor=row.at;
+      if(ip){
+        sec.append(element('b',(d.interceptor.level==='forte'?'FORTE':d.interceptor.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+' · '+ip.label+' · '+fmt(ip.odd)+' · Punteggio '+fmt(ip.score)));
+        sec.append(element('p',(ip.proofs||[]).join(' · ')||ip.reason||''));
+        if(d.interceptor.alternatives?.length)sec.append(element('small','Alternative: '+d.interceptor.alternatives.map(a=>(a.display_level==='forte'?'Forte':a.display_level==='intercettata'?'Intercettata':'Osservata · non validata')+' '+a.label+' '+fmt(a.odd)).join(' · ')));
+      }else{
+        sec.setAttribute('aria-label','Nessuna primaria validata');
+        const badge=element('span','NO BET');badge.className='mx-nobet-badge';
+        const copy=element('span','');copy.className='mx-nobet-copy';
+        const best=d.interceptor.alternatives?.[0], missing=String(best?.missing_proof||'').split(':')[0];
+        copy.append(element('b','Nessuna primaria validata'),element('small',best?'Migliore osservata '+best.label+' @'+fmt(best.odd)+(missing?' · '+missing:''):String(d.interceptor.no_bet_reason||'Prove insufficienti').replace(/^NO BET:\s*/,'')));
+        sec.append(badge,copy);
+        if(d.interceptor.alternatives?.length){
+          const alts=element('span','');alts.className='mx-interceptor-alts';
+          for(const a of d.interceptor.alternatives.slice(0,2)){
+            const cardAlt=element('span','');cardAlt.className='mx-interceptor-alt';
+            const rowAlt=element('span','');
+            rowAlt.append(element('b',a.label),element('strong',fmt(a.odd)));
+            cardAlt.append(element('small',a.display_level==='forte'?'FORTE':a.display_level==='intercettata'?'INTERCETTATA':'OSSERVATA · NON VALIDATA'),rowAlt);
+            alts.append(cardAlt);
+          }
+          sec.append(alts);
+        }
+      }
       board.before(sec);}
-    const list=element('ul','');list.className='mx-ranked-board';list.dataset.dynamic=row.at;
+    const list=element('ul','');list.className='mx-ranked-board'+(compactNoBet?' is-compact-nobet':'');list.dataset.dynamic=row.at;
     list.setAttribute('aria-label','Triade aggiornata');
     for(const [role,title] of Object.entries({most_probable:'Più probabile',recommended_alternative:'Consigliata',high_odds_shot:'Colpaccio'})){
       const q=d.current[role], c=d.changes.find(x=>x.role===role), prev=c?.previous;
       const li=element('li','');li.dataset.level=q?.tier||'NO_BET';
       const add=(tag,text)=>{const el=element(tag,text);el.style.gridColumn='1 / -1';li.append(el);return el;};
       const options=q?[q,...(d.alternatives?.[role]||[])].slice(0,3):[];
+      if(compactNoBet&&(!q||q.tier==='NO_BET')){
+        li.className='mx-triad-compact-nobet';
+        li.append(element('b',title),element('span',q?(title==='Colpaccio'?'Colpaccio studio ':'Studio ')+q.label+' @'+fmt(q.odd):'—'));
+        list.append(li);continue;
+      }
       const titleEl=add('b',title), state=add('small','');
       let index=0, counter;
       if(options.length>1){

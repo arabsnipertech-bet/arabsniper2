@@ -47,6 +47,16 @@ assert.equal(matrixCssSrc,'/lateral-matrix.css?v='+matrixCssHash,'Conditional co
 const liveHash=createHash('sha256').update(fs.readFileSync('web/live-scores.js')).digest('hex').slice(0,12);
 assert(releaseHtml.includes('/live-scores.js?v='+liveHash),'Half-time overlay changes need a new live bundle URL');
 assert.match(fs.readFileSync('web/_headers','utf8'),/\/lateral-matrix\.js\n\s+Cache-Control: no-cache, must-revalidate/);
+const matrixJs=fs.readFileSync('web/lateral-matrix.js','utf8'),liveJs=fs.readFileSync('web/live-scores.js','utf8'),matrixCss=fs.readFileSync('web/lateral-matrix.css','utf8');
+for(const src of [matrixJs,liveJs]){
+ assert.match(src,/is-compact-nobet/);
+ assert.match(src,/Nessuna primaria validata/);
+ assert.match(src,/mx-interceptor-alt/);
+ assert.match(src,/mx-triad-compact-nobet/);
+ assert(!src.includes('NO BET intercettore'),'Compact NO BET must not restore the large yellow heading');
+}
+assert.match(matrixCss,/\.mx-interceptor\.is-compact-nobet\{[^}]*border-left:4px solid #64748b/);
+assert.match(matrixCss,/@media\(max-width:700px\)/);
 const rows=[{id:'a',family:'totals',period:'ft',spec:{kind:'total',period:'ft',side:'over',line:2.5},category:'mature',market_behavior:'convergence',ev_pct:12,ev_low_pct:5,quote_status:'recent',quality:'supported'},
  {id:'b',family:'asian',period:'ht',spec:{kind:'asian_total',period:'ht',side:'over',line:1.25},category:'contrarian',market_behavior:'divergence',ev_pct:30,ev_low_pct:20,quote_status:'recent',quality:'supported'},
  {id:'c',family:'btts',period:'ht',spec:{kind:'btts',period:'ht',side:'yes'},category:'no_quote',quote_status:'missing'}];
