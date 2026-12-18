@@ -37,7 +37,7 @@ function missingProof(key,score,q,priceSupport){
 export function scoreInterceptor(q){
  const key=interceptorKey(q.spec);if(!key)return null;
  const[label,lo,hi,strongOnly,priority]=INTERCEPTOR[key];
- const base={market:key,label,odd:q.odd,priority,proofs:[]};
+ const base={market:key,label,odd:q.odd,priority,proofs:[],probability:Number.isFinite(q.field)&&q.field>=0&&q.field<=1?q.field:Number.isFinite(q.probability)?q.probability:null,campo:Number.isFinite(q.field)?q.field:null,fair:q.fair,movement_pp:Number.isFinite(q.delta)?q.delta*100:null};
  if(!(q.odd>=lo&&q.odd<=hi))return{...base,score:0,level:'no_bet',eligible:false,reason:'Quota fuori fascia '+label};
  if(q.margin>.08)return{...base,score:0,level:'no_bet',eligible:false,reason:'Aggio sopra 8%'};
  const move=Number.isFinite(q.delta)?q.delta*100:null;

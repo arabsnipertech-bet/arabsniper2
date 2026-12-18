@@ -853,8 +853,12 @@ for(const status of ['HT','2H','FT']){
 const lambdaHtml=api.lambdaSummary({home_ht:.8,away_ht:.5,home_st:1,away_st:.6,home_ft:1.8,away_ft:1.1});
 assert.match(lambdaHtml,/λ PT<\/b> Casa 0,80 · Trasferta 0,50 · Totale 1,30/);
 assert.match(lambdaHtml,/λ FT<\/b> Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
+assert.match(lambdaHtml,/λ ST<\/b> Casa 1,00 · Trasferta 0,60 · Totale 1,60/);
 assert(!lambdaHtml.includes('2T'));
+assert.match(api.matchTags({home_ht:.9,away_ht:.6,home_st:1.1,away_st:.7,home_ft:2,away_ft:1.3},{movement_pp:.7}),/Aperta[\s\S]*Ritmo PT alto[\s\S]*Mercato in movimento/);
+assert.match(api.matchTags({home_ht:.4,away_ht:.3,home_st:.6,away_st:.4,home_ft:1,away_ft:.7},{}),/Chiusa[\s\S]*PT chiuso/);
+assert.match(api.lambdaSummary({}),/λ PT[\s\S]*λ ST[\s\S]*λ FT/);
 assert.match(api.lambdaSummary({home_ht:.8,away_ht:.5,home_st:1,away_st:.6}),/λ FT<\/b> Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
 assert.match(api.lambdaSummary({home_ft:1.8,away_ft:1.1,home_st:1,away_st:.6}),/λ PT<\/b> Casa 0,80 · Trasferta 0,50 · Totale 1,30/);
-assert.equal(api.lambdaSummary({}),'');
+
 assert.match(api.lambdaSummary({home_ht:.8}),/Trasferta — · Totale —/);
