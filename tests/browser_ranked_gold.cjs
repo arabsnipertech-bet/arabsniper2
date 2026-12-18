@@ -99,7 +99,7 @@ async function run(){
     if(count>1){
      const height=await slot.evaluate(el=>el.clientHeight);
      assert.match(await next.innerText(),/2ª scelta/);await next.click();
-     assert.match(await panes.innerText(),/GG FT.*Convergenza.*entrambe le squadre a segno.*Gol attesi in partita · casa 1,80 · ospiti 1,10.*EV neutro/s);
+     assert.match(await panes.innerText(),/GG FT.*Convergenza.*entrambe le squadre a segno.*λ PT Casa 0,80 · Trasferta 0,50 · Totale 1,30.*λ FT Casa 1,80 · Trasferta 1,10 · Totale 2,90.*EV neutro/s);
      assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'59,0%');
      assert.equal(await panes.getByText('✕ PERSA').evaluate(el=>getComputedStyle(el).color),'rgb(255, 160, 160)');
      assert.equal(await slot.evaluate(el=>el.clientHeight),height);
