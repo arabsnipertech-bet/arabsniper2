@@ -848,3 +848,13 @@ for(const status of ['HT','2H','FT']){
  assert.equal(api.triadSettlement(match,{kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5}),'lost');
 }
 
+
+// Gold proposal lambda: PT and FT, home/away/total, derived only from coherent halves.
+const lambdaHtml=api.lambdaSummary({home_ht:.8,away_ht:.5,home_st:1,away_st:.6,home_ft:1.8,away_ft:1.1});
+assert.match(lambdaHtml,/λ PT<\/b> Casa 0,80 · Trasferta 0,50 · Totale 1,30/);
+assert.match(lambdaHtml,/λ FT<\/b> Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
+assert(!lambdaHtml.includes('2T'));
+assert.match(api.lambdaSummary({home_ht:.8,away_ht:.5,home_st:1,away_st:.6}),/λ FT<\/b> Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
+assert.match(api.lambdaSummary({home_ft:1.8,away_ft:1.1,home_st:1,away_st:.6}),/λ PT<\/b> Casa 0,80 · Trasferta 0,50 · Totale 1,30/);
+assert.equal(api.lambdaSummary({}),'');
+assert.match(api.lambdaSummary({home_ht:.8}),/Trasferta — · Totale —/);

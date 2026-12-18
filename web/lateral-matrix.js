@@ -1798,6 +1798,19 @@
   });
   return Object.fromEntries(roles.map((r,i)=>[r,groups[i]]));
  }
+
+ function lambdaSummary(stats={}){
+  const value=x=>Number.isFinite(x)&&x>=0?x:null;
+  const derive=(full,first,second)=>value(full)??(value(first)!==null&&value(second)!==null?first+second:null);
+  const first=(period,full,second)=>value(period)??(value(full)!==null&&value(second)!==null&&full>=second?full-second:null);
+  const homePt=first(stats.home_ht,stats.home_ft,stats.home_st);
+  const awayPt=first(stats.away_ht,stats.away_ft,stats.away_st);
+  const homeFt=derive(stats.home_ft,homePt,stats.home_st);
+  const awayFt=derive(stats.away_ft,awayPt,stats.away_st);
+  const row=(label,home,away)=>'<span><b>λ '+label+'</b> Casa '+num(home,2)+' · Trasferta '+num(away,2)+' · Totale '+(home!==null&&away!==null?num(home+away,2):'—')+'</span>';
+  if(homePt===null&&awayPt===null&&homeFt===null&&awayFt===null)return '';
+  return '<p class="mx-choice-goals mx-lambda-summary" aria-label="Lambda primo tempo e finale">'+row('PT',homePt,awayPt)+row('FT',homeFt,awayFt)+'</p>';
+ }
  function rankedBoard(view,match){
   const v=view.v7||{}, fid=String(match?.fixture?.fixture_id||v.fixture_id||'');
   const inactive=INACTIVE.includes(match?.fixture?.status_short), stats=v.statistics||{};
@@ -1851,18 +1864,14 @@
     const basis=s.decision_origin||explanation.decision_origin;
     const origin={PREVALENZA_MERCATO:'Mercato',PREVALENZA_CAMPO:'Campo',CONVERGENZA_AB:'Convergenza',STUDIO:'Studio'}[basis]||'Studio';
     const shortView=typeof document!=='undefined'&&document.body?.classList?.contains('gold-snella');
-    const lambda=shortView?[['PT','ht'],['2T','st'],['FT','ft']].map(([name,key])=>{
-     const h=stats['home_'+key],a=stats['away_'+key];
-     return Number.isFinite(h)&&Number.isFinite(a)?name+' '+num(h+a,2):'';
-    }).filter(Boolean):[];
-    if(shortView&&Number.isFinite(home)&&Number.isFinite(away))lambda.push('Casa '+num(home,2),'Trasferta '+num(away,2));
+    const lambdaHtml=lambdaSummary(stats);
     const why=[rankedReason(spec,basis,explanation,priced),explanation.independent_tracks?.scenario_note].filter(Boolean).join(' '), technical=explanation.selection_reason||s.motivation;
     const fair=s.fair??rec.fair, label=s.label||rec.label||'Scelta prematch';
     return '<div class="mx-ranked-pane" data-choice-pane="'+i+'"'+(i!==index?' hidden inert':'')+'>'+
      '<div class="mx-triad-market"><b>'+esc(label)+'</b><strong>'+(priced?num(s.odd,2):'Quota non confermata')+'</strong></div>'+
      (noBet||s.playable===false?'<small class="mx-ranked-study">Alternativa di studio</small>':'')+
      rankedProbability(s.probability??rec.calibrated,label)+rankedValidation(s,rec,gap)+
-     (shortView?'':'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>')+(lambda.length?'<p class="mx-choice-goals">λ '+esc(lambda.join(' · '))+'</p>':goals?'<p class="mx-choice-goals">'+esc(goals)+'</p>':'')+
+     (shortView?'':'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>')+(lambdaHtml||(goals?'<p class="mx-choice-goals">'+esc(goals)+'</p>':''))+
      '<details><summary data-value-state="'+(ev===null?'unknown':ev>0?'positive':ev<0?'negative':'neutral')+'">'+
      esc(value)+(shortView?' · Perché':'')+'</summary>'+(shortView?'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>':'')+'<small>'+esc(s.tier||'')+' · P fair '+v7Estimate(fair)+' · 1/Q '+v7Estimate(priced?1/s.odd:null)+
       ' · Campo '+v7Estimate(rec.statistics??explanation.independent_tracks?.field?.probability)+
@@ -2358,7 +2367,7 @@
   h.onchange=e=>{const fid=e.target.dataset?.mxInlineInstrument;if(fid!==undefined){inlineInstruments.set(fid,e.target.value||null);const m=(payload.matches||[]).find(x=>String(x.fixture?.fixture_id)===fid);if(m){e.target.closest('.mx-cockpit').outerHTML=cockpit(m,helpers,true);[...h.querySelectorAll('[data-mx-inline-instrument]')].find(x=>x.dataset.mxInlineInstrument===fid)?.focus();}return;}const key=e.target.dataset?.mxFilter;if(key&&key in state){state[key]=e.target.value;render(payload,host,helpers);}};
   updateModal();
  }
- const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,esc};
+ const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,lambdaSummary,esc};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.ArabMatrix=api;
 })(typeof window!=='undefined'?window:globalThis);
