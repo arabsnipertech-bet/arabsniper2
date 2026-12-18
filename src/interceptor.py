@@ -2,7 +2,7 @@
 import json
 from v7_probability import finite
 
-POLICY='INTERCEPTOR_WEEKEND_BALANCED_20261218_V3'
+POLICY='INTERCEPTOR_WEEKEND_BALANCED_20261218_V4'
 # key -> (label, lo, hi, strong_only, priority)
 MARKETS={
  'over15_ht':('Over 1,5 PT',2.00,2.99,False,0),
@@ -25,6 +25,8 @@ def market_key(spec):
 def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support):
     if key in ('gg_ht','over25_ht') and score<2.5:
         return 'manca la prova forte: questo mercato entra solo come Forte'
+    if key=='away_ft':
+        return 'manca doppia validazione 2 FT'
     if key=='over25_ft' and score<4:
         return 'Over 2,5 FT secondario: Forte solo eccezionale con punteggio 4 e cancelli'
     if finite(campo) and finite(fair):
@@ -107,8 +109,13 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     forte_threshold=4 if key=='over25_ft' else 2.5
     forte_gate=bool(score>=forte_threshold and independent and market_real
                     and not (extreme_campo and not movement_support))
+    # V4: 2 FT is a Colpaccio and needs true double validation to be
+    # Intercettata; one proof or extreme Campo alone stays Osservata.
+    away_gate=bool(key=='away_ft' and score>=2 and independent and market_real
+                   and campo_diff is not None and 0<=campo_diff<=10)
     if forte_gate:level='forte'
-    elif score>=1.5 and not strong_only:level='intercettata'
+    elif key=='away_ft' and away_gate:level='intercettata'
+    elif key!='away_ft' and score>=1.5 and not strong_only:level='intercettata'
     elif score>=1:level='osservata'
     else:level='no_bet'
     missing=_missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support)
@@ -121,7 +128,7 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
                       'steam':bool(steam),'steam_support':steam_support,
                       'movement_support':movement_support,'convergence':convergence,
                       'extreme_campo':extreme_campo,'market_real':market_real,
-                      'independent_families':len(families),'forte_gate':forte_gate}}
+                      'independent_families':len(families),'forte_gate':forte_gate,'away_gate':away_gate}}
 
 def _alternative(candidate):
     alt=dict(candidate)
@@ -136,9 +143,11 @@ def _rank(candidate):
     # secondary can be the pick only when it is Forte through the gates;
     # otherwise it stays an alternative/context line.
     secondary=candidate['market']=='over25_ft'
+    demoted_away=candidate['market']=='away_ft' and candidate['level']=='osservata'
     if candidate['level']=='forte':tier=0
     elif not secondary and candidate['level']=='intercettata':tier=1
-    elif not secondary and candidate['level']=='osservata':tier=2
+    elif not secondary and not demoted_away and candidate['level']=='osservata' and candidate['score']>=1:tier=2
+    elif demoted_away:tier=2.5
     elif secondary and candidate['level'] in ('intercettata','osservata'):tier=3
     elif not secondary:tier=4
     else:tier=5
@@ -149,7 +158,7 @@ def intercept(candidates, missing_markets=None):
     valid=[c for c in candidates if c]
     ranked=sorted(valid,key=_rank)
     eligible=[c for c in ranked if c.get('eligible')]
-    chosen=next((c for c in eligible if _rank(c)[0]<=2),None)
+    chosen=next((c for c in eligible if _rank(c)[0]<=2.5),None)
     alternatives=[_alternative(c) for c in eligible if c is not chosen][:2]
     if not chosen:
         if eligible:
