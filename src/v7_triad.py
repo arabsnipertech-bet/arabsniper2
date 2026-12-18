@@ -262,7 +262,7 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         arb=two_engines.assess(row,event,evidence,campo,'STUDIO')
         c=interceptor.score_candidate(spec,row.get('odd'),row.get('fair'),row.get('statistics'),
             margin_pct=evidence.get('margin_pct'),movement_pp=evidence.get('movement_pp'),
-            steam=bool(arb.get('steam_confirmed')))
+            steam=bool(arb.get('steam_confirmed')),pt_context=field.get('pt_volatility'))
         if c: c.update(market_id=key,event=event)
         cands.append(c)
     priced_primary={c['market'] for c in cands if c and finite(c.get('odd'))}

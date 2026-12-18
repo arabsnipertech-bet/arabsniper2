@@ -105,7 +105,7 @@
     if(d.interceptor){const ip=d.interceptor.pick,sec=element('section','');sec.className='mx-interceptor'+(compactNoBet?' is-compact-nobet':'');sec.dataset.level=d.interceptor.level;sec.dataset.dynamicInterceptor=row.at;
       if(ip){
         sec.append(element('b',(d.interceptor.level==='forte'?'FORTE':d.interceptor.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+' · '+ip.label+' · '+fmt(ip.odd)+' · Punteggio '+fmt(ip.score)));
-        sec.append(element('p',(ip.proofs||[]).join(' · ')||ip.reason||''));
+        sec.append(element('p',((ip.tags||[]).includes('PT Volatilità')?'PT Volatilità · ':'')+((ip.proofs||[]).join(' · ')||ip.reason||'')));
         if(d.interceptor.alternatives?.length)sec.append(element('small','Alternative: '+d.interceptor.alternatives.map(a=>(a.display_level==='forte'?'Forte':a.display_level==='intercettata'?'Intercettata':'Osservata · non validata')+' '+a.label+' '+fmt(a.odd)).join(' · ')));
       }else{
         sec.setAttribute('aria-label','Nessuna primaria validata');
@@ -120,7 +120,7 @@
             const cardAlt=element('span','');cardAlt.className='mx-interceptor-alt';
             const rowAlt=element('span','');
             rowAlt.append(element('b',a.label),element('strong',fmt(a.odd)));
-            cardAlt.append(element('small',a.display_level==='forte'?'FORTE':a.display_level==='intercettata'?'INTERCETTATA':'OSSERVATA · NON VALIDATA'),rowAlt);
+            cardAlt.append(element('small',(a.display_level==='forte'?'FORTE':a.display_level==='intercettata'?'INTERCETTATA':'OSSERVATA · NON VALIDATA')+((a.tags||[]).includes('PT Volatilità')?' · PT Volatilità':'')),rowAlt);
             alts.append(cardAlt);
           }
           sec.append(alts);

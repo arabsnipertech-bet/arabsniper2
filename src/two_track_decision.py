@@ -66,6 +66,8 @@ def build_field_verdict(profiles):
     required = ('home_ht', 'away_ht', 'home_st', 'away_st', 'home_ft', 'away_ft')
     if not all(finite(rates.get(k)) and rates[k] >= 0 for k in required):
         result = {'verdict': NO_DATA, 'basis': 'historical_without_peak', 'lambdas': rates}
+        from interceptor import pt_volatility_context
+        result['pt_volatility'] = pt_volatility_context(profiles, None)
         result['accreditation'] = accredit_field(result, profiles)
         return result
     pt_home, pt_away = rates['home_ht'], rates['away_ht']
@@ -93,6 +95,8 @@ def build_field_verdict(profiles):
               'weaker_side_lambda': weaker, 'symmetry_pt': symmetry,
               'pt_share': share, 'field_winner': winner,
               'winner_margin': abs(ft_home - ft_away)}
+    from interceptor import pt_volatility_context
+    result['pt_volatility'] = pt_volatility_context(profiles, pt)
     result['accreditation'] = accredit_field(result, profiles)
     return result
 

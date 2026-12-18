@@ -109,13 +109,15 @@ def proximity_watch(matches, now):
                                bet=q.get('bet_id'),
                                probability=prob if isinstance(prob, (int, float)) and 0 < prob < 1 else None,
                                label=rec.get('label') or label, primary_watch=True))
+        pt_context=((v.get('decision_paths') or {}).get('field') or {}).get('pt_volatility')
         keys = sorted({p['market'] for p in prices})
         for p in prices:
             rec = markets.get(p['market']) or {}
             proof = rec.get('selected_qualification') or {}
             margin = proof.get('pattern_hit_margin_pp') or 0
             sample = proof.get('pattern_sample_n') or 0
-            p.update(history_support=margin * sample / (sample + 20), field=rec.get('statistics') if rec.get('statistics') is not None else p.get('field'),
+            steam=any(((rank.get('two_engines') or {}).get('steam_confirmed')) for rank in (rec.get('triad_rank') or {}).values())
+            p.update(pt_volatility=pt_context, steam=bool(steam), history_support=margin * sample / (sample + 20), field=rec.get('statistics') if rec.get('statistics') is not None else p.get('field'),
                      conflict=bool(rec.get('opposite_conflict_flag')), index=keys.index(p['market']),
                      excluded=[i for i,k in enumerate(keys) if k == p['market'] or not compatible_events(tuple(sorted((k,p['market']))))])
         if prices:

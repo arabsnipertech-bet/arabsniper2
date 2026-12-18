@@ -20,12 +20,26 @@ export function interceptorKey(spec){const{kind,period,side,line}=spec;
  if(kind==='total'&&side==='over'&&period==='ft'&&line===2.5)return'over25_ft';
  if(kind==='btts'&&period==='ht'&&side==='yes')return'gg_ht';
  if(kind==='result'&&period==='ft'&&side==='2')return'away_ft';return null;}
-function missingProof(key,score,q,priceSupport){
+const PT_MARKETS=new Set(['over15_ht','gg_ht','over25_ht']);
+function ptVolatility(key,q){
+ if(!PT_MARKETS.has(key)||!q.pt_volatility)return null;
+ const c=q.pt_volatility,floor=key==='over25_ht'?1.2:.9;
+ const edge=Number.isFinite(q.fair)&&Number.isFinite(q.odd)?q.fair*q.odd:null;
+ const active=!!(c.both_drought&&(c.peak_teams||0)>=1&&edge!==null&&edge>=.95&&Number.isFinite(c.lambda_pt)&&c.lambda_pt>=floor);
+ return{active,strong:active&&c.peak_teams===2,both_drought:!!c.both_drought,peak_teams:c.peak_teams??null,
+  lambda_pt:Number.isFinite(c.lambda_pt)?c.lambda_pt:null,lambda_floor:floor,price_edge:edge,home:c.home||null,away:c.away||null};}
+function missingProof(key,score,q,priceSupport,ptVol=null){
  if(['gg_ht','over25_ht'].includes(key)&&score<2.5)return'manca la prova forte: questo mercato entra solo come Forte';
  if(key==='away_ft')return'manca doppia validazione 2 FT';
  if(key==='over25_ft'&&score<4)return'Over 2,5 FT secondario: Forte solo eccezionale con punteggio 4 e cancelli';
+ if(PT_MARKETS.has(key)&&!ptVol?.active){
+  if(!ptVol)return'manca PT Volatilità: digiuno PT e storia prolifica non verificabili';
+  if(!ptVol.both_drought)return'manca PT Volatilità: entrambe digiuno PT';
+  if(!ptVol.peak_teams)return'manca PT Volatilità: storia prolifica/picco';
+  if(ptVol.price_edge===null||ptVol.price_edge<.95)return'manca PT Volatilità: prezzo fair×quota sotto 0,95';
+  return'manca PT Volatilità: lambda PT sotto soglia minima';}
  if(Number.isFinite(q.field)&&Number.isFinite(q.fair)){const diff=100*(q.field-q.fair);
-  if(diff>=2&&diff<5&&['over15_ht','away_ft','over25_ht','over25_ft'].includes(key))return'statistica in zona trappola +2..+5 sopra il fair';
+  if(diff>=2&&diff<5&&['away_ft','over25_ft'].includes(key))return'statistica in zona trappola +2..+5 sopra il fair';
   if(diff<0)return'statistica sotto il fair';}
  if(!priceSupport){
   if(q.margin>.05)return'prezzo non abbastanza vicino al fair: aggio sopra 5%';
@@ -37,7 +51,7 @@ function missingProof(key,score,q,priceSupport){
 export function scoreInterceptor(q){
  const key=interceptorKey(q.spec);if(!key)return null;
  const[label,lo,hi,strongOnly,priority]=INTERCEPTOR[key];
- const base={market:key,label,odd:q.odd,priority,proofs:[],probability:Number.isFinite(q.field)&&q.field>=0&&q.field<=1?q.field:Number.isFinite(q.probability)?q.probability:null,campo:Number.isFinite(q.field)?q.field:null,fair:q.fair,movement_pp:Number.isFinite(q.delta)?q.delta*100:null};
+ const base={market:key,label,odd:q.odd,priority,proofs:[],probability:Number.isFinite(q.field)&&q.field>=0&&q.field<=1?q.field:Number.isFinite(q.probability)?q.probability:null,campo:Number.isFinite(q.field)?q.field:null,fair:q.fair,movement_pp:Number.isFinite(q.delta)?q.delta*100:null,tags:[]};
  if(!(q.odd>=lo&&q.odd<=hi))return{...base,score:0,level:'no_bet',eligible:false,reason:'Quota fuori fascia '+label};
  if(q.margin>.08)return{...base,score:0,level:'no_bet',eligible:false,reason:'Aggio sopra 8%'};
  const move=Number.isFinite(q.delta)?q.delta*100:null;
@@ -48,34 +62,38 @@ export function scoreInterceptor(q){
  if(steamSupport){score+=1;proofs.push('Steam favorita vulnerabile (supporto)');families.add('steam');}
  const priceSupport=Number.isFinite(q.fair)&&Number.isFinite(q.margin)&&q.margin<=.05&&q.fair*q.odd>=.95&&(move===null||move>=-.2);
  if(priceSupport){score+=1;proofs.push('Prezzo vicino al fair, aggio basso');families.add('market_price');}
- if(campoDiff!==null){const diff=campoDiff;
+ const ptVol=ptVolatility(key,q);
+ if(ptVol?.active){score+=ptVol.strong?2:1.5;
+  proofs.push(ptVol.strong?'PT Volatilità forte: entrambe digiuno PT e storia prolifica':'PT Volatilità: entrambe digiuno PT, storia prolifica');
+  families.add('pt_volatility');}
+ if(campoDiff!==null&&!PT_MARKETS.has(key)){const diff=campoDiff;
   if(diff>=5&&diff<=10){score+=1.5;proofs.push('Campo forte +5..+10');families.add('campo');}
   else if(diff>10){score+=.5;proofs.push('Campo estremo oltre +10 da verificare');}
   else if(diff>=0){score+=.5;proofs.push('Campo sopra fair');}
-  if(diff>=2&&diff<5&&['over15_ht','away_ft','over25_ht','over25_ft'].includes(key)){score-=2;proofs.push('Trappola Campo +2..+5');}}
+  if(diff>=2&&diff<5&&['away_ft','over25_ft'].includes(key)){score-=2;proofs.push('Trappola Campo +2..+5');}}
  const movementSupport=move!==null&&move>=.5;
  if(movementSupport){score+=.5;proofs.push('Movimento vero a favore');families.add('market_movement');}
- const convergence=movementSupport&&campoDiff!==null&&campoDiff>=0;
+ const convergence=!PT_MARKETS.has(key)&&movementSupport&&campoDiff!==null&&campoDiff>=0;
  if(convergence)proofs.push('Convergenza mercato/statistiche (registrata)');
- const marketReal=priceSupport||movementSupport,extremeCampo=campoDiff!==null&&campoDiff>10;
+ const marketReal=priceSupport||movementSupport,extremeCampo=!PT_MARKETS.has(key)&&campoDiff!==null&&campoDiff>10;
  const forteGate=score>=(key==='over25_ft'?4:2.5)&&families.size>=2&&marketReal&&!(extremeCampo&&!movementSupport);
  const awayGate=key==='away_ft'&&score>=2&&families.size>=2&&marketReal&&campoDiff!==null&&campoDiff>=0&&campoDiff<=10;
  const level=forteGate?'forte':key==='away_ft'?(awayGate?'intercettata':score>=1?'osservata':'no_bet'):score>=1.5&&!strongOnly?'intercettata':score>=1?'osservata':'no_bet';
- const missing=missingProof(key,score,q,priceSupport);
- return{...base,score,level,proofs,eligible:true,price_support:priceSupport,missing_proof:missing,
-  shadow:{policy:'INTERCEPTOR_WEEKEND_BALANCED_20261218_V4',families:[...families].sort(),campo_diff_pp:campoDiff,steam:!!q.steam,steam_support:steamSupport,movement_support:movementSupport,convergence,extreme_campo:extremeCampo,market_real:marketReal,independent_families:families.size,forte_gate:forteGate,away_gate:awayGate},
+ const missing=missingProof(key,score,q,priceSupport,ptVol);
+ return{...base,score,level,proofs,eligible:true,price_support:priceSupport,missing_proof:missing,tags:ptVol?.active?['PT Volatilità']:[],pt_volatility:ptVol,
+  shadow:{policy:'INTERCEPTOR_PT_VOLATILITY_20261218_V5',families:[...families].sort(),campo_diff_pp:campoDiff,steam:!!q.steam,steam_support:steamSupport,movement_support:movementSupport,convergence,extreme_campo:extremeCampo,market_real:marketReal,independent_families:families.size,forte_gate:forteGate,away_gate:awayGate,pt_volatility:ptVol},
   reason:level==='osservata'?'Osservata, non validata: '+missing:level==='no_bet'?'Prove insufficienti: '+missing:null};
 }
 function interceptorRank(c){
  const secondary=c.market==='over25_ft';
  const demotedAway=c.market==='away_ft'&&c.level==='osservata';
  const tier=c.level==='forte'?0:!secondary&&c.level==='intercettata'?1:!secondary&&!demotedAway&&c.level==='osservata'&&c.score>=1?2:demotedAway?2.5:secondary&&['intercettata','osservata'].includes(c.level)?3:!secondary?4:5;
- return[tier,-c.score,-c.proofs.length,c.priority];
+ return[tier,c.pt_volatility?.strong?0:c.pt_volatility?.active?1:2,-c.score,-c.proofs.length,c.priority];
 }
 export function interceptChoices(choices){
  const ranked=choices.map(scoreInterceptor).filter(Boolean).sort((a,b)=>{
   const x=interceptorRank(a),y=interceptorRank(b);
-  return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]||x[3]-y[3];});
+  return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]||x[3]-y[3]||x[4]-y[4];});
  const eligible=ranked.filter(c=>c.eligible);
  const pick=eligible.find(c=>interceptorRank(c)[0]<=2.5)||null;
  const alternatives=eligible.filter(c=>c!==pick).slice(0,2).map(c=>({...c,
@@ -87,9 +105,9 @@ export function interceptChoices(choices){
   const reason=best?`NO BET: miglior primario ${best.label} @${best.odd.toFixed(2)} punteggio ${best.score.toFixed(1)}; ${best.missing_proof||'prove insufficienti'}`
    :ranked.length?`NO BET: nessun primario in fascia; più vicino ${[...ranked].sort((a,b)=>a.priority-b.priority)[0].label} @${[...ranked].sort((a,b)=>a.priority-b.priority)[0].odd.toFixed(2)}, ${[...ranked].sort((a,b)=>a.priority-b.priority)[0].reason.toLowerCase()}`
    :'NO BET: nessun mercato primario in fascia';
-  return{policy:'INTERCEPTOR_WEEKEND_BALANCED_20261218_V4',level:'no_bet',pick:null,alternatives,no_bet_reason:reason};
+  return{policy:'INTERCEPTOR_PT_VOLATILITY_20261218_V5',level:'no_bet',pick:null,alternatives,candidates:eligible,no_bet_reason:reason};
  }
- return{policy:'INTERCEPTOR_WEEKEND_BALANCED_20261218_V4',level:pick.level,pick,alternatives,no_bet_reason:null};
+ return{policy:'INTERCEPTOR_PT_VOLATILITY_20261218_V5',level:pick.level,pick,alternatives,candidates:eligible,no_bet_reason:null};
 }
 export function decide(g,choices,old,at,slot){
  const prev=old?.current||g.initial, pool=[];

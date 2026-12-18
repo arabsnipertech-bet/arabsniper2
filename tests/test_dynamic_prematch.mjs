@@ -72,18 +72,23 @@ test('interceptor price support, alternatives and clean triad parity',()=>{
  const ajax=scoreInterceptor({spec:q.spec,odd:2.3,fair:.44,field:.222,margin:.0521,delta:.0178,steam:true});
  assert.equal(ajax.level,'no_bet');assert.equal(ajax.shadow.steam_support,false);
  const good=scoreInterceptor({...q,field:.47,delta:.006});
- assert.equal(good.level,'forte');assert.equal(good.shadow.forte_gate,true);
+ assert.equal(good.level,'intercettata');assert.equal(good.shadow.forte_gate,false);
  const r=interceptChoices([q,{spec:{kind:'btts',period:'ht',side:'yes'},odd:4.5,fair:.2,field:.19,margin:.07,delta:0},
   {spec:{kind:'result',period:'ft',side:'2'},odd:3.5,fair:.25,field:.24,margin:.07,delta:0}]);
  assert.equal(r.alternatives.length,2);
  assert.ok(r.alternatives.every(x=>x.display_level==='osservata'&&!x.validated));
  const gated=scoreInterceptor({...q,field:.47});
- assert.equal(gated.score,2.5);assert.equal(gated.level,'forte');
+ assert.equal(gated.score,1);assert.equal(gated.level,'osservata');
  const secondary={spec:{kind:'total',period:'ft',side:'over',line:2.5},odd:2.4,fair:.4,field:.47,margin:.07,delta:0};
  const primary={...q,field:.41,delta:.006};
  const ranked=interceptChoices([secondary,primary]);
  assert.equal(ranked.pick.market,'over15_ht');assert.equal(ranked.alternatives[0].market,'over25_ft');
  assert.equal(interceptChoices([secondary]).level,'no_bet');
+ const ptCtx={both_drought:true,peak_teams:2,lambda_pt:1.05,home:{drought:1,peak:true},away:{drought:1,peak:true}};
+ const vol=scoreInterceptor({...q,odd:2.54,fair:.39,field:.36,pt_volatility:ptCtx});
+ assert.equal(vol.level,'forte');assert.deepEqual(vol.tags,['PT Volatilità']);assert.equal(vol.pt_volatility.strong,true);
+ const volBase=scoreInterceptor({...q,odd:2.52,fair:.39,field:.36,margin:.07,pt_volatility:{...ptCtx,peak_teams:1}});
+ assert.equal(volBase.level,'intercettata');
  // V4 parity: 2 FT needs double validation; demoted below primary Osservata >=1.
  const awaySpec={kind:'result',period:'ft',side:'2'};
  const demoted=scoreInterceptor({spec:awaySpec,odd:3.5,fair:.25,field:.32,margin:.07,delta:0});
@@ -95,7 +100,7 @@ test('interceptor price support, alternatives and clean triad parity',()=>{
  const demotedRank=interceptChoices([{spec:awaySpec,odd:4.28,fair:.22,field:.32,margin:.07,delta:0},
   {spec:q.spec,odd:2.4,fair:.40,field:.38,margin:.04,delta:0}]);
  assert.equal(demotedRank.pick.market,'over15_ht');
- assert.equal(demotedRank.policy,'INTERCEPTOR_WEEKEND_BALANCED_20261218_V4');
+ assert.equal(demotedRank.policy,'INTERCEPTOR_PT_VOLATILITY_20261218_V5');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};
