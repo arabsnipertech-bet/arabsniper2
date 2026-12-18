@@ -20,9 +20,10 @@ class T(unittest.TestCase):
   gent=I.score_candidate(spec('result','ft','2'),4.46,.20,.367,margin_pct=3.7,movement_pp=1.58)
   craiova=I.score_candidate(spec('total','ht','over',1.5),2.90,.329,.460,margin_pct=4.91,movement_pp=1.56)
   self.assertEqual((gent['level'],craiova['level']),('osservata','intercettata'))
-  # Lugano: Campo forte alone = Intercettata at 1.5, never Forte.
+  # Lugano: Campo forte alone = Osservata under V4 double validation.
   lugano=I.score_candidate(spec('result','ft','2'),3.10,.29,.378,margin_pct=4.8,movement_pp=.11)
-  self.assertEqual(lugano['level'],'intercettata')
+  self.assertEqual(lugano['level'],'osservata')
+  self.assertIn('manca doppia validazione 2 FT',lugano['reason'])
   # Balanced candidate still Forte: Campo moderate + price + movement.
   good=I.score_candidate(spec('total','ht','over',1.5),2.4,.40,.47,margin_pct=4,movement_pp=.6)
   self.assertEqual(good['level'],'forte');self.assertTrue(good['shadow']['forte_gate'])
@@ -79,4 +80,28 @@ class T(unittest.TestCase):
   r=I.intercept([pick,weak])
   self.assertEqual(len(r['alternatives']),1)
   self.assertEqual(r['alternatives'][0]['display_level'],'osservata')
+ def test_away_ft_double_validation_v4(self):
+  away=spec('result','ft','2')
+  # Campo forte alone (1.5) and price+extreme Campo stay Osservata.
+  self.assertEqual(I.score_candidate(away,3.5,.25,.32)['level'],'osservata')
+  extreme=I.score_candidate(away,3.5,.28,.40,margin_pct=3,movement_pp=.6)
+  self.assertEqual((extreme['score'],extreme['level']),(2,'osservata'))
+  # Campo forte + movement = score 2, two families, market real: Intercettata.
+  gated=I.score_candidate(away,3.5,.25,.32,margin_pct=7,movement_pp=.6)
+  self.assertEqual((gated['score'],gated['level']),(2,'intercettata'))
+  self.assertTrue(gated['shadow']['away_gate'])
+  # Forte unchanged: Campo forte + price = 2.5 gated Forte.
+  forte=I.score_candidate(away,3.25,.30,.396,margin_pct=1.53)
+  self.assertEqual((forte['score'],forte['level']),(2.5,'forte'))
+  # Demoted 2 FT ranks below another primary Osservata scoring >=1,
+  # but remains the pick when alternatives are weaker.
+  demoted=I.score_candidate(away,4.28,.22,.32,margin_pct=7)
+  primary=I.score_candidate(spec('total','ht','over',1.5),2.4,.40,.38,margin_pct=4)
+  self.assertEqual(primary['score'],1)
+  r=I.intercept([demoted,primary])
+  self.assertEqual(r['pick']['market'],'over15_ht')
+  self.assertEqual(r['alternatives'][0]['market'],'away_ft')
+  weak=I.score_candidate(spec('total','ht','over',1.5),2.8,.3,.28,margin_pct=7)
+  r=I.intercept([demoted,weak])
+  self.assertEqual((r['level'],r['pick']['market']),('osservata','away_ft'))
 if __name__=='__main__':unittest.main()
