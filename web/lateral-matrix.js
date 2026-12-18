@@ -1827,6 +1827,7 @@
   if(Number.isFinite(move)&&move>=.5)tags.push('Mercato in movimento');
   else if(Number.isFinite(move)&&move<=-.5)tags.push('Quota in salita');
   const campo=signal.probability??signal.campo,fair=signal.fair;
+  if((signal.tags||[]).includes('PT Volatilità')||signal.pt_volatility?.active)tags.push('PT Volatilità');
   if(Number.isFinite(campo)&&Number.isFinite(fair)&&100*(campo-fair)>10)tags.push('Da verificare');
   if(!tags.length)return '';
   return '<p class="mx-match-tags" aria-label="Lettura partita">'+tags.map(t=>'<span>'+esc(t)+'</span>').join('')+'</p>';
@@ -1852,7 +1853,7 @@
   const caution=gap?'<p class="mx-ranked-live" data-favorite-gap>Il mercato indica una netta favorita. I gol attesi non mostrano lo stesso vantaggio. Il totale gol resta incerto.</p>':'';
   const ic=v.decision_paths?.interceptor, ip=ic?.pick, compactNoBet=Boolean(ic&&!ip);
   const altLabel=a=>(a.display_level==='forte'?'Forte':a.display_level==='intercettata'?'Intercettata':'Osservata · non validata')+' '+a.label+' '+num(a.odd,2);
-  const altCard=a=>'<span class="mx-interceptor-alt"><small>'+esc(a.display_level==='forte'?'FORTE':a.display_level==='intercettata'?'INTERCETTATA':'OSSERVATA · NON VALIDATA')+'</small><span><b>'+esc(a.label)+'</b><strong>'+num(a.odd,2)+'</strong></span><small>Probabilità reale '+v7Estimate(a.probability??a.campo)+'</small>'+'</span>';
+  const altCard=a=>'<span class="mx-interceptor-alt"><small>'+esc((a.display_level==='forte'?'FORTE':a.display_level==='intercettata'?'INTERCETTATA':'OSSERVATA · NON VALIDATA')+((a.tags||[]).includes('PT Volatilità')?' · PT Volatilità':''))+'</small><span><b>'+esc(a.label)+'</b><strong>'+num(a.odd,2)+'</strong></span><small>Probabilità reale '+v7Estimate(a.probability??a.campo)+'</small>'+'</span>';
   const bestAlt=ic?.alternatives?.[0], missing=[String(bestAlt?.missing_proof||'').split(':')[0],ic?.missing_primary_markets?.length?'quota primaria mancante: '+ic.missing_primary_markets.join(', '):''].filter(Boolean).join(' · ');
   const noBetCopy=bestAlt?'Migliore osservata <b>'+esc(bestAlt.label)+' @'+num(bestAlt.odd,2)+'</b>'+(missing?' · '+esc(missing):''):esc(String(ic?.no_bet_reason||'Prove insufficienti').replace(/^NO BET:\s*/,''));
   const interceptor=ip?'<section class="mx-interceptor" data-level="'+esc(ic.level)+'"><b>'+esc(ic.level==='forte'?'FORTE':ic.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+'</b> '+esc(ip.label)+' <strong>'+num(ip.odd,2)+'</strong> <span>Punteggio '+num(ip.score,1)+'</span><p>'+esc((ip.proofs||[]).join(' · ')||ip.reason||'')+'</p>'+(ic.alternatives?.length?'<small>Alternative: '+esc(ic.alternatives.map(altLabel).join(' · '))+'</small>':'')+'</section>':ic?'<section class="mx-interceptor is-compact-nobet" data-level="no_bet" aria-label="Nessuna primaria validata"><span class="mx-nobet-badge">NO BET</span><span class="mx-nobet-copy"><b>Nessuna primaria validata</b><small>'+noBetCopy+'</small></span>'+(ic.alternatives?.length?'<span class="mx-interceptor-alts">'+ic.alternatives.slice(0,2).map(altCard).join('')+'</span>':'')+'</section>':'';

@@ -2,7 +2,9 @@
 import json
 from v7_probability import finite
 
-POLICY='INTERCEPTOR_WEEKEND_BALANCED_20261218_V4'
+POLICY='INTERCEPTOR_PT_VOLATILITY_20261218_V5'
+PT_MARKETS={'over15_ht','gg_ht','over25_ht'}
+PT_LAMBDA_FLOOR={'over15_ht':0.90,'gg_ht':0.90,'over25_ht':1.20}
 # key -> (label, lo, hi, strong_only, priority)
 MARKETS={
  'over15_ht':('Over 1,5 PT',2.00,2.99,False,0),
@@ -22,16 +24,57 @@ def market_key(spec):
     if k=='result' and p=='ft' and s=='2':return 'away_ft'
     return None
 
-def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support):
+def pt_volatility_context(profiles,lambda_pt=None):
+    """Bruno PT volatility inputs: both teams scoreless last PT match(es),
+    with a prolific peak in their PT history. Peak uses the study definition
+    (robust peak_reduction > .15), falling back to mean-without-peak."""
+    teams={}
+    for side in ('home','away'):
+        prof=((profiles or {}).get(side) or {}).get('for_ht') or {}
+        sample=prof.get('sample'); drought=prof.get('drought')
+        reduction=prof.get('peak_reduction')
+        if not finite(reduction) and finite(prof.get('mean')) and finite(prof.get('without_peak')):
+            reduction=prof['mean']-prof['without_peak']
+        teams[side]={'sample':sample if finite(sample) else None,
+                     'drought':drought if finite(drought) else None,
+                     'peak_reduction':round(reduction,4) if finite(reduction) else None,
+                     'peak':bool(finite(sample) and sample>=4 and finite(reduction) and reduction>.15),
+                     'frequency':prof.get('frequency') if finite(prof.get('frequency')) else None}
+    available=all(t['sample'] is not None and t['sample']>=4 and t['drought'] is not None for t in teams.values())
+    return {'available':available,'lambda_pt':lambda_pt if finite(lambda_pt) else None,
+            'home':teams['home'],'away':teams['away'],
+            'both_drought':bool(available and all(t['drought']>=1 for t in teams.values())),
+            'peak_teams':sum(t['peak'] for t in teams.values())}
+
+def _pt_volatility(key,odd,fair,context):
+    if key not in PT_MARKETS or not isinstance(context,dict):return None
+    floor=PT_LAMBDA_FLOOR[key]; lam=context.get('lambda_pt')
+    price_edge=fair*odd if finite(fair) and finite(odd) else None
+    active=bool(context.get('both_drought') and (context.get('peak_teams') or 0)>=1
+                and price_edge is not None and price_edge>=0.95
+                and finite(lam) and lam>=floor)
+    return {'active':active,'strong':bool(active and context.get('peak_teams')==2),
+            'both_drought':bool(context.get('both_drought')),'peak_teams':context.get('peak_teams'),
+            'lambda_pt':lam if finite(lam) else None,'lambda_floor':floor,
+            'price_edge':round(price_edge,4) if price_edge is not None else None,
+            'home':context.get('home'),'away':context.get('away')}
+
+def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support,pt_vol=None):
     if key in ('gg_ht','over25_ht') and score<2.5:
         return 'manca la prova forte: questo mercato entra solo come Forte'
     if key=='away_ft':
         return 'manca doppia validazione 2 FT'
     if key=='over25_ft' and score<4:
         return 'Over 2,5 FT secondario: Forte solo eccezionale con punteggio 4 e cancelli'
+    if key in PT_MARKETS and not (pt_vol and pt_vol.get('active')):
+        if not pt_vol:return 'manca PT Volatilità: digiuno PT e storia prolifica non verificabili'
+        if not pt_vol.get('both_drought'):return 'manca PT Volatilità: entrambe digiuno PT'
+        if not pt_vol.get('peak_teams'):return 'manca PT Volatilità: storia prolifica/picco'
+        if pt_vol.get('price_edge') is None or pt_vol['price_edge']<0.95:return 'manca PT Volatilità: prezzo fair×quota sotto 0,95'
+        return 'manca PT Volatilità: lambda PT sotto soglia minima'
     if finite(campo) and finite(fair):
         diff=100*(campo-fair)
-        if 2<=diff<5 and key in ('over15_ht','away_ft','over25_ht','over25_ft'):
+        if 2<=diff<5 and key in ('away_ft','over25_ft'):
             return 'statistica in zona trappola +2..+5 sopra il fair'
         if diff<0:
             return 'statistica sotto il fair'
@@ -45,12 +88,12 @@ def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support):
         return 'manca movimento vero a favore o convergenza'
     return 'manca una seconda prova vera'
 
-def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=False,price_better=None):
+def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=False,price_better=None,pt_context=None):
     key=market_key(spec)
     if not key:return None
     label,lo,hi,strong_only,prio=MARKETS[key]
     base={'market':key,'label':label,'odd':odd,'priority':prio,'fair':fair,'campo':campo,
-          'margin_pct':margin_pct,'movement_pp':movement_pp,'probability':campo if finite(campo) and 0<=campo<=1 else None}
+          'margin_pct':margin_pct,'movement_pp':movement_pp,'probability':campo if finite(campo) and 0<=campo<=1 else None,'tags':[]}
     if not finite(odd) or not lo<=odd<=hi:
         return {**base,'score':0,'level':'no_bet','proofs':[],'eligible':False,
                 'reason':'Quota fuori fascia '+label}
@@ -80,7 +123,14 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
         price_support=True
     if price_support:
         score+=1;proofs.append('Prezzo vicino al fair, aggio basso');families.add('market_price')
-    if campo_diff is not None:
+    pt_vol=_pt_volatility(key,odd,fair,pt_context)
+    if pt_vol and pt_vol['active']:
+        score+=2 if pt_vol['strong'] else 1.5
+        proofs.append('PT Volatilità forte: entrambe digiuno PT e storia prolifica' if pt_vol['strong'] else 'PT Volatilità: entrambe digiuno PT, storia prolifica')
+        families.add('pt_volatility')
+    # V5 PT engine: Campo above fair is not a PT proof (trap in study);
+    # lambda PT is only the volatility floor above, never a rising score.
+    if campo_diff is not None and key not in PT_MARKETS:
         diff=campo_diff
         if 5<=diff<=10:
             score+=1.5;proofs.append('Campo forte +5..+10');families.add('campo')
@@ -90,12 +140,12 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
             # promotion by itself.
             score+=0.5;proofs.append('Campo estremo oltre +10 da verificare')
         elif diff>=0:score+=0.5;proofs.append('Campo sopra fair')
-        if 2<=diff<5 and key in ('over15_ht','away_ft','over25_ht','over25_ft'):
+        if 2<=diff<5 and key in ('away_ft','over25_ft'):
             score-=2;proofs.append('Trappola Campo +2..+5')
     movement_support=bool(finite(movement_pp) and movement_pp>=0.5)
     if movement_support:
         score+=0.5;proofs.append('Movimento vero a favore');families.add('market_movement')
-    convergence=bool(movement_support and campo_diff is not None and campo_diff>=0)
+    convergence=bool(key not in PT_MARKETS and movement_support and campo_diff is not None and campo_diff>=0)
     if convergence:
         # Recorded for weekend shadow measurement, no extra points:
         # convergence did not discriminate on 17/12.
@@ -105,7 +155,7 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     # ignored against contrary Campo; extreme Campo needs true movement.
     market_real=price_support or movement_support
     independent=len(families)>=2
-    extreme_campo=campo_diff is not None and campo_diff>10
+    extreme_campo=key not in PT_MARKETS and campo_diff is not None and campo_diff>10
     forte_threshold=4 if key=='over25_ft' else 2.5
     forte_gate=bool(score>=forte_threshold and independent and market_real
                     and not (extreme_campo and not movement_support))
@@ -118,17 +168,17 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     elif key!='away_ft' and score>=1.5 and not strong_only:level='intercettata'
     elif score>=1:level='osservata'
     else:level='no_bet'
-    missing=_missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support)
+    missing=_missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support,pt_vol)
     reason=None if level in ('forte','intercettata') else (
         'Osservata, non validata: '+missing if level=='osservata' else 'Prove insufficienti: '+missing)
     return {**base,'score':round(score,2),'level':level,'proofs':proofs,'reason':reason,
-            'missing_proof':missing,'price_support':price_support,'eligible':True,
+            'missing_proof':missing,'price_support':price_support,'eligible':True,'tags':['PT Volatilità'] if pt_vol and pt_vol['active'] else [],'pt_volatility':pt_vol,
             'shadow':{'policy':POLICY,'families':sorted(families),
                       'campo_diff_pp':round(campo_diff,2) if campo_diff is not None else None,
                       'steam':bool(steam),'steam_support':steam_support,
                       'movement_support':movement_support,'convergence':convergence,
                       'extreme_campo':extreme_campo,'market_real':market_real,
-                      'independent_families':len(families),'forte_gate':forte_gate,'away_gate':away_gate}}
+                      'independent_families':len(families),'forte_gate':forte_gate,'away_gate':away_gate,'pt_volatility':pt_vol}}
 
 def _alternative(candidate):
     alt=dict(candidate)
@@ -151,7 +201,8 @@ def _rank(candidate):
     elif secondary and candidate['level'] in ('intercettata','osservata'):tier=3
     elif not secondary:tier=4
     else:tier=5
-    return (tier,-candidate['score'],-len(candidate['proofs']),candidate['priority'])
+    vol=candidate.get('pt_volatility') or {}
+    return (tier,0 if vol.get('strong') else 1 if vol.get('active') else 2,-candidate['score'],-len(candidate['proofs']),candidate['priority'])
 
 def intercept(candidates, missing_markets=None):
     """One pick/match; always up to two primary alternatives when available."""
@@ -176,8 +227,8 @@ def intercept(candidates, missing_markets=None):
             reason='NO BET: nessun mercato primario in fascia'
         if missing_markets and 'quota primaria mancante' not in reason:
             reason += '; quota primaria mancante o non verificabile (' + ', '.join(missing_markets) + '), recupero al prossimo ciclo'
-        return {'policy':POLICY,'level':'no_bet','pick':None,'alternatives':alternatives,
+        return {'policy':POLICY,'level':'no_bet','pick':None,'alternatives':alternatives,'candidates':eligible,
                 'missing_primary_markets':list(missing_markets or []),
                 'no_bet_reason':reason}
-    return {'policy':POLICY,'level':chosen['level'],'pick':chosen,'alternatives':alternatives,
+    return {'policy':POLICY,'level':chosen['level'],'pick':chosen,'alternatives':alternatives,'candidates':eligible,
             'no_bet_reason':None}
