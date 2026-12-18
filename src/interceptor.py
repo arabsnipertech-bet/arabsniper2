@@ -50,7 +50,7 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     if not key:return None
     label,lo,hi,strong_only,prio=MARKETS[key]
     base={'market':key,'label':label,'odd':odd,'priority':prio,'fair':fair,'campo':campo,
-          'margin_pct':margin_pct,'movement_pp':movement_pp}
+          'margin_pct':margin_pct,'movement_pp':movement_pp,'probability':campo if finite(campo) and 0<=campo<=1 else None}
     if not finite(odd) or not lo<=odd<=hi:
         return {**base,'score':0,'level':'no_bet','proofs':[],'eligible':False,
                 'reason':'Quota fuori fascia '+label}
