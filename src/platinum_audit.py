@@ -13,7 +13,7 @@ from lateral_matrix import MODEL_ID, settle_spec
 from multimarket_model import stamp
 from platinum_policy import POLICY_ID, LEGACY_POLICY_ID, evaluate
 from selected_qualification import POLICY_ID as SELECTED_POLICY_ID, evaluate_selected
-from v7_patterns import POLICY as EMPIRICAL_POLICY, certify
+from v7_patterns import POLICY as EMPIRICAL_POLICY, certify_triad
 
 FIELDS = ('id', 'label', 'spec', 'odd', 'first_odd', 'quote_status', 'bookmaker',
           'bookmaker_id', 'provider_updated_at', 'quote_observed_at', 'cache_source_at',
@@ -55,8 +55,17 @@ def selected_snapshot(match, observed_at):
             if (explanation != record.get('choice_explanation') or explanation.get('price_basis') != 'bookmaker'
                     or pick.get('odd') != source.get('odd') or pick.get('odd') != record.get('odd')):
                 raise ValueError('Empirical Platinum contract mismatch')
-            proof = certify(record,source,explanation['certification'])
-            proof.update({k:saved_proof.get(k) for k in ('evaluated_at','gold_valid_until','platinum_valid_until')})
+            certification = explanation['certification']
+            history = {k:certification.get(k) for k in (
+                'pattern_sample_n','pattern_wins','pattern_avg_odd','pattern_hit_rate_pct',
+                'pattern_break_even_pct','pattern_hit_margin_pp')}
+            origin = explanation.get('decision_origin') or saved_proof.get('decision_origin')
+            decision = dict(decision_basis=explanation.get('decision_basis'),
+                            two_engines=record.get('two_engines'),
+                            independent_tracks=explanation.get('independent_tracks'))
+            proof = {**history, **certify_triad(record,source,history,origin,decision)}
+            proof.update({k:saved_proof.get(k) for k in ('evaluated_at','gold_valid_until','platinum_valid_until')},
+                         decision_origin=origin)
         else:
             proof = evaluate_selected(role,pick,record,source,saved_proof['evaluated_at'],meta['kickoff'],
                                       saved.get('sensitivity') or {},TRIAD_LIMITS,compatible(key,*held))

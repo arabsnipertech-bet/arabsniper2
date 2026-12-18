@@ -2,7 +2,7 @@
 import json
 from v7_probability import finite
 
-POLICY='INTERCEPTOR_WEEKEND_BALANCED_20261218_V2'
+POLICY='INTERCEPTOR_WEEKEND_BALANCED_20261218_V3'
 # key -> (label, lo, hi, strong_only, priority)
 MARKETS={
  'over15_ht':('Over 1,5 PT',2.00,2.99,False,0),
@@ -25,8 +25,8 @@ def market_key(spec):
 def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support):
     if key in ('gg_ht','over25_ht') and score<2.5:
         return 'manca la prova forte: questo mercato entra solo come Forte'
-    if key=='over25_ft' and score<2.5:
-        return 'Over 2,5 FT secondario: entra come scelta solo se Forte con cancelli'
+    if key=='over25_ft' and score<4:
+        return 'Over 2,5 FT secondario: Forte solo eccezionale con punteggio 4 e cancelli'
     if finite(campo) and finite(fair):
         diff=100*(campo-fair)
         if 2<=diff<5 and key in ('over15_ht','away_ft','over25_ht','over25_ft'):
@@ -104,7 +104,8 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     market_real=price_support or movement_support
     independent=len(families)>=2
     extreme_campo=campo_diff is not None and campo_diff>10
-    forte_gate=bool(score>=2.5 and independent and market_real
+    forte_threshold=4 if key=='over25_ft' else 2.5
+    forte_gate=bool(score>=forte_threshold and independent and market_real
                     and not (extreme_campo and not movement_support))
     if forte_gate:level='forte'
     elif score>=1.5 and not strong_only:level='intercettata'

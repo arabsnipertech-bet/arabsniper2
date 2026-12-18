@@ -44,6 +44,9 @@ class T(unittest.TestCase):
   self.assertEqual(r['alternatives'][0]['market'],'over25_ft')
   r=I.intercept([secondary])
   self.assertEqual(r['level'],'no_bet');self.assertEqual(r['alternatives'][0]['market'],'over25_ft')
+  # Secondary Over 2.5 FT at ordinary Forte score 2.5 is only observed.
+  secondary25=I.score_candidate(spec('total','ft','over',2.5),2.15,.45,.52,margin_pct=3)
+  self.assertEqual((secondary25['score'],secondary25['level']),(2.5,'osservata'))
  def test_trap(self):
   c=I.score_candidate(spec('total','ht','over',1.5),2.5,.4,.43)
   self.assertEqual(c['score'],-1.5)
