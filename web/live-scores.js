@@ -127,6 +127,7 @@
         }
       }
       board.before(sec);}
+    let lambdaBlock=null;
     const list=element('ul','');list.className='mx-ranked-board'+(compactNoBet?' is-compact-nobet':'');list.dataset.dynamic=row.at;
     list.setAttribute('aria-label','Triade aggiornata');
     for(const [role,title] of Object.entries({most_probable:'Più probabile',recommended_alternative:'Consigliata',high_odds_shot:'Colpaccio'})){
@@ -169,35 +170,42 @@
         const delta=Number.isFinite(x.delta)?(x.delta>0?'+':'')+fmt(x.delta*100)+' pp':'n/d';
         why.append(element('p','Campo '+fmt(x.field*100)+'% · Mercato fair '+fmt(x.fair*100)+'% · Soglia quota '+fmt(100/x.odd)+'%'));
         why.append(element('p','Aggio '+fmt(x.margin*100)+'% · OCI '+fmt(x.oci)+' · '+(Number.isFinite(x.oci)?'Variazione fair '+delta:'Movimento non verificato')+' · Quota delle '+time(x.provider)));
-        const rates=JSON.parse(board.dataset.rates||'[]');
-        const pair=i=>{const [h,a]=rates[i]||[];return [Number.isFinite(h)&&h>=0?h:null,Number.isFinite(a)&&a>=0?a:null];};
-        let [homePt,awayPt]=pair(0);let [homeSt,awaySt]=pair(1);let [homeFt,awayFt]=pair(2);
-        if(homeFt===null&&homePt!==null&&homeSt!==null)homeFt=homePt+homeSt;
-        if(awayFt===null&&awayPt!==null&&awaySt!==null)awayFt=awayPt+awaySt;
-        if(homeSt===null&&homeFt!==null&&homePt!==null&&homeFt>=homePt)homeSt=homeFt-homePt;
-        if(awaySt===null&&awayFt!==null&&awayPt!==null&&awayFt>=awayPt)awaySt=awayFt-awayPt;
-        if(homePt===null&&homeFt!==null&&homeSt!==null&&homeFt>=homeSt)homePt=homeFt-homeSt;
-        if(awayPt===null&&awayFt!==null&&awaySt!==null&&awayFt>=awaySt)awayPt=awayFt-awaySt;
-        const lambdaRow=(label,h,a)=>'λ '+label+' Casa '+(h===null?'—':fmt(h))+' · Trasferta '+(a===null?'—':fmt(a))+' · Totale '+(h!==null&&a!==null?fmt(h+a):'—');
-        why.append(element('p',lambdaRow('PT',homePt,awayPt)));
-        why.append(element('p',lambdaRow('ST',homeSt,awaySt)));
-        why.append(element('p',lambdaRow('FT',homeFt,awayFt)));
-        const ftTotal=homeFt!==null&&awayFt!==null?homeFt+awayFt:null,ptTotal=homePt!==null&&awayPt!==null?homePt+awayPt:null;
-        const tags=[];if(ftTotal!==null)tags.push(ftTotal>=3?'Aperta':ftTotal<=2.2?'Chiusa':'Equilibrata');
-        if(ptTotal!==null&&ptTotal>=1.35)tags.push('Ritmo PT alto');else if(ptTotal!==null&&ptTotal<=.95)tags.push('PT chiuso');
-        if(ftTotal>0&&homeFt/ftTotal>=.62)tags.push('Casa forte');if(ftTotal>0&&awayFt/ftTotal>=.55)tags.push('Trasferta pericolosa');
-        if(Number.isFinite(x.delta)&&x.delta*100>=.5)tags.push('Mercato in movimento');
-        if(Number.isFinite(x.field)&&Number.isFinite(x.fair)&&100*(x.field-x.fair)>10)tags.push('Da verificare');
-        if(tags.length)why.append(element('p','Lettura: '+tags.join(' · ')));
         if(!index&&prev)why.append(element('p','Precedente · '+(c.previousAt?time(c.previousAt)+' · ':'')+(prev.label||prev.market)+' · '+fmt(prev.odd)+' · '+prev.tier));
         pane.append(heading,element('p','Probabilità '+fmt(x.probability*100)+'% · EV '+fmt(x.ev*100)+'%'),why);
       };
       render();
       list.append(li);
     }
+    {
+      const rates=JSON.parse(board.dataset.rates||'[]');
+      const pair=i=>{const [h,a]=rates[i]||[];return [Number.isFinite(h)&&h>=0?h:null,Number.isFinite(a)&&a>=0?a:null];};
+      let [homePt,awayPt]=pair(0);let [homeSt,awaySt]=pair(1);let [homeFt,awayFt]=pair(2);
+      if(homeFt===null&&homePt!==null&&homeSt!==null)homeFt=homePt+homeSt;
+      if(awayFt===null&&awayPt!==null&&awaySt!==null)awayFt=awayPt+awaySt;
+      if(homeSt===null&&homeFt!==null&&homePt!==null&&homeFt>=homePt)homeSt=homeFt-homePt;
+      if(awaySt===null&&awayFt!==null&&awayPt!==null&&awayFt>=awayPt)awaySt=awayFt-awayPt;
+      if(homePt===null&&homeFt!==null&&homeSt!==null&&homeFt>=homeSt)homePt=homeFt-homeSt;
+      if(awayPt===null&&awayFt!==null&&awaySt!==null&&awayFt>=awaySt)awayPt=awayFt-awaySt;
+      const lambdaRow=(label,h,a)=>'λ '+label+' Casa '+(h===null?'—':fmt(h))+' · Trasferta '+(a===null?'—':fmt(a))+' · Totale '+(h!==null&&a!==null?fmt(h+a):'—');
+      const block=element('section','');block.className='mx-match-lambda';block.setAttribute('aria-label','Lambda e lettura partita');
+      const summary=element('p','');summary.className='mx-choice-goals mx-lambda-summary';
+      for(const row of [lambdaRow('PT',homePt,awayPt),lambdaRow('ST',homeSt,awaySt),lambdaRow('FT',homeFt,awayFt)]){
+        const span=element('span',row);summary.append(span);
+      }
+      block.append(summary);
+      const ftTotal=homeFt!==null&&awayFt!==null?homeFt+awayFt:null,ptTotal=homePt!==null&&awayPt!==null?homePt+awayPt:null;
+      const x=Object.values(d.current||{}).find(Boolean)||{};
+      const tags=[];if(ftTotal!==null)tags.push(ftTotal>=3?'Aperta':ftTotal<=2.2?'Chiusa':'Equilibrata');
+      if(ptTotal!==null&&ptTotal>=1.35)tags.push('Ritmo PT alto');else if(ptTotal!==null&&ptTotal<=.95)tags.push('PT chiuso');
+      if(ftTotal>0&&homeFt/ftTotal>=.62)tags.push('Casa forte');if(ftTotal>0&&awayFt/ftTotal>=.55)tags.push('Trasferta pericolosa');
+      if(Number.isFinite(x.delta)&&x.delta*100>=.5)tags.push('Mercato in movimento');
+      if(Number.isFinite(x.field)&&Number.isFinite(x.fair)&&100*(x.field-x.fair)>10)tags.push('Da verificare');
+      if(tags.length){const tagBox=element('p','');tagBox.className='mx-match-tags';tagBox.setAttribute('aria-label','Lettura partita');for(const tag of tags)tagBox.append(element('span',tag));block.append(tagBox);}
+      lambdaBlock=block;
+    }
     const archive=element('details','');archive.dataset.fastArchive=id;
     archive.append(element('summary','Triade del Fast e alternative · storico'));
-    board.before(list,archive);archive.append(board);
+    board.before(lambdaBlock,list,archive);archive.append(board);
   }
   function showNear(){
     for(const card of root.document?.querySelectorAll?.('.mx-card[data-live-fixture]')||[]){

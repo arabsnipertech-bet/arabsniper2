@@ -1831,6 +1831,12 @@
   if(!tags.length)return '';
   return '<p class="mx-match-tags" aria-label="Lettura partita">'+tags.map(t=>'<span>'+esc(t)+'</span>').join('')+'</p>';
  }
+ // Lambda and reading tags belong to the match, not to each selection:
+ // render this block once under the match heading/board, while probability
+ // remains on every individual selection/alternative.
+ function matchLambdaBlock(stats={},signal={}){
+  return '<section class="mx-match-lambda" aria-label="Lambda e lettura partita">'+lambdaSummary(stats)+matchTags(stats,signal)+'</section>';
+ }
  function rankedBoard(view,match){
   const v=view.v7||{}, fid=String(match?.fixture?.fixture_id||v.fixture_id||'');
   const inactive=INACTIVE.includes(match?.fixture?.status_short), stats=v.statistics||{};
@@ -1846,11 +1852,11 @@
   const caution=gap?'<p class="mx-ranked-live" data-favorite-gap>Il mercato indica una netta favorita. I gol attesi non mostrano lo stesso vantaggio. Il totale gol resta incerto.</p>':'';
   const ic=v.decision_paths?.interceptor, ip=ic?.pick, compactNoBet=Boolean(ic&&!ip);
   const altLabel=a=>(a.display_level==='forte'?'Forte':a.display_level==='intercettata'?'Intercettata':'Osservata · non validata')+' '+a.label+' '+num(a.odd,2);
-  const altCard=a=>'<span class="mx-interceptor-alt"><small>'+esc(a.display_level==='forte'?'FORTE':a.display_level==='intercettata'?'INTERCETTATA':'OSSERVATA · NON VALIDATA')+'</small><span><b>'+esc(a.label)+'</b><strong>'+num(a.odd,2)+'</strong></span><small>Probabilità reale '+v7Estimate(a.probability??a.campo)+'</small>'+lambdaSummary(stats)+matchTags(stats,a)+'</span>';
+  const altCard=a=>'<span class="mx-interceptor-alt"><small>'+esc(a.display_level==='forte'?'FORTE':a.display_level==='intercettata'?'INTERCETTATA':'OSSERVATA · NON VALIDATA')+'</small><span><b>'+esc(a.label)+'</b><strong>'+num(a.odd,2)+'</strong></span><small>Probabilità reale '+v7Estimate(a.probability??a.campo)+'</small>'+'</span>';
   const bestAlt=ic?.alternatives?.[0], missing=[String(bestAlt?.missing_proof||'').split(':')[0],ic?.missing_primary_markets?.length?'quota primaria mancante: '+ic.missing_primary_markets.join(', '):''].filter(Boolean).join(' · ');
   const noBetCopy=bestAlt?'Migliore osservata <b>'+esc(bestAlt.label)+' @'+num(bestAlt.odd,2)+'</b>'+(missing?' · '+esc(missing):''):esc(String(ic?.no_bet_reason||'Prove insufficienti').replace(/^NO BET:\s*/,''));
   const interceptor=ip?'<section class="mx-interceptor" data-level="'+esc(ic.level)+'"><b>'+esc(ic.level==='forte'?'FORTE':ic.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+'</b> '+esc(ip.label)+' <strong>'+num(ip.odd,2)+'</strong> <span>Punteggio '+num(ip.score,1)+'</span><p>'+esc((ip.proofs||[]).join(' · ')||ip.reason||'')+'</p>'+(ic.alternatives?.length?'<small>Alternative: '+esc(ic.alternatives.map(altLabel).join(' · '))+'</small>':'')+'</section>':ic?'<section class="mx-interceptor is-compact-nobet" data-level="no_bet" aria-label="Nessuna primaria validata"><span class="mx-nobet-badge">NO BET</span><span class="mx-nobet-copy"><b>Nessuna primaria validata</b><small>'+noBetCopy+'</small></span>'+(ic.alternatives?.length?'<span class="mx-interceptor-alts">'+ic.alternatives.slice(0,2).map(altCard).join('')+'</span>':'')+'</section>':'';
-  return live+caution+interceptor+'<ul class="mx-ranked-board'+(compactNoBet?' is-compact-nobet':'')+'" data-scan="'+esc(v.captured_at||'')+'" data-rates="'+esc(JSON.stringify(['ht','st','ft'].map(k=>[stats['home_'+k],stats['away_'+k]])))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
+  return live+caution+matchLambdaBlock(stats,ip||bestAlt||{})+interceptor+'<ul class="mx-ranked-board'+(compactNoBet?' is-compact-nobet':'')+'" data-scan="'+esc(v.captured_at||'')+'" data-rates="'+esc(JSON.stringify(['ht','st','ft'].map(k=>[stats['home_'+k],stats['away_'+k]])))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
     const official=v.triad?.[role], noBet=official?.tier==='NO_BET';
     const saved=choices[role];
    const id=fid+'|'+role+'|'+(v.captured_at||''), index=Math.min(rankedPositions.get(id)||0,Math.max(0,saved.length-1));
@@ -1884,14 +1890,13 @@
     const basis=s.decision_origin||explanation.decision_origin;
     const origin={PREVALENZA_MERCATO:'Mercato',PREVALENZA_CAMPO:'Campo',CONVERGENZA_AB:'Convergenza',STUDIO:'Studio'}[basis]||'Studio';
     const shortView=typeof document!=='undefined'&&document.body?.classList?.contains('gold-snella');
-    const lambdaHtml=lambdaSummary(stats);
     const why=[rankedReason(spec,basis,explanation,priced),explanation.independent_tracks?.scenario_note].filter(Boolean).join(' '), technical=explanation.selection_reason||s.motivation;
     const fair=s.fair??rec.fair, label=s.label||rec.label||'Scelta prematch';
     return '<div class="mx-ranked-pane" data-choice-pane="'+i+'"'+(i!==index?' hidden inert':'')+'>'+
      '<div class="mx-triad-market"><b>'+esc(label)+'</b><strong>'+(priced?num(s.odd,2):'Quota non confermata')+'</strong></div>'+
      (noBet||s.playable===false?'<small class="mx-ranked-study">Alternativa di studio</small>':'')+
      rankedProbability(s.probability??rec.calibrated,label)+rankedValidation(s,rec,gap)+
-     (shortView?'':'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>')+(lambdaHtml||(goals?'<p class="mx-choice-goals">'+esc(goals)+'</p>':''))+matchTags(stats,s)+
+     (shortView?'':'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>')+
      '<details><summary data-value-state="'+(ev===null?'unknown':ev>0?'positive':ev<0?'negative':'neutral')+'">'+
      esc(value)+(shortView?' · Perché':'')+'</summary>'+(shortView?'<p class="mx-choice-reason"><b>'+esc(origin)+'</b> · '+esc(why)+'</p>':'')+'<small>'+esc(s.tier||'')+' · P fair '+v7Estimate(fair)+' · 1/Q '+v7Estimate(priced?1/s.odd:null)+
       ' · Campo '+v7Estimate(rec.statistics??explanation.independent_tracks?.field?.probability)+
@@ -1947,7 +1952,8 @@
    const message=Object.values(saved||{}).some(Boolean)?'Quota da aggiornare':'Nessuna proposta prematch disponibile.';
    return timingNote+'<p class="mx-v7-empty">'+message+'</p>';
   }
-  return timingNote+'<ul class="mx-triad'+(compact?' mx-triad-compact':'')+'" aria-label="Triade prematch V7">'+
+  const lambdaSignal=Object.values(view.triad||{}).find(Boolean)?.signal||{};
+  return timingNote+matchLambdaBlock(view.v7?.statistics||{},lambdaSignal)+'<ul class="mx-triad'+(compact?' mx-triad-compact':'')+'" aria-label="Triade prematch V7">'+
    Object.entries(TRIAD).map(([role,title])=>{
     const savedPick=saved?.[role];
     const commitment=frozenSlots[role];
@@ -1999,7 +2005,7 @@
       (p.frozen?'<small class="mx-frozen-state">Quota da aggiornare · Quota congelata '+triadTime(commitment.captured_at)+'</small>':'')+
       (hasRecordedOdd?'<small>Quota alla selezione · '+triadTime(view.v7.captured_at)+'</small>':'')+
       (estimate?'<small>'+(s.choice_explanation?'[Quota Equa V7] '+num(p.record.model_fair_odd,2):'Quota in attesa · equa '+num(p.record.model_fair_odd,2))+'</small>':'')+
-      '<div class="mx-triad-meta">'+decisionOriginBadge(s)+'<span>'+esc(s.horizon_label)+'</span></div>'+lambdaSummary(context?.statistics||view.v7?.statistics||{})+matchTags(context?.statistics||view.v7?.statistics||{},s)+
+      '<div class="mx-triad-meta">'+decisionOriginBadge(s)+'<span>'+esc(s.horizon_label)+'</span></div>'+
       (detailed?compactMetrics(p,role,estimate?null:recordedOdd??p.record.odd):'')+
       (detailed?(qualifications?.chips(p.record,{tier:s.tier,spec:p.source.spec,rates:context?.rates,statistics:context?.statistics,showMargin:false})||'')+'<details class="ck-slot-detail"><summary>ⓘ Dettagli / Precedenti</summary><small>EV storico archiviato '+(Number.isFinite(auditEv)?signed(100*auditEv)+'%':'—')+'</small>'+triadPriceAudit(p,s,manual,recordedOdd)+triadCandidateAudit(view,role,s?.market_id||null)+(qualifications?.lambdaDetails(p.record,{spec:p.source.spec,rates:context?.rates,statistics:context?.statistics})||''):'')+
       (qualifications?.render(p.record,{presentation:detailed?'detail':'gold',tier:s.tier,expired:p.expired,statistics:context?.statistics,spec:p.source.spec,
@@ -2387,7 +2393,7 @@
   h.onchange=e=>{const fid=e.target.dataset?.mxInlineInstrument;if(fid!==undefined){inlineInstruments.set(fid,e.target.value||null);const m=(payload.matches||[]).find(x=>String(x.fixture?.fixture_id)===fid);if(m){e.target.closest('.mx-cockpit').outerHTML=cockpit(m,helpers,true);[...h.querySelectorAll('[data-mx-inline-instrument]')].find(x=>x.dataset.mxInlineInstrument===fid)?.focus();}return;}const key=e.target.dataset?.mxFilter;if(key&&key in state){state[key]=e.target.value;render(payload,host,helpers);}};
   updateModal();
  }
- const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,lambdaSummary,matchTags,esc};
+ const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,lambdaSummary,matchTags,matchLambdaBlock,esc};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.ArabMatrix=api;
 })(typeof window!=='undefined'?window:globalThis);

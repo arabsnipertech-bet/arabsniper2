@@ -862,3 +862,8 @@ assert.match(api.lambdaSummary({home_ht:.8,away_ht:.5,home_st:1,away_st:.6}),/λ
 assert.match(api.lambdaSummary({home_ft:1.8,away_ft:1.1,home_st:1,away_st:.6}),/λ PT<\/b> Casa 0,80 · Trasferta 0,50 · Totale 1,30/);
 
 assert.match(api.lambdaSummary({home_ht:.8}),/Trasferta — · Totale —/);
+
+const matchLambdaBlock=api.matchLambdaBlock({home_ht:.8,away_ht:.5,home_st:1,away_st:.6,home_ft:1.8,away_ft:1.1},{movement_pp:.7});
+assert.equal((matchLambdaBlock.match(/mx-lambda-summary/g)||[]).length,1);
+assert.equal((matchLambdaBlock.match(/mx-match-tags/g)||[]).length,1);
+assert.match(matchLambdaBlock,/λ PT[\s\S]*λ ST[\s\S]*λ FT[\s\S]*Equilibrata/);
