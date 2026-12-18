@@ -19,6 +19,7 @@ from lateral_matrix import MODEL_ID
 from platinum_audit import capture, report
 from platinum_policy import POLICY_ID as FLOW_POLICY, evaluate as legacy_evaluate
 from selected_qualification import POLICY_ID, evaluate_selected
+from v7_patterns import POLICY as EMPIRICAL_POLICY, cell, certify_triad
 from test_selected_qualification import case, AT, KICKOFF
 from v7_decision import TRIAD_LIMITS, fingerprint
 from v7_probability import VERSION
@@ -67,6 +68,37 @@ class SelectedPlatinumAudit(unittest.TestCase):
         self.assertFalse(capture(store,match,AT))
         self.assertEqual(match,original);self.assertEqual(store,frozen)
         self.assertEqual(report(store,AT)['snapshot_policy_ids'],[POLICY_ID])
+
+    def test_empirical_two_engine_platinum_reproduces_generation_proof(self):
+        pick,record,source,sensitivity = case(); key = pick['market_id']
+        record.update(fair=.50,statistics=.55,ev=.10,vs_market_pp=5.,two_track_convergent=True,
+            decision_basis='CONVERGENZA',decision_spec=source['spec'],
+            two_engines=dict(policy_id='two-engines-test',label_id='both',penalties=[]),
+            features=dict(bookmakers_count=2,without_peak_pct=90.,margin_pct=5.,oci=10.,
+                          oci_state='current',persistence=.5,paired_books=2,reversal=False))
+        history = cell(10,6,21.)
+        decision = dict(decision_basis='CONVERGENZA',two_engines=record['two_engines'],
+                        independent_tracks=dict(market={},field={}))
+        proof = {**history, **certify_triad(record,source,history,'CONVERGENZA_AB',decision),
+                 'evaluated_at':AT,'gold_valid_until':KICKOFF,'platinum_valid_until':KICKOFF,
+                 'decision_origin':'CONVERGENZA_AB'}
+        self.assertEqual(proof['tier'],'PLATINUM',proof)
+        explanation = dict(policy_id=EMPIRICAL_POLICY,price_basis='bookmaker',
+            decision_basis='CONVERGENZA',decision_origin='CONVERGENZA_AB',
+            independent_tracks=decision['independent_tracks'],certification=proof)
+        pick.update(tier='PLATINUM',study_only=False,observation_only=False,
+                    selected_qualification=proof,choice_explanation=explanation)
+        record.update(tier='PLATINUM',selected_qualification=proof,choice_explanation=explanation)
+        snapshot = dict(version=VERSION,status='published',fixture_id='701',kickoff=KICKOFF,captured_at=AT,
+            selected_badge_policy=EMPIRICAL_POLICY,sensitivity=sensitivity,markets={key:record},
+            triad=dict(most_probable=pick,recommended_alternative=None,high_odds_shot=None),
+            signals=dict(platinum=pick),tier='PLATINUM')
+        snapshot['sha256'] = fingerprint(snapshot)
+        match = dict(gold_scope=dict(policy_id=SCOPE_ID,allowed=True),
+            fixture=dict(fixture_id=701,kickoff=KICKOFF,status_short='NS',home='QA Casa',away='QA Ospite',country='Italy',league='Serie A'),
+            multimarket=dict(model_id=MODEL_ID,captured_at=AT,matrix=dict(rows=[source],v7=snapshot,
+                platinum_policy=dict(id=EMPIRICAL_POLICY,evaluated_at=AT,published_market_id=key))))
+        self.assertTrue(capture({},match,AT))
 
     def test_full_policy_freeze_archives_the_new_badge_and_exact_v7_snapshot_offline(self):
         match = fixture(); original = deepcopy(match)
