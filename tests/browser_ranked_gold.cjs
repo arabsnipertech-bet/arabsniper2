@@ -99,7 +99,10 @@ async function run(){
     if(count>1){
      const height=await slot.evaluate(el=>el.clientHeight);
      assert.match(await next.innerText(),/2ª scelta/);await next.click();
-     assert.match(await panes.innerText(),/GG FT.*Convergenza.*entrambe le squadre a segno.*λ PT Casa 0,80 · Trasferta 0,50 · Totale 1,30.*λ FT Casa 1,80 · Trasferta 1,10 · Totale 2,90.*EV neutro/s);
+     assert.match(await panes.innerText(),/GG FT.*Convergenza.*entrambe le squadre a segno.*EV neutro/s);
+     assert.doesNotMatch(await panes.innerText(),/λ PT/);
+     assert.equal(await page.locator('.mx-match-lambda').count(),1);
+     assert.match(await page.locator('.mx-match-lambda').innerText(),/λ PT Casa 0,80 · Trasferta 0,50 · Totale 1,30[\s\S]*λ ST[\s\S]*λ FT Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
      assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'59,0%');
      assert.equal(await panes.getByText('✕ PERSA').evaluate(el=>getComputedStyle(el).color),'rgb(255, 160, 160)');
      assert.equal(await slot.evaluate(el=>el.clientHeight),height);
@@ -145,7 +148,10 @@ async function run(){
    const live=page.locator('[data-dynamic] li').first();
    await live.getByRole('button',{name:'Scelta successiva'}).click();
    await live.locator('summary').click();
-   assert.match(await live.innerText(),/2ª di 3.*Linea 2.*Motivo 2.*Campo.*Mercato.*Aggio.*OCI 22.*λ PT/s);
+   assert.match(await live.innerText(),/2ª di 3.*Linea 2.*Motivo 2.*Campo.*Mercato.*Aggio.*OCI 22/s);
+   assert.doesNotMatch(await live.innerText(),/λ PT/);
+   assert.equal(await page.locator('.mx-match-lambda').count(),1);
+   assert.match(await page.locator('.mx-match-lambda').innerText(),/λ PT[\s\S]*λ ST[\s\S]*λ FT/);
    await live.getByRole('button',{name:'Scelta successiva'}).click();
    assert.match(await live.innerText(),/Linea 3.*Motivo 3/s);
    assert.equal(await page.locator('[data-fast-archive]').count(),1);
