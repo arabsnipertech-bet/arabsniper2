@@ -56,6 +56,28 @@ def priced(item, gg_odd=2.7):
 
 
 class ScenarioInputs(unittest.TestCase):
+    def test_trimmed_means_drop_one_max_and_one_min(self):
+        histories = {side: [
+            {'fixture_id': f'{side}-{i}', 'halftime_available': True,
+             'team_goals_ht': gf_ht, 'team_conceded_ht': ga_ht,
+             'team_goals_ft': gf_ft, 'team_conceded_ft': ga_ft}
+            for i, (gf_ht, ga_ht, gf_ft, ga_ft) in enumerate([
+                (0, 2, 0, 3), (1, 0, 2, 1), (2, 1, 3, 2), (5, 4, 6, 5)])]
+            for side in ('home', 'away')}
+        profiles = {side: {'for_ht': {'sample': 4, 'drought': 1,
+                                      'peak_reduction': .2}}
+                    for side in ('home', 'away')}
+        means = frozen_goal_observations(histories, profiles, NOW)[0]['teams']
+        self.assertEqual(means['home']['ht']['trimmed_scored'], 1.5)
+        self.assertEqual(means['home']['ht']['trimmed_conceded'], 1.5)
+        self.assertEqual(means['home']['ft']['trimmed_scored'], 2.5)
+        self.assertEqual(means['home']['st']['trimmed_scored'], 1)
+        self.assertEqual(means['home']['ht']['drought'], 1)
+        self.assertTrue(means['home']['ht']['peak'])
+        short = {side: rows[:2] for side, rows in histories.items()}
+        short_means = frozen_goal_observations(short, {}, NOW)[0]['teams']
+        self.assertIsNone(short_means['home']['ht']['trimmed_scored'])
+
     def test_removed_observation_does_not_remain_in_second_half_means(self):
         a = statistical_analysis(fixture(), NOW)
         before = deepcopy(a)

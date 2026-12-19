@@ -677,7 +677,7 @@ print(json.dumps({'variants':variants,'contexts':contexts,'caps':caps,'monitor':
    const instrument=modal.locator('.mx-cockpit-pick .mx-origin-badge');
    assert.equal(await instrument.innerText(),'Incrocio 1°T+2°T');
    await instrument.tap();
-   assert.match(await tooltip.innerText(),/1°T \(λ 1,09\) e del 2°T \(λ 1,92\)/);
+   assert.match(await tooltip.innerText(),/Probabilità congiunta dalle distribuzioni del 1° e 2° tempo/);assert.doesNotMatch(await tooltip.innerText(),/λ/);
    assert(await tooltip.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;}));
    await modal.getByText('MERCATO IN OSSERVAZIONE',{exact:true}).tap();
    await tooltip.waitFor({state:'hidden'});

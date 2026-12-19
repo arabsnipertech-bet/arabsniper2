@@ -312,6 +312,12 @@ def probabilities(rates):
                                rates['away_ft']-rates['away_ht']])
 
 
+def trimmed_mean(values):
+    """Bruno's normal mean: drop one highest and one lowest observation."""
+    values = sorted(float(v) for v in values if numeric(v))
+    return mean(values[1:-1]) if len(values) >= 3 else None
+
+
 def frozen_goal_observations(histories, profiles, as_of):
     """Observed scores only; ST uses paired 90-minute/HT scores of the same game."""
     means, peak_teams = {}, {}
@@ -321,10 +327,20 @@ def frozen_goal_observations(histories, profiles, as_of):
             pool = period_rows(histories.get(side, []), period)
             pair = [r for r in pool if all(numeric(r.get('team_'+k+'_'+period))
                     for k in ('goals', 'conceded'))]
+            profile = profiles.get(side, {}).get('for_'+period, {})
+            reduction = profile.get('peak_reduction')
+            if not numeric(reduction) and numeric(profile.get('mean')) and numeric(profile.get('without_peak')):
+                reduction = profile['mean'] - profile['without_peak']
             means[side][period] = dict(sample=len(pair),
                 scored=mean(r['team_goals_'+period] for r in pair) if pair else None,
-                conceded=mean(r['team_conceded_'+period] for r in pair) if pair else None)
-            profile = profiles.get(side, {}).get('for_'+period, {})
+                conceded=mean(r['team_conceded_'+period] for r in pair) if pair else None,
+                trimmed_scored=trimmed_mean(r['team_goals_'+period] for r in pair),
+                trimmed_conceded=trimmed_mean(r['team_conceded_'+period] for r in pair),
+                trimmed_sample=max(0, len(pair)-2) if len(pair) >= 3 else 0,
+                drought=profile.get('drought') if numeric(profile.get('drought')) else None,
+                peak=bool(numeric(profile.get('sample')) and profile['sample'] >= 4
+                          and numeric(reduction) and reduction > .15),
+                peak_reduction=round(reduction, 4) if numeric(reduction) else None)
             peak_teams[side][period] = {k: profile.get(k) for k in ('sample', 'mean', 'without_peak')}
         paired = [r for r in period_rows(histories.get(side, []), 'ht')
                   if all(numeric(r.get('team_'+k+'_'+period)) for k in ('goals', 'conceded') for period in ('ft','ht'))
@@ -334,7 +350,10 @@ def frozen_goal_observations(histories, profiles, as_of):
             without_peak=(sum(r['team_goals_ft']-r['team_goals_ht'] for r in paired)
                           -max(r['team_goals_ft']-r['team_goals_ht'] for r in paired))/(len(paired)-1)
                          if len(paired)>1 else None,
-            conceded=mean(r['team_conceded_ft']-r['team_conceded_ht'] for r in paired) if paired else None)
+            conceded=mean(r['team_conceded_ft']-r['team_conceded_ht'] for r in paired) if paired else None,
+            trimmed_scored=trimmed_mean(r['team_goals_ft']-r['team_goals_ht'] for r in paired),
+            trimmed_conceded=trimmed_mean(r['team_conceded_ft']-r['team_conceded_ht'] for r in paired),
+            trimmed_sample=max(0, len(paired)-2) if len(paired) >= 3 else 0)
     periods = {}
     for period in ('ft','ht'):
         pair = [peak_teams[s][period] for s in ('home','away')]
@@ -344,8 +363,8 @@ def frozen_goal_observations(histories, profiles, as_of):
         periods[period] = dict(available=available, combined_mean=baseline, combined_without_peak=without,
             passes_80pct=(without+1e-9 >= .8*baseline) if available else None,
             reason=None if available else 'fewer_than_two_observed_games_for_a_team')
-    return (dict(version='observed-goal-means-v1', captured_at=as_of,
-                 basis='observed_regular_time_scores; ST_from_same_game_FT_minus_HT', teams=means),
+    return (dict(version='observed-goal-means-v2', captured_at=as_of,
+                 basis='observed_regular_time_scores; trimmed_drop_one_max_one_min; ST_from_same_game_FT_minus_HT', teams=means),
             dict(version='anti-peak-most-prolific-v1', captured_at=as_of, production_applied=False,
                  method='remove_one_highest_scoring_match_per_team_and_period', teams=peak_teams, periods=periods))
 

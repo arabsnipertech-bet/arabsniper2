@@ -154,6 +154,8 @@ def _fixture_board(match):
         # Weekend shadow measurement: chosen vs alternatives vs NO BET,
         # with market/proofs/families exactly as judged at noon.
         'interceptor': deepcopy(interceptor) if isinstance(interceptor, dict) else None,
+        # Display/audit evidence: trimmed observed means, drought and peak.
+        'means': deepcopy(snapshot.get('means')) if isinstance(snapshot.get('means'), dict) else None,
     }
 
 

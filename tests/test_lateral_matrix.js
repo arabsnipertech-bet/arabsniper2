@@ -794,10 +794,10 @@ assert.match(api.marketRow({...estimate,fair_odd:2.50}),/Quota equa V7 2,50/);
 const originRates={home_ht:.55,away_ht:.50,home_ft:1.25,away_ft:1.2};
 const originBase={statistical_pct:54,fair_odd:1.85,probability_model:triadModel,quote_status:'missing'};
 for(const [kind,period,label] of [
- ['btts','ht','Bilanciamento 1°T'],['total','ht','Ritmo 1°T (λ 1,05)'],['asian_total','ht','Ritmo 1°T (λ 1,05)'],
- ['btts','sh','Spinta Ripresa 2°T'],['total','sh','Dinamica 2°T (λ 1,40)'],
- ['result','ft',"Forza 90' (1,25-1,20)"],['dnb','ft',"Forza 90' (1,25-1,20)"],
- ['handicap','ft',"Forza 90' (1,25-1,20)"],['btts','ft',"Indice GG 90'"],['asian_total','ft',"Volume 90' (λ 2,45)"],
+ ['btts','ht','Bilanciamento 1°T'],['total','ht','Ritmo 1°T'],['asian_total','ht','Ritmo 1°T'],
+ ['btts','sh','Spinta Ripresa 2°T'],['total','sh','Dinamica 2°T'],
+ ['result','ft',"Forza 90'"],['dnb','ft',"Forza 90'"],
+ ['handicap','ft',"Forza 90'"],['btts','ft',"Indice GG 90'"],['asian_total','ft',"Volume 90'"],
  ...['halves_total','pt_ft_total','pt_btts_ft_total','both_halves'].map(kind=>[kind,'ft','Incrocio 1°T+2°T'])
 ]){
  const row={...originBase,spec:{kind,period}};
@@ -820,7 +820,7 @@ for(const [patch,label,detail] of [
 }
 assert.equal(api.marketOrigin(originQuote,{rates:originRates,niche:'balanced_1x2_inversion'}).origin_badge,'Inversione 1X2');
 assert.match(api.marketOrigin(originQuote,{rates:originRates,niche:'balanced_1x2_inversion'}).origin_tooltip,/casa 52,4%/);
-assert.equal(api.marketOrigin(originQuote,{rates:originRates,expired:true}).origin_badge,"Volume 90' (λ 2,45)");
+assert.equal(api.marketOrigin(originQuote,{rates:originRates,expired:true}).origin_badge,"Volume 90'");
 const storedOrigin={origin_badge:'<b>Misurato</b>',origin_tooltip:'"Dati" · 54,0%'};
 assert.deepEqual(api.marketOrigin(originQuote,{record:storedOrigin}),storedOrigin);
 assert.match(api.marketRow({...originQuote,...storedOrigin}),/&quot;Dati&quot; · 54,0%/);
@@ -849,21 +849,22 @@ for(const status of ['HT','2H','FT']){
 }
 
 
-// Gold proposal lambda: PT and FT, home/away/total, derived only from coherent halves.
-const lambdaHtml=api.lambdaSummary({home_ht:.8,away_ht:.5,home_st:1,away_st:.6,home_ft:1.8,away_ft:1.1});
-assert.match(lambdaHtml,/λ PT<\/b> Casa 0,80 · Trasferta 0,50 · Totale 1,30/);
-assert.match(lambdaHtml,/λ FT<\/b> Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
-assert.match(lambdaHtml,/λ ST<\/b> Casa 1,00 · Trasferta 0,60 · Totale 1,60/);
-assert(!lambdaHtml.includes('2T'));
-assert.match(api.matchTags({home_ht:.9,away_ht:.6,home_st:1.1,away_st:.7,home_ft:2,away_ft:1.3},{movement_pp:.7}),/Aperta[\s\S]*Ritmo PT alto[\s\S]*Mercato in movimento/);
-assert.match(api.matchTags({home_ht:.4,away_ht:.3,home_st:.6,away_st:.4,home_ft:1,away_ft:.7},{}),/Chiusa[\s\S]*PT chiuso/);
-assert.match(api.lambdaSummary({}),/λ PT[\s\S]*λ ST[\s\S]*λ FT/);
-assert.match(api.lambdaSummary({home_ht:.8,away_ht:.5,home_st:1,away_st:.6}),/λ FT<\/b> Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
-assert.match(api.lambdaSummary({home_ft:1.8,away_ft:1.1,home_st:1,away_st:.6}),/λ PT<\/b> Casa 0,80 · Trasferta 0,50 · Totale 1,30/);
-
-assert.match(api.lambdaSummary({home_ht:.8}),/Trasferta — · Totale —/);
-
-const matchLambdaBlock=api.matchLambdaBlock({home_ht:.8,away_ht:.5,home_st:1,away_st:.6,home_ft:1.8,away_ft:1.1},{movement_pp:.7});
-assert.equal((matchLambdaBlock.match(/mx-lambda-summary/g)||[]).length,1);
-assert.equal((matchLambdaBlock.match(/mx-match-tags/g)||[]).length,1);
-assert.match(matchLambdaBlock,/λ PT[\s\S]*λ ST[\s\S]*λ FT[\s\S]*Equilibrata/);
+// Gold proposal means: trimmed observed attack/defence, once per match.
+const meansFixture={home:{ht:{trimmed_scored:.9,trimmed_conceded:.4,drought:1,peak:true},st:{trimmed_scored:1.1,trimmed_conceded:.5},ft:{trimmed_scored:2,trimmed_conceded:.9}},away:{ht:{trimmed_scored:.6,trimmed_conceded:.7,drought:2,peak:true},st:{trimmed_scored:.7,trimmed_conceded:.9},ft:{trimmed_scored:1.3,trimmed_conceded:1.6}}};
+const meansHtml=api.meansSummary(meansFixture);
+assert.match(meansHtml,/Media PT<\/b> Casa 0,80 · Trasferta 0,50 · Totale 1,30/);
+assert.match(meansHtml,/Media FT<\/b> Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
+assert.match(meansHtml,/Media ST<\/b> Casa 1,00 · Trasferta 0,60 · Totale 1,60/);
+assert(!meansHtml.includes('λ'));
+assert.match(api.matchTags(meansFixture,{movement_pp:.7}),/Equilibrata[\s\S]*Digiuno PT[\s\S]*Picco entrambe[\s\S]*Mercato in movimento/);
+assert.match(api.meansSummary({}),/Media PT[\s\S]*Media ST[\s\S]*Media FT/);
+assert.match(api.meansSummary({home:{ht:{trimmed_scored:.8,trimmed_conceded:.4}},away:{ht:{trimmed_conceded:.8}}}),/Trasferta — · Totale —/);
+const matchMeansBlock=api.matchMeansBlock(meansFixture,{movement_pp:.7,tags:['PT Volatilità']});
+assert.equal((matchMeansBlock.match(/mx-means-summary/g)||[]).length,1);
+assert.equal((matchMeansBlock.match(/mx-match-tags/g)||[]).length,1);
+assert.match(matchMeansBlock,/Media PT[\s\S]*Media ST[\s\S]*Media FT[\s\S]*PT Volatilità/);
+assert.doesNotMatch(matchMeansBlock,/λ/);
+const sanitizedOrigin=api.marketOrigin({spec:{kind:'btts',period:'ft'}},{record:{origin_badge:"Indice GG 90' (λ 3,01)",origin_tooltip:'λ Casa 1,72 · Ospite 1,29. Prob. V7 58,0% → Quota equa 1,72.'}});
+assert.equal(sanitizedOrigin.origin_badge,"Indice GG 90'");
+assert.match(sanitizedOrigin.origin_tooltip,/Prob\. V7 58,0% → Quota equa 1,72/);
+assert.doesNotMatch(sanitizedOrigin.origin_tooltip,/λ/);
