@@ -869,34 +869,40 @@
   return Number.isFinite(row.odd)&&row.odd>1&&Number.isFinite(margin)&&margin>=0?100/row.odd/(1+margin/100):null;
  }
  function observedMeans(a={}){
-  if(['observed-goal-means-v1','observed-goal-means-v2'].includes(a.observed_goal_means?.version))return a.observed_goal_means.teams;
-  const teams={},trimmed=values=>{const v=values.filter(Number.isFinite).sort((x,y)=>x-y);return v.length>=3?v.slice(1,-1).reduce((n,x)=>n+x,0)/(v.length-2):null;};
+  if(a.observed_goal_means?.version==='observed-goal-means-v3')return a.observed_goal_means.teams;
+  const teams={};
   for(const side of ['home','away']){
    const profiles=a.profiles?.[side]||{},history=a.inputs?.histories?.[side]||[];
-   const pool=period=>history.filter(r=>period==='ft'||r.halftime_available===true)
-    .filter(r=>['goals','conceded'].every(k=>Number.isFinite(r['team_'+k+'_'+period])))
-    .slice(0,period==='ft'?8:4);
+   const paired=history.filter(r=>r.halftime_available===true&&['goals','conceded'].every(k=>['ft','ht'].every(p=>Number.isFinite(r['team_'+k+'_'+p]))&&r['team_'+k+'_ft']>=r['team_'+k+'_ht'])).slice(0,8);
+   let retained=[];
+   if(paired.length>=5){
+    const order=paired.map((r,i)=>i).sort((x,y)=>(paired[x].team_goals_ft+paired[x].team_conceded_ft)-(paired[y].team_goals_ft+paired[y].team_conceded_ft));
+    const drop=new Set([order[0],order[order.length-1]]);
+    retained=paired.filter((r,i)=>!drop.has(i));
+   }
+   const coherent=(period,kind)=>retained.length?retained.reduce((n,r)=>n+(period==='st'?r['team_'+kind+'_ft']-r['team_'+kind+'_ht']:r['team_'+kind+'_'+period]),0)/retained.length:null;
    const periodMeans=period=>{
-    const rows=pool(period),profile=profiles['for_'+period]||{};
+    const rows=history.filter(r=>period==='ft'||r.halftime_available===true)
+     .filter(r=>['goals','conceded'].every(k=>Number.isFinite(r['team_'+k+'_'+period])))
+     .slice(0,period==='ft'?8:4);
+    const profile=profiles['for_'+period]||{};
     const reduction=Number.isFinite(profile.peak_reduction)?profile.peak_reduction:
      Number.isFinite(profile.mean)&&Number.isFinite(profile.without_peak)?profile.mean-profile.without_peak:null;
     return {sample:rows.length,
      scored:rows.length?rows.reduce((n,r)=>n+r['team_goals_'+period],0)/rows.length:profile.mean,
      conceded:rows.length?rows.reduce((n,r)=>n+r['team_conceded_'+period],0)/rows.length:profiles['against_'+period]?.mean,
-     trimmed_scored:trimmed(rows.map(r=>r['team_goals_'+period])),
-     trimmed_conceded:trimmed(rows.map(r=>r['team_conceded_'+period])),
-     trimmed_sample:rows.length>=3?rows.length-2:0,
+     trimmed_scored:coherent(period,'goals'),trimmed_conceded:coherent(period,'conceded'),
+     trimmed_sample:retained.length,
      drought:Number.isFinite(profile.drought)?profile.drought:null,
      peak:Boolean(profile.sample>=4&&Number.isFinite(reduction)&&reduction>.15),
      peak_reduction:Number.isFinite(reduction)?reduction:null};
    };
-   const paired=history.filter(r=>r.halftime_available===true&&['goals','conceded'].every(k=>['ft','ht'].every(p=>Number.isFinite(r['team_'+k+'_'+p]))&&r['team_'+k+'_ft']>=r['team_'+k+'_ht'])).slice(0,4);
    const st=k=>paired.map(r=>r['team_'+k+'_ft']-r['team_'+k+'_ht']);
    teams[side]={ht:periodMeans('ht'),ft:periodMeans('ft'),st:{sample:paired.length,
     scored:paired.length?st('goals').reduce((n,x)=>n+x,0)/paired.length:null,
     conceded:paired.length?st('conceded').reduce((n,x)=>n+x,0)/paired.length:null,
-    trimmed_scored:trimmed(st('goals')),trimmed_conceded:trimmed(st('conceded')),
-    trimmed_sample:paired.length>=3?paired.length-2:0}};
+    trimmed_scored:coherent('st','goals'),trimmed_conceded:coherent('st','conceded'),
+    trimmed_sample:retained.length}};
   }
   return teams;
  }
@@ -1839,6 +1845,12 @@
    homeSt:cross('st','home','away'),awaySt:cross('st','away','home'),
    homeFt:cross('ft','home','away'),awayFt:cross('ft','away','home')};
  }
+ function meansCoherent(means={}){
+  return ['home','away'].every(side=>['trimmed_scored','trimmed_conceded'].every(k=>{
+   const ht=means?.[side]?.ht?.[k],st=means?.[side]?.st?.[k],ft=means?.[side]?.ft?.[k];
+   return ![ht,st,ft].every(Number.isFinite)||Math.abs(ht+st-ft)<.011;
+  }));
+ }
  function meansSummary(means={}){
   const v=meanValues(means);
   const row=(label,home,away)=>'<span><b>Media '+label+'</b> Casa '+num(home,2)+' · Trasferta '+num(away,2)+' · Totale '+(home!==null&&away!==null?num(home+away,2):'—')+'</span>';
@@ -1873,7 +1885,7 @@
  }
  function rankedBoard(view,match){
   const v=view.v7||{}, fid=String(match?.fixture?.fixture_id||v.fixture_id||'');
-  const inactive=INACTIVE.includes(match?.fixture?.status_short), stats=v.statistics||{}, means=v.means||observedMeans(match?.multimarket||{});
+  const inactive=INACTIVE.includes(match?.fixture?.status_short), stats=v.statistics||{}, means=v.means&&meansCoherent(v.means)?v.means:observedMeans(match?.multimarket||{});
   const group=v.home_price_group;
   const live=group?.opening_in_range&&group.group==='down'&&!inactive?
    '<p class="mx-ranked-live" data-triad-live="'+esc(fid)+'">Over 0,5 PT · sotto osservazione dal 30′</p>':'';
@@ -2093,7 +2105,7 @@
   const calibration=v7?.calibration==='bounded_update_applied'?'Correzione verificata nel ciclo V7':'Peso di riferimento V7';
   const technical=v7?'<details data-v7-details'+(detailsOpen?' open':'')+'><summary>Quote, probabilità e gol attesi</summary>'+metrics+
    '<p>'+calibration+' · '+(v7.data_status==='team_history'?'Storico squadre disponibile':'Dati limitati')+'</p>'+
-   goalPanels({fixture:m.fixture,multimarket:{rates:v7.rates,observed_goal_means:{version:'observed-goal-means-v2',teams:v7.means}}})+
+   goalPanels({fixture:m.fixture,multimarket:{rates:v7.rates,observed_goal_means:{version:'observed-goal-means-v3',teams:v7.means}}})+
    modelReferences(v7)+'</details>':'';
   return '<section class="mx-v7-panel mx-v7-published" aria-label="Selezioni prematch V7"><header><small>MOTORE V7 · PREMATCH</small><small>'+
    esc(services.timestamp?.(v7?.captured_at)||'')+'</small></header>'+
@@ -2427,7 +2439,7 @@
   h.onchange=e=>{const fid=e.target.dataset?.mxInlineInstrument;if(fid!==undefined){inlineInstruments.set(fid,e.target.value||null);const m=(payload.matches||[]).find(x=>String(x.fixture?.fixture_id)===fid);if(m){e.target.closest('.mx-cockpit').outerHTML=cockpit(m,helpers,true);[...h.querySelectorAll('[data-mx-inline-instrument]')].find(x=>x.dataset.mxInlineInstrument===fid)?.focus();}return;}const key=e.target.dataset?.mxFilter;if(key&&key in state){state[key]=e.target.value;render(payload,host,helpers);}};
   updateModal();
  }
- const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,meanValues,meansSummary,matchTags,matchMeansBlock,esc};
+ const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,meanValues,meansCoherent,meansSummary,matchTags,matchMeansBlock,esc};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.ArabMatrix=api;
 })(typeof window!=='undefined'?window:globalThis);
