@@ -62,19 +62,21 @@ class ScenarioInputs(unittest.TestCase):
              'team_goals_ht': gf_ht, 'team_conceded_ht': ga_ht,
              'team_goals_ft': gf_ft, 'team_conceded_ft': ga_ft}
             for i, (gf_ht, ga_ht, gf_ft, ga_ft) in enumerate([
-                (0, 2, 0, 3), (1, 0, 2, 1), (2, 1, 3, 2), (5, 4, 6, 5)])]
+                (0, 0, 1, 0), (0, 1, 1, 1), (1, 0, 2, 0), (1, 1, 2, 2), (2, 0, 3, 1), (0, 2, 0, 3), (5, 4, 6, 5), (0, 0, 0, 0)])]
             for side in ('home', 'away')}
         profiles = {side: {'for_ht': {'sample': 4, 'drought': 1,
                                       'peak_reduction': .2}}
                     for side in ('home', 'away')}
         means = frozen_goal_observations(histories, profiles, NOW)[0]['teams']
-        self.assertEqual(means['home']['ht']['trimmed_scored'], 1.5)
-        self.assertEqual(means['home']['ht']['trimmed_conceded'], 1.5)
-        self.assertEqual(means['home']['ft']['trimmed_scored'], 2.5)
-        self.assertEqual(means['home']['st']['trimmed_scored'], 1)
+        self.assertAlmostEqual(means['home']['ht']['trimmed_scored'], 2/3)
+        self.assertAlmostEqual(means['home']['ht']['trimmed_conceded'], 2/3)
+        self.assertAlmostEqual(means['home']['ft']['trimmed_scored'], 1.5)
+        self.assertAlmostEqual(means['home']['st']['trimmed_scored'], 5/6)
+        for kind in ('trimmed_scored', 'trimmed_conceded'):
+            self.assertAlmostEqual(means['home']['ht'][kind] + means['home']['st'][kind], means['home']['ft'][kind])
         self.assertEqual(means['home']['ht']['drought'], 1)
         self.assertTrue(means['home']['ht']['peak'])
-        short = {side: rows[:2] for side, rows in histories.items()}
+        short = {side: rows[:4] for side, rows in histories.items()}
         short_means = frozen_goal_observations(short, {}, NOW)[0]['teams']
         self.assertIsNone(short_means['home']['ht']['trimmed_scored'])
 

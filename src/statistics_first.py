@@ -323,6 +323,28 @@ def frozen_goal_observations(histories, profiles, as_of):
     means, peak_teams = {}, {}
     for side in ('home', 'away'):
         means[side], peak_teams[side] = {}, {}
+        # Display means must be coherent: one common paired HT/FT sample,
+        # dropping the highest- and lowest-total-goal match once.  Trimming
+        # PT/ST/FT separately on different windows created impossible
+        # combinations (e.g. PT 0 + ST 0 but FT 1.42).
+        paired_all = [r for r in histories.get(side, [])
+                      if r.get('halftime_available') is True
+                      and all(numeric(r.get('team_'+k+'_'+period))
+                              for k in ('goals', 'conceded') for period in ('ft', 'ht'))
+                      and all(r['team_'+k+'_ft'] >= r['team_'+k+'_ht']
+                              for k in ('goals', 'conceded'))][:CONFIG['history_ft']]
+        retained = []
+        if len(paired_all) >= 5:
+            order = sorted(range(len(paired_all)),
+                           key=lambda i: paired_all[i]['team_goals_ft'] + paired_all[i]['team_conceded_ft'])
+            drop = {order[0], order[-1]}
+            retained = [r for i, r in enumerate(paired_all) if i not in drop]
+        def coherent(period, kind):
+            if not retained:
+                return None
+            if period == 'st':
+                return mean(r['team_'+kind+'_ft'] - r['team_'+kind+'_ht'] for r in retained)
+            return mean(r['team_'+kind+'_'+period] for r in retained)
         for period in ('ft', 'ht'):
             pool = period_rows(histories.get(side, []), period)
             pair = [r for r in pool if all(numeric(r.get('team_'+k+'_'+period))
@@ -334,9 +356,9 @@ def frozen_goal_observations(histories, profiles, as_of):
             means[side][period] = dict(sample=len(pair),
                 scored=mean(r['team_goals_'+period] for r in pair) if pair else None,
                 conceded=mean(r['team_conceded_'+period] for r in pair) if pair else None,
-                trimmed_scored=trimmed_mean(r['team_goals_'+period] for r in pair),
-                trimmed_conceded=trimmed_mean(r['team_conceded_'+period] for r in pair),
-                trimmed_sample=max(0, len(pair)-2) if len(pair) >= 3 else 0,
+                trimmed_scored=coherent(period, 'goals'),
+                trimmed_conceded=coherent(period, 'conceded'),
+                trimmed_sample=len(retained),
                 drought=profile.get('drought') if numeric(profile.get('drought')) else None,
                 peak=bool(numeric(profile.get('sample')) and profile['sample'] >= 4
                           and numeric(reduction) and reduction > .15),
@@ -351,9 +373,9 @@ def frozen_goal_observations(histories, profiles, as_of):
                           -max(r['team_goals_ft']-r['team_goals_ht'] for r in paired))/(len(paired)-1)
                          if len(paired)>1 else None,
             conceded=mean(r['team_conceded_ft']-r['team_conceded_ht'] for r in paired) if paired else None,
-            trimmed_scored=trimmed_mean(r['team_goals_ft']-r['team_goals_ht'] for r in paired),
-            trimmed_conceded=trimmed_mean(r['team_conceded_ft']-r['team_conceded_ht'] for r in paired),
-            trimmed_sample=max(0, len(paired)-2) if len(paired) >= 3 else 0)
+            trimmed_scored=coherent('st', 'goals'),
+            trimmed_conceded=coherent('st', 'conceded'),
+            trimmed_sample=len(retained))
     periods = {}
     for period in ('ft','ht'):
         pair = [peak_teams[s][period] for s in ('home','away')]
@@ -363,8 +385,8 @@ def frozen_goal_observations(histories, profiles, as_of):
         periods[period] = dict(available=available, combined_mean=baseline, combined_without_peak=without,
             passes_80pct=(without+1e-9 >= .8*baseline) if available else None,
             reason=None if available else 'fewer_than_two_observed_games_for_a_team')
-    return (dict(version='observed-goal-means-v2', captured_at=as_of,
-                 basis='observed_regular_time_scores; trimmed_drop_one_max_one_min; ST_from_same_game_FT_minus_HT', teams=means),
+    return (dict(version='observed-goal-means-v3', captured_at=as_of,
+                 basis='observed_regular_time_scores; common_paired_sample_drop_highest_lowest_total_match; PT_plus_ST_equals_FT', teams=means),
             dict(version='anti-peak-most-prolific-v1', captured_at=as_of, production_applied=False,
                  method='remove_one_highest_scoring_match_per_team_and_period', teams=peak_teams, periods=periods))
 

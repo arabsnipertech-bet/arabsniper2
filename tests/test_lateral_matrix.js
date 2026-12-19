@@ -868,3 +868,8 @@ const sanitizedOrigin=api.marketOrigin({spec:{kind:'btts',period:'ft'}},{record:
 assert.equal(sanitizedOrigin.origin_badge,"Indice GG 90'");
 assert.match(sanitizedOrigin.origin_tooltip,/Prob\. V7 58,0% → Quota equa 1,72/);
 assert.doesNotMatch(sanitizedOrigin.origin_tooltip,/λ/);
+assert.equal(api.meansCoherent(meansFixture),true);
+assert.equal(api.meansCoherent({home:{ht:{trimmed_scored:0,trimmed_conceded:0},st:{trimmed_scored:0,trimmed_conceded:0},ft:{trimmed_scored:1.42,trimmed_conceded:1}},away:{}}),false);
+const coherentMeans=api.observedMeans({inputs:{histories:{home:Array.from({length:8},(_,i)=>({halftime_available:true,team_goals_ht:i%2,team_conceded_ht:0,team_goals_ft:1+(i%2),team_conceded_ft:i===7?5:0})),away:[]}},profiles:{}});
+assert.equal(api.meansCoherent(coherentMeans),true);
+assert(coherentMeans.home.ht.trimmed_scored>0);
