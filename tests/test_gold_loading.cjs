@@ -35,7 +35,10 @@ function makeContext(extra = {}) {
     Uint8Array, TextDecoder, DecompressionStream, Response, Blob, crypto: webcrypto,
     // Real timers, shortened: loader retries must actually resolve, while
     // the recorded callbacks let the test fire the completion hide itself.
-    setTimeout: (fn, ms) => { timers.push({fn, ms}); return setTimeout(fn, Math.min(ms, 5)); },
+    // The loader's 45s abort timeout stays real, or it would fire mid-read
+    // on a slow CI machine and flake the catalog-failure case.
+    setTimeout: (fn, ms) => { timers.push({fn, ms});
+      return setTimeout(fn, ms >= 45000 ? ms : Math.min(ms, 5)); },
     clearTimeout: id => clearTimeout(id),
     document: {hidden: false, getElementById: element, querySelector: () => null,
       querySelectorAll: () => []},
