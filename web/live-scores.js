@@ -127,7 +127,7 @@
         }
       }
       board.before(sec);}
-    let lambdaBlock=null;
+    let meansBlock=null;
     const list=element('ul','');list.className='mx-ranked-board'+(compactNoBet?' is-compact-nobet':'');list.dataset.dynamic=row.at;
     list.setAttribute('aria-label','Triade aggiornata');
     for(const [role,title] of Object.entries({most_probable:'Più probabile',recommended_alternative:'Consigliata',high_odds_shot:'Colpaccio'})){
@@ -177,19 +177,18 @@
       list.append(li);
     }
     {
-      const rates=JSON.parse(board.dataset.rates||'[]');
-      const pair=i=>{const [h,a]=rates[i]||[];return [Number.isFinite(h)&&h>=0?h:null,Number.isFinite(a)&&a>=0?a:null];};
-      let [homePt,awayPt]=pair(0);let [homeSt,awaySt]=pair(1);let [homeFt,awayFt]=pair(2);
-      if(homeFt===null&&homePt!==null&&homeSt!==null)homeFt=homePt+homeSt;
-      if(awayFt===null&&awayPt!==null&&awaySt!==null)awayFt=awayPt+awaySt;
-      if(homeSt===null&&homeFt!==null&&homePt!==null&&homeFt>=homePt)homeSt=homeFt-homePt;
-      if(awaySt===null&&awayFt!==null&&awayPt!==null&&awayFt>=awayPt)awaySt=awayFt-awayPt;
-      if(homePt===null&&homeFt!==null&&homeSt!==null&&homeFt>=homeSt)homePt=homeFt-homeSt;
-      if(awayPt===null&&awayFt!==null&&awaySt!==null&&awayFt>=awaySt)awayPt=awayFt-awaySt;
-      const lambdaRow=(label,h,a)=>'λ '+label+' Casa '+(h===null?'—':fmt(h))+' · Trasferta '+(a===null?'—':fmt(a))+' · Totale '+(h!==null&&a!==null?fmt(h+a):'—');
-      const block=element('section','');block.className='mx-match-lambda';block.setAttribute('aria-label','Lambda e lettura partita');
-      const summary=element('p','');summary.className='mx-choice-goals mx-lambda-summary';
-      for(const row of [lambdaRow('PT',homePt,awayPt),lambdaRow('ST',homeSt,awaySt),lambdaRow('FT',homeFt,awayFt)]){
+      let means={};try{means=JSON.parse(board.dataset.means||'{}');}catch{means={};}
+      const cross=(period,side,other)=>{
+        const scored=means?.[side]?.[period]?.trimmed_scored,conceded=means?.[other]?.[period]?.trimmed_conceded;
+        return Number.isFinite(scored)&&scored>=0&&Number.isFinite(conceded)&&conceded>=0?(scored+conceded)/2:null;
+      };
+      const homePt=cross('ht','home','away'),awayPt=cross('ht','away','home');
+      const homeSt=cross('st','home','away'),awaySt=cross('st','away','home');
+      const homeFt=cross('ft','home','away'),awayFt=cross('ft','away','home');
+      const meanRow=(label,h,a)=>'Media '+label+' Casa '+(h===null?'—':fmt(h))+' · Trasferta '+(a===null?'—':fmt(a))+' · Totale '+(h!==null&&a!==null?fmt(h+a):'—');
+      const block=element('section','');block.className='mx-match-means';block.setAttribute('aria-label','Medie e lettura partita');
+      const summary=element('p','');summary.className='mx-choice-goals mx-means-summary';
+      for(const row of [meanRow('PT',homePt,awayPt),meanRow('ST',homeSt,awaySt),meanRow('FT',homeFt,awayFt)]){
         const span=element('span',row);summary.append(span);
       }
       block.append(summary);
@@ -198,14 +197,19 @@
       const tags=[];if(ftTotal!==null)tags.push(ftTotal>=3?'Aperta':ftTotal<=2.2?'Chiusa':'Equilibrata');
       if(ptTotal!==null&&ptTotal>=1.35)tags.push('Ritmo PT alto');else if(ptTotal!==null&&ptTotal<=.95)tags.push('PT chiuso');
       if(ftTotal>0&&homeFt/ftTotal>=.62)tags.push('Casa forte');if(ftTotal>0&&awayFt/ftTotal>=.55)tags.push('Trasferta pericolosa');
+      if([means?.home?.ht?.drought,means?.away?.ht?.drought].every(v=>Number.isFinite(v)&&v>=1))tags.push('Digiuno PT');
+      const peaks=[means?.home?.ht?.peak,means?.away?.ht?.peak].filter(Boolean).length;
+      if(peaks)tags.push(peaks===2?'Picco entrambe':'Picco');
+      const ip=d.interceptor?.pick,best=d.interceptor?.alternatives?.[0];
+      if((ip?.tags||[]).includes('PT Volatilità')||ip?.pt_volatility?.active||(best?.tags||[]).includes('PT Volatilità')||best?.pt_volatility?.active)tags.push('PT Volatilità');
       if(Number.isFinite(x.delta)&&x.delta*100>=.5)tags.push('Mercato in movimento');
       if(Number.isFinite(x.field)&&Number.isFinite(x.fair)&&100*(x.field-x.fair)>10)tags.push('Da verificare');
       if(tags.length){const tagBox=element('p','');tagBox.className='mx-match-tags';tagBox.setAttribute('aria-label','Lettura partita');for(const tag of tags)tagBox.append(element('span',tag));block.append(tagBox);}
-      lambdaBlock=block;
+      meansBlock=block;
     }
     const archive=element('details','');archive.dataset.fastArchive=id;
     archive.append(element('summary','Triade del Fast e alternative · storico'));
-    board.before(lambdaBlock,list,archive);archive.append(board);
+    board.before(meansBlock,list,archive);archive.append(board);
   }
   function showNear(){
     for(const card of root.document?.querySelectorAll?.('.mx-card[data-live-fixture]')||[]){

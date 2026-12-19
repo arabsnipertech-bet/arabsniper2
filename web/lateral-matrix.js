@@ -47,7 +47,7 @@
  function marketOrigin(row,{rates={},record,signal,niche,conversion=false,expired=false}={}){
   if(!expired){
    const saved=[signal,row,record].find(hasOrigin);
-   if(saved)return {origin_badge:saved.origin_badge,origin_tooltip:saved.origin_tooltip};
+   if(saved&&!saved.origin_badge.includes('λ')&&!saved.origin_tooltip.includes('λ'))return {origin_badge:saved.origin_badge,origin_tooltip:saved.origin_tooltip};
   }
   const spec=row.spec||{},kind=spec.kind||row.family,period=spec.period||row.period;
   const pair=(a,b)=>Number.isFinite(a)&&Number.isFinite(b);
@@ -65,14 +65,14 @@
    Object.keys(originLabels).find(key=>originLabels[key]===signal?.niche_label);
   switch(nicheId){
    case 'fav_home_pt_vulnerable':return result(originLabels[nicheId],
-    'Favorita casa con spinta precoce (λ 1°T casa '+num(home_ht,2)+') e difesa vulnerabile nei primi 45′ contro un ospite incisivo.');
+    'Favorita casa con spinta precoce e difesa vulnerabile nei primi 45′ contro un ospite incisivo.');
    case 'balanced_1x2_inversion':return result(originLabels[nicheId],
     'Quote 1 e 2 in equilibrio con movimento incrociato dall’apertura. Peso gol 1°T della casa '+pct(ht>0?100*home_ht/ht:null)+'.');
    case 'bookmaker_shift_rebound':return result(originLabels[nicheId],conversion?
-    'Mercato 1°T in risalita su base offensiva solida (λ 1°T totale '+h+') e compressione sul finale.':
-    'Mercato 1°T osservato per il rimbalzo su base offensiva solida (λ 1°T totale '+h+') e il confronto con il finale.');
+    'Mercato 1°T in risalita su base offensiva solida e compressione sul finale.':
+    'Mercato 1°T osservato per il rimbalzo su base offensiva solida e il confronto con il finale.');
    case 'pt_st_symmetry_11_22':return result(originLabels[nicheId],
-    'Alto volume atteso (λ 90′ '+f+') distribuito tra 1° tempo (λ '+h+') e 2° tempo (λ '+s+').');
+    'Alto volume atteso distribuito tra 1° e 2° tempo.');
   }
   const odd=record?record.odd:row.odd;
   if(!expired&&signal?.quote_state!=='model_estimate'&&priced(row)&&row.quote_source!=='synthetic_combo'&&
@@ -98,17 +98,16 @@
    if(Number.isFinite(delta)&&Math.abs(delta)>=2.5-1e-9)return result(delta>0?'Rialzo senza conferma':'Quota in calo, conferma insufficiente',
     'Variazione dalla prima osservata '+num(first,2)+' a '+num(odd,2)+' ('+change+') · OCI '+ociLabel({oci})+'. Il solo movimento non qualifica la proposta.');
   }
-  if(isJoint(spec))return result('Incrocio 1°T+2°T','Probabilità congiunta dalle distribuzioni del 1°T (λ '+h+') e del 2°T (λ '+s+').');
+  if(isJoint(spec))return result('Incrocio 1°T+2°T','Probabilità congiunta dalle distribuzioni del 1° e 2° tempo.');
   if(period==='ht')return kind==='btts'?result('Bilanciamento 1°T',
-   'Gol attesi nei primi 45′ · λ Casa '+num(home_ht,2)+' · Ospite '+num(away_ht,2)+'.'):
-   result('Ritmo 1°T (λ '+h+')','Volume gol atteso nei primi 45′ · λ totale '+h+'.');
+   'Entrambe le squadre hanno spinta offensiva nei primi 45′.'):
+   result('Ritmo 1°T','Volume gol atteso nei primi 45′.');
   if(period==='sh')return kind==='btts'?result('Spinta Ripresa 2°T',
-   'Gol attesi nella ripresa · λ Casa '+num(homeSt,2)+' · Ospite '+num(awaySt,2)+'.'):
-   result('Dinamica 2°T (λ '+s+')','Volume gol atteso nella ripresa · λ totale '+s+'.');
-  if(kind==='btts')return result("Indice GG 90'",'Marcatura congiunta sui 90′ · λ Casa '+home+' · Ospite '+away+'.');
-  if(['result','dnb','handicap'].includes(kind))return result("Forza 90' ("+home+'-'+away+')',
-   'Gol attesi sui 90′ · λ Casa '+home+' · Ospite '+away+'.');
-  return result("Volume 90' (λ "+f+')','Proiezione Poisson sui 90′ · λ totale '+f+'.');
+   'Entrambe le squadre hanno spinta offensiva nella ripresa.'):
+   result('Dinamica 2°T','Volume gol atteso nella ripresa.');
+  if(kind==='btts')return result("Indice GG 90'",'Marcatura congiunta sui 90′.');
+  if(['result','dnb','handicap'].includes(kind))return result("Forza 90'",'Equilibrio offensivo sui 90′.');
+  return result("Volume 90'",'Volume gol atteso sui 90′.');
  }
  function originsForMatch(match,v7){
   const bySource=new Map(Object.values(v7?.markets||{}).map(record=>[record.source_market_id,record]));
@@ -860,14 +859,35 @@
   const margin=row.selected_margin_pct;
   return Number.isFinite(row.odd)&&row.odd>1&&Number.isFinite(margin)&&margin>=0?100/row.odd/(1+margin/100):null;
  }
- function observedMeans(a){
-  if(a.observed_goal_means?.version==='observed-goal-means-v1')return a.observed_goal_means.teams;
-  const teams={};
+ function observedMeans(a={}){
+  if(['observed-goal-means-v1','observed-goal-means-v2'].includes(a.observed_goal_means?.version))return a.observed_goal_means.teams;
+  const teams={},trimmed=values=>{const v=values.filter(Number.isFinite).sort((x,y)=>x-y);return v.length>=3?v.slice(1,-1).reduce((n,x)=>n+x,0)/(v.length-2):null;};
   for(const side of ['home','away']){
    const profiles=a.profiles?.[side]||{},history=a.inputs?.histories?.[side]||[];
+   const pool=period=>history.filter(r=>period==='ft'||r.halftime_available===true)
+    .filter(r=>['goals','conceded'].every(k=>Number.isFinite(r['team_'+k+'_'+period])))
+    .slice(0,period==='ft'?8:4);
+   const periodMeans=period=>{
+    const rows=pool(period),profile=profiles['for_'+period]||{};
+    const reduction=Number.isFinite(profile.peak_reduction)?profile.peak_reduction:
+     Number.isFinite(profile.mean)&&Number.isFinite(profile.without_peak)?profile.mean-profile.without_peak:null;
+    return {sample:rows.length,
+     scored:rows.length?rows.reduce((n,r)=>n+r['team_goals_'+period],0)/rows.length:profile.mean,
+     conceded:rows.length?rows.reduce((n,r)=>n+r['team_conceded_'+period],0)/rows.length:profiles['against_'+period]?.mean,
+     trimmed_scored:trimmed(rows.map(r=>r['team_goals_'+period])),
+     trimmed_conceded:trimmed(rows.map(r=>r['team_conceded_'+period])),
+     trimmed_sample:rows.length>=3?rows.length-2:0,
+     drought:Number.isFinite(profile.drought)?profile.drought:null,
+     peak:Boolean(profile.sample>=4&&Number.isFinite(reduction)&&reduction>.15),
+     peak_reduction:Number.isFinite(reduction)?reduction:null};
+   };
    const paired=history.filter(r=>r.halftime_available===true&&['goals','conceded'].every(k=>['ft','ht'].every(p=>Number.isFinite(r['team_'+k+'_'+p]))&&r['team_'+k+'_ft']>=r['team_'+k+'_ht'])).slice(0,4);
-   const mean=k=>paired.length?paired.reduce((n,r)=>n+r['team_'+k+'_ft']-r['team_'+k+'_ht'],0)/paired.length:null;
-   teams[side]={ht:{scored:profiles.for_ht?.mean,conceded:profiles.against_ht?.mean,sample:profiles.for_ht?.sample},st:{scored:mean('goals'),conceded:mean('conceded'),sample:paired.length}};
+   const st=k=>paired.map(r=>r['team_'+k+'_ft']-r['team_'+k+'_ht']);
+   teams[side]={ht:periodMeans('ht'),ft:periodMeans('ft'),st:{sample:paired.length,
+    scored:paired.length?st('goals').reduce((n,x)=>n+x,0)/paired.length:null,
+    conceded:paired.length?st('conceded').reduce((n,x)=>n+x,0)/paired.length:null,
+    trimmed_scored:trimmed(st('goals')),trimmed_conceded:trimmed(st('conceded')),
+    trimmed_sample:paired.length>=3?paired.length-2:0}};
   }
   return teams;
  }
@@ -1799,30 +1819,35 @@
   return Object.fromEntries(roles.map((r,i)=>[r,groups[i]]));
  }
 
- function lambdaValues(stats={}){
+ function meanValues(means={}){
   const value=x=>Number.isFinite(x)&&x>=0?x:null;
-  const part=(period,full,other)=>value(period)??(value(full)!==null&&value(other)!==null&&full>=other?full-other:null);
-  const homePt=part(stats.home_ht,stats.home_ft,stats.home_st),awayPt=part(stats.away_ht,stats.away_ft,stats.away_st);
-  const homeSt=part(stats.home_st,stats.home_ft,homePt),awaySt=part(stats.away_st,stats.away_ft,awayPt);
-  const full=(valueFt,pt,st)=>value(valueFt)??(pt!==null&&st!==null?pt+st:null);
-  return {homePt,awayPt,homeSt,awaySt,homeFt:full(stats.home_ft,homePt,homeSt),awayFt:full(stats.away_ft,awayPt,awaySt)};
+  const cross=(period,side,other)=>{
+   const scored=value(means?.[side]?.[period]?.trimmed_scored);
+   const conceded=value(means?.[other]?.[period]?.trimmed_conceded);
+   return scored!==null&&conceded!==null?(scored+conceded)/2:null;
+  };
+  return {homePt:cross('ht','home','away'),awayPt:cross('ht','away','home'),
+   homeSt:cross('st','home','away'),awaySt:cross('st','away','home'),
+   homeFt:cross('ft','home','away'),awayFt:cross('ft','away','home')};
  }
- function lambdaSummary(stats={}){
-  const v=lambdaValues(stats);
-  const row=(label,home,away)=>'<span><b>λ '+label+'</b> Casa '+num(home,2)+' · Trasferta '+num(away,2)+' · Totale '+(home!==null&&away!==null?num(home+away,2):'—')+'</span>';
-  if(Object.values(v).every(x=>x===null))return '<p class="mx-choice-goals mx-lambda-summary" aria-label="Lambda non disponibili">'+row('PT',null,null)+row('ST',null,null)+row('FT',null,null)+'</p>';
-  return '<p class="mx-choice-goals mx-lambda-summary" aria-label="Lambda gol attesi primo tempo, secondo tempo e finale">'+row('PT',v.homePt,v.awayPt)+row('ST',v.homeSt,v.awaySt)+row('FT',v.homeFt,v.awayFt)+'</p>';
+ function meansSummary(means={}){
+  const v=meanValues(means);
+  const row=(label,home,away)=>'<span><b>Media '+label+'</b> Casa '+num(home,2)+' · Trasferta '+num(away,2)+' · Totale '+(home!==null&&away!==null?num(home+away,2):'—')+'</span>';
+  return '<p class="mx-choice-goals mx-means-summary" aria-label="Medie gol senza partita con più gol e senza partita con meno gol, primo tempo secondo tempo e finale">'+row('PT',v.homePt,v.awayPt)+row('ST',v.homeSt,v.awaySt)+row('FT',v.homeFt,v.awayFt)+'</p>';
  }
- // Reading tags from real lambda/market data only: FT total >=3 Aperta,
- // <=2.2 Chiusa, otherwise Equilibrata; PT total and home/away share add
- // rhythm/danger; movement and extreme Campo are flagged, never invented.
- function matchTags(stats={},signal={}){
-  const v=lambdaValues(stats),total=(h,a)=>h!==null&&a!==null?h+a:null;
+ // Reading tags use the same trimmed observed means shown on the card,
+ // plus drought/peak evidence used by PT Volatilità. Lambda stays detail.
+ function matchTags(means={},signal={}){
+  const v=meanValues(means),total=(h,a)=>h!==null&&a!==null?h+a:null;
   const pt=total(v.homePt,v.awayPt),ft=total(v.homeFt,v.awayFt),tags=[];
   if(ft!==null)tags.push(ft>=3?'Aperta':ft<=2.2?'Chiusa':'Equilibrata');
   if(pt!==null&&pt>=1.35)tags.push('Ritmo PT alto');else if(pt!==null&&pt<=.95)tags.push('PT chiuso');
   if(ft>0&&v.homeFt/ft>=.62)tags.push('Casa forte');
   if(ft>0&&v.awayFt/ft>=.55)tags.push('Trasferta pericolosa');
+  const drought=[means?.home?.ht?.drought,means?.away?.ht?.drought];
+  if(drought.every(x=>Number.isFinite(x)&&x>=1))tags.push('Digiuno PT');
+  const peaks=[means?.home?.ht?.peak,means?.away?.ht?.peak].filter(Boolean).length;
+  if(peaks)tags.push(peaks===2?'Picco entrambe':'Picco');
   const move=signal.movement_pp??signal.shadow?.movement_pp;
   if(Number.isFinite(move)&&move>=.5)tags.push('Mercato in movimento');
   else if(Number.isFinite(move)&&move<=-.5)tags.push('Quota in salita');
@@ -1832,15 +1857,14 @@
   if(!tags.length)return '';
   return '<p class="mx-match-tags" aria-label="Lettura partita">'+tags.map(t=>'<span>'+esc(t)+'</span>').join('')+'</p>';
  }
- // Lambda and reading tags belong to the match, not to each selection:
- // render this block once under the match heading/board, while probability
- // remains on every individual selection/alternative.
- function matchLambdaBlock(stats={},signal={}){
-  return '<section class="mx-match-lambda" aria-label="Lambda e lettura partita">'+lambdaSummary(stats)+matchTags(stats,signal)+'</section>';
+ // Trimmed means and reading tags belong to the match, not to each
+ // selection. Probability remains on every selection/alternative.
+ function matchMeansBlock(means={},signal={}){
+  return '<section class="mx-match-means" aria-label="Medie e lettura partita">'+meansSummary(means)+matchTags(means,signal)+'</section>';
  }
  function rankedBoard(view,match){
   const v=view.v7||{}, fid=String(match?.fixture?.fixture_id||v.fixture_id||'');
-  const inactive=INACTIVE.includes(match?.fixture?.status_short), stats=v.statistics||{};
+  const inactive=INACTIVE.includes(match?.fixture?.status_short), stats=v.statistics||{}, means=v.means||observedMeans(match?.multimarket||{});
   const group=v.home_price_group;
   const live=group?.opening_in_range&&group.group==='down'&&!inactive?
    '<p class="mx-ranked-live" data-triad-live="'+esc(fid)+'">Over 0,5 PT · sotto osservazione dal 30′</p>':'';
@@ -1850,14 +1874,14 @@
   const gap=v.decision_paths?.favorite_gap??(['1','2'].includes(favorite.side)&&
    favorite.odd>1&&favorite.odd<=1.30&&Number.isFinite(home)&&Number.isFinite(away)&&home+away>0&&
    (favorite.side==='1'?home:away)<=.55*(home+away));
-  const caution=gap?'<p class="mx-ranked-live" data-favorite-gap>Il mercato indica una netta favorita. I gol attesi non mostrano lo stesso vantaggio. Il totale gol resta incerto.</p>':'';
+  const caution=gap?'<p class="mx-ranked-live" data-favorite-gap>Il mercato indica una netta favorita. Le medie non mostrano lo stesso vantaggio. Il totale gol resta incerto.</p>':'';
   const ic=v.decision_paths?.interceptor, ip=ic?.pick, compactNoBet=Boolean(ic&&!ip);
   const altLabel=a=>(a.display_level==='forte'?'Forte':a.display_level==='intercettata'?'Intercettata':'Osservata · non validata')+' '+a.label+' '+num(a.odd,2);
   const altCard=a=>'<span class="mx-interceptor-alt"><small>'+esc((a.display_level==='forte'?'FORTE':a.display_level==='intercettata'?'INTERCETTATA':'OSSERVATA · NON VALIDATA')+((a.tags||[]).includes('PT Volatilità')?' · PT Volatilità':''))+'</small><span><b>'+esc(a.label)+'</b><strong>'+num(a.odd,2)+'</strong></span><small>Probabilità reale '+v7Estimate(a.probability??a.campo)+'</small>'+'</span>';
   const bestAlt=ic?.alternatives?.[0], missing=[String(bestAlt?.missing_proof||'').split(':')[0],ic?.missing_primary_markets?.length?'quota primaria mancante: '+ic.missing_primary_markets.join(', '):''].filter(Boolean).join(' · ');
   const noBetCopy=bestAlt?'Migliore osservata <b>'+esc(bestAlt.label)+' @'+num(bestAlt.odd,2)+'</b>'+(missing?' · '+esc(missing):''):esc(String(ic?.no_bet_reason||'Prove insufficienti').replace(/^NO BET:\s*/,''));
   const interceptor=ip?'<section class="mx-interceptor" data-level="'+esc(ic.level)+'"><b>'+esc(ic.level==='forte'?'FORTE':ic.level==='intercettata'?'INTERCETTATA':'OSSERVATA · non validata')+'</b> '+esc(ip.label)+' <strong>'+num(ip.odd,2)+'</strong> <span>Punteggio '+num(ip.score,1)+'</span><p>'+esc((ip.proofs||[]).join(' · ')||ip.reason||'')+'</p>'+(ic.alternatives?.length?'<small>Alternative: '+esc(ic.alternatives.map(altLabel).join(' · '))+'</small>':'')+'</section>':ic?'<section class="mx-interceptor is-compact-nobet" data-level="no_bet" aria-label="Nessuna primaria validata"><span class="mx-nobet-badge">NO BET</span><span class="mx-nobet-copy"><b>Nessuna primaria validata</b><small>'+noBetCopy+'</small></span>'+(ic.alternatives?.length?'<span class="mx-interceptor-alts">'+ic.alternatives.slice(0,2).map(altCard).join('')+'</span>':'')+'</section>':'';
-  return live+caution+matchLambdaBlock(stats,ip||bestAlt||{})+interceptor+'<ul class="mx-ranked-board'+(compactNoBet?' is-compact-nobet':'')+'" data-scan="'+esc(v.captured_at||'')+'" data-rates="'+esc(JSON.stringify(['ht','st','ft'].map(k=>[stats['home_'+k],stats['away_'+k]])))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
+  return live+caution+matchMeansBlock(means,ip||bestAlt||{})+interceptor+'<ul class="mx-ranked-board'+(compactNoBet?' is-compact-nobet':'')+'" data-scan="'+esc(v.captured_at||'')+'" data-means="'+esc(JSON.stringify(means))+'" data-ko="'+esc(v.kickoff||'')+'" aria-label="Triade prematch">'+Object.entries(TRIAD).map(([role,title])=>{
     const official=v.triad?.[role], noBet=official?.tier==='NO_BET';
     const saved=choices[role];
    const id=fid+'|'+role+'|'+(v.captured_at||''), index=Math.min(rankedPositions.get(id)||0,Math.max(0,saved.length-1));
@@ -1953,8 +1977,8 @@
    const message=Object.values(saved||{}).some(Boolean)?'Quota da aggiornare':'Nessuna proposta prematch disponibile.';
    return timingNote+'<p class="mx-v7-empty">'+message+'</p>';
   }
-  const lambdaSignal=Object.values(view.triad||{}).find(Boolean)?.signal||{};
-  return timingNote+matchLambdaBlock(view.v7?.statistics||{},lambdaSignal)+'<ul class="mx-triad'+(compact?' mx-triad-compact':'')+'" aria-label="Triade prematch V7">'+
+  const lambdaSignal=Object.values(view.triad||{}).find(Boolean)?.signal||{}, means=view.v7?.means||observedMeans(match?.multimarket||{});
+  return timingNote+matchMeansBlock(means,lambdaSignal)+'<ul class="mx-triad'+(compact?' mx-triad-compact':'')+'" aria-label="Triade prematch V7">'+
    Object.entries(TRIAD).map(([role,title])=>{
     const savedPick=saved?.[role];
     const commitment=frozenSlots[role];
@@ -2060,7 +2084,7 @@
   const calibration=v7?.calibration==='bounded_update_applied'?'Correzione verificata nel ciclo V7':'Peso di riferimento V7';
   const technical=v7?'<details data-v7-details'+(detailsOpen?' open':'')+'><summary>Quote, probabilità e gol attesi</summary>'+metrics+
    '<p>'+calibration+' · '+(v7.data_status==='team_history'?'Storico squadre disponibile':'Dati limitati')+'</p>'+
-   goalPanels({fixture:m.fixture,multimarket:{rates:v7.rates,observed_goal_means:{version:'observed-goal-means-v1',teams:v7.means}}})+
+   goalPanels({fixture:m.fixture,multimarket:{rates:v7.rates,observed_goal_means:{version:'observed-goal-means-v2',teams:v7.means}}})+
    modelReferences(v7)+'</details>':'';
   return '<section class="mx-v7-panel mx-v7-published" aria-label="Selezioni prematch V7"><header><small>MOTORE V7 · PREMATCH</small><small>'+
    esc(services.timestamp?.(v7?.captured_at)||'')+'</small></header>'+
@@ -2394,7 +2418,7 @@
   h.onchange=e=>{const fid=e.target.dataset?.mxInlineInstrument;if(fid!==undefined){inlineInstruments.set(fid,e.target.value||null);const m=(payload.matches||[]).find(x=>String(x.fixture?.fixture_id)===fid);if(m){e.target.closest('.mx-cockpit').outerHTML=cockpit(m,helpers,true);[...h.querySelectorAll('[data-mx-inline-instrument]')].find(x=>x.dataset.mxInlineInstrument===fid)?.focus();}return;}const key=e.target.dataset?.mxFilter;if(key&&key in state){state[key]=e.target.value;render(payload,host,helpers);}};
   updateModal();
  }
- const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,lambdaSummary,matchTags,matchLambdaBlock,esc};
+ const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,meanValues,meansSummary,matchTags,matchMeansBlock,esc};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.ArabMatrix=api;
 })(typeof window!=='undefined'?window:globalThis);

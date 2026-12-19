@@ -12,7 +12,7 @@ function fixture(n){
         field:{state:['below_fair','price','price'][i],probability:[.52,.62,.56][i]}}},
     quote:{confirmation:'confirmed',quote_verified_at:'2026-12-15T12:00:00Z'}}));
   return {v7:{ranked_policy:'V7_TRIAD_RANKED_20261214',fixture_id:'751',captured_at:'2026-12-15T12:00:00Z',
-    kickoff:'2026-12-15T16:00:00Z',statistics:{home_ft:1.8,away_ft:1.1,home_ht:.8,away_ht:.5},
+    kickoff:'2026-12-15T16:00:00Z',statistics:{home_ft:1.8,away_ft:1.1,home_ht:.8,away_ht:.5},means:{home:{ht:{trimmed_scored:.9,trimmed_conceded:.4,drought:1,peak:true},st:{trimmed_scored:1.1,trimmed_conceded:.5},ft:{trimmed_scored:2,trimmed_conceded:.9}},away:{ht:{trimmed_scored:.6,trimmed_conceded:.7,drought:2,peak:true},st:{trimmed_scored:.7,trimmed_conceded:.9},ft:{trimmed_scored:1.3,trimmed_conceded:1.6}}},
     triad:Object.fromEntries(roles.map((r,i)=>[r,n?(i?{
       ...choices[0],market_id:JSON.stringify({kind:'total',period:'ft',side:'over',line:2.5+i}),
       spec:{kind:'total',period:'ft',side:'over',line:2.5+i},label:i===1?'Over 3,5 FT':'Over 4,5 FT',
@@ -101,8 +101,8 @@ async function run(){
      assert.match(await next.innerText(),/2ª scelta/);await next.click();
      assert.match(await panes.innerText(),/GG FT.*Convergenza.*entrambe le squadre a segno.*EV neutro/s);
      assert.doesNotMatch(await panes.innerText(),/λ PT/);
-     assert.equal(await page.locator('.mx-match-lambda').count(),1);
-     assert.match(await page.locator('.mx-match-lambda').innerText(),/λ PT Casa 0,80 · Trasferta 0,50 · Totale 1,30[\s\S]*λ ST[\s\S]*λ FT Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
+     assert.equal(await page.locator('.mx-match-means').count(),1);
+     assert.match(await page.locator('.mx-match-means').innerText(),/Media PT Casa 0,80 · Trasferta 0,50 · Totale 1,30[\s\S]*Media ST[\s\S]*Media FT Casa 1,80 · Trasferta 1,10 · Totale 2,90[\s\S]*Digiuno PT[\s\S]*Picco entrambe/);
      assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'59,0%');
      assert.equal(await panes.getByText('✕ PERSA').evaluate(el=>getComputedStyle(el).color),'rgb(255, 160, 160)');
      assert.equal(await slot.evaluate(el=>el.clientHeight),height);
@@ -136,7 +136,7 @@ async function run(){
     assert.match(await page.locator('[data-v7-slot="most_probable"]').innerText(),/Stima gol da verificare.*50%/);
    }
    await page.evaluate(()=>{
-    document.body.innerHTML='<main id="app"><article class="mx-card mx-compact" data-live-fixture="42"><ul class="mx-ranked-board" data-scan="scan" data-ko="2026-12-15T12:30:00Z" data-rates="[[0.6,0.5],[1,1],[1.6,1.5]]"></ul></article></main>';
+    document.body.innerHTML='<main id="app"><article class="mx-card mx-compact" data-live-fixture="42"><ul class="mx-ranked-board" data-scan="scan" data-ko="2026-12-15T12:30:00Z" data-means="{&quot;home&quot;:{&quot;ht&quot;:{&quot;trimmed_scored&quot;:0.7,&quot;trimmed_conceded&quot;:0.4,&quot;drought&quot;:1,&quot;peak&quot;:true},&quot;st&quot;:{&quot;trimmed_scored&quot;:1,&quot;trimmed_conceded&quot;:1},&quot;ft&quot;:{&quot;trimmed_scored&quot;:1.7,&quot;trimmed_conceded&quot;:1.4}},&quot;away&quot;:{&quot;ht&quot;:{&quot;trimmed_scored&quot;:0.6,&quot;trimmed_conceded&quot;:0.5,&quot;drought&quot;:1,&quot;peak&quot;:false},&quot;st&quot;:{&quot;trimmed_scored&quot;:1,&quot;trimmed_conceded&quot;:1},&quot;ft&quot;:{&quot;trimmed_scored&quot;:1.6,&quot;trimmed_conceded&quot;:1.5}}}"></ul></article></main>';
     const at=Date.now(),ko=Date.parse('2026-12-15T12:30:00Z');
     const pick=i=>({label:'Linea '+i,tier:'GOLD',reason:'Motivo '+i,probability:.6,odd:2,ev:.2,
       field:.58,fair:.48,margin:.04,oci:20+i,delta:.01,provider:at,spec:{period:i===2?'ht':'ft'}});
@@ -150,8 +150,8 @@ async function run(){
    await live.locator('summary').click();
    assert.match(await live.innerText(),/2ª di 3.*Linea 2.*Motivo 2.*Campo.*Mercato.*Aggio.*OCI 22/s);
    assert.doesNotMatch(await live.innerText(),/λ PT/);
-   assert.equal(await page.locator('.mx-match-lambda').count(),1);
-   assert.match(await page.locator('.mx-match-lambda').innerText(),/λ PT[\s\S]*λ ST[\s\S]*λ FT/);
+   assert.equal(await page.locator('.mx-match-means').count(),1);
+   assert.match(await page.locator('.mx-match-means').innerText(),/Media PT[\s\S]*Media ST[\s\S]*Media FT[\s\S]*Digiuno PT[\s\S]*Picco/);
    await live.getByRole('button',{name:'Scelta successiva'}).click();
    assert.match(await live.innerText(),/Linea 3.*Motivo 3/s);
    assert.equal(await page.locator('[data-fast-archive]').count(),1);
