@@ -864,3 +864,7 @@ assert.equal((matchMeansBlock.match(/mx-means-summary/g)||[]).length,1);
 assert.equal((matchMeansBlock.match(/mx-match-tags/g)||[]).length,1);
 assert.match(matchMeansBlock,/Media PT[\s\S]*Media ST[\s\S]*Media FT[\s\S]*PT Volatilità/);
 assert.doesNotMatch(matchMeansBlock,/λ/);
+const sanitizedOrigin=api.marketOrigin({spec:{kind:'btts',period:'ft'}},{record:{origin_badge:"Indice GG 90' (λ 3,01)",origin_tooltip:'λ Casa 1,72 · Ospite 1,29. Prob. V7 58,0% → Quota equa 1,72.'}});
+assert.equal(sanitizedOrigin.origin_badge,"Indice GG 90'");
+assert.match(sanitizedOrigin.origin_tooltip,/Prob\. V7 58,0% → Quota equa 1,72/);
+assert.doesNotMatch(sanitizedOrigin.origin_tooltip,/λ/);
