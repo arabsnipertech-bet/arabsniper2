@@ -162,11 +162,10 @@ def weighted(values, rows, side):
     own = [i for i, r in enumerate(rows) if r.get('side') == side]
     other = [i for i in range(len(rows)) if i not in own]
     if own and other:
-        for indices, share in ((own, CONFIG['context_weight']),
-                               (other, 1-CONFIG['context_weight'])):
-            total = sum(weights[i] for i in indices)
-            for i in indices:
-                weights[i] = share*weights[i]/total
+        # Context boost is per observation (60/40 odds), not a fixed 60%
+        # share: one home match must not outweigh seven away matches.
+        for i in own:
+            weights[i] *= CONFIG['context_weight']/(1-CONFIG['context_weight'])
     total = sum(weights)
     return sum(v*w for v, w in zip(values, weights))/total
 
@@ -206,7 +205,7 @@ def component(rows, side, direction, period, prior, use_xg=True, use_robust=True
     xvalues, _ = robust([r[xfield] for r in paired])
     xmean = weighted(xvalues, paired, side) if paired else None
     xweight = (CONFIG['xg_max_weight']*len(paired)/len(pool)
-               if use_xg and len(paired) >= CONFIG['minimum_xg'] else 0.)
+               if use_xg and len(paired) >= (3 if period == 'ht' else CONFIG['minimum_xg']) else 0.)
     # xG rows are a subset: apply only their paired goal/xG gap to the full
     # sample rate, otherwise availability of xG rows biases the level.
     paired_goal_rate = weighted([r[field] for r in paired], paired, side) if paired else None

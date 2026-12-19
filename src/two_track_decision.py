@@ -72,7 +72,7 @@ def build_field_verdict(profiles, lambda_pt_normal=None):
         return result
     pt_home, pt_away = rates['home_ht'], rates['away_ht']
     st_home, st_away = rates['home_st'], rates['away_st']
-    ft_home, ft_away = rates['home_ft'], rates['away_ft']
+    ft_home, ft_away = pt_home+st_home, pt_away+st_away  # coherent: FT=PT+ST
     pt, st, ft = pt_home + pt_away, st_home + st_away, ft_home + ft_away
     weaker = min(ft_home, ft_away)
     symmetry = 4 * pt_home * pt_away / (pt * pt) if pt > 0 else None

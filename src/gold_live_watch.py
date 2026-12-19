@@ -103,7 +103,7 @@ def proximity_watch(matches, now):
             rec = markets.get(key) or {}
             q = rec.get('quote') or {}
             prob = rec.get('calibrated', rec.get('statistics'))
-            prices.append(dict(field=rec.get('statistics'), role='recommended_alternative',
+            prices.append(dict(field=rec.get('statistics') if rec.get('supported') else None, role='recommended_alternative',
                                market=key, spec=spec,
                                book=str(q['bookmaker_id']) if q.get('bookmaker_id') else '*',
                                bet=q.get('bet_id'),
@@ -117,7 +117,7 @@ def proximity_watch(matches, now):
             margin = proof.get('pattern_hit_margin_pp') or 0
             sample = proof.get('pattern_sample_n') or 0
             steam=any(((rank.get('two_engines') or {}).get('steam_confirmed')) for rank in (rec.get('triad_rank') or {}).values())
-            p.update(pt_volatility=pt_context, steam=bool(steam), history_support=margin * sample / (sample + 20), field=rec.get('statistics') if rec.get('statistics') is not None else p.get('field'),
+            p.update(pt_volatility=pt_context, steam=bool(steam), history_support=margin * sample / (sample + 20), field=rec.get('statistics') if rec.get('supported') and rec.get('statistics') is not None else p.get('field') if rec.get('supported') else None,
                      conflict=bool(rec.get('opposite_conflict_flag')), index=keys.index(p['market']),
                      excluded=[i for i,k in enumerate(keys) if k == p['market'] or not compatible_events(tuple(sorted((k,p['market']))))])
         if prices:
