@@ -59,7 +59,7 @@ def accredit_field(field, profiles=None, row=None):
                           sample_solid=solid, sample_counts=counts)
 
 
-def build_field_verdict(profiles):
+def build_field_verdict(profiles, lambda_pt_normal=None):
     from context_analysis import field_lambdas_without_peak
     profiles = profiles or {}
     rates = field_lambdas_without_peak(profiles)
@@ -67,7 +67,7 @@ def build_field_verdict(profiles):
     if not all(finite(rates.get(k)) and rates[k] >= 0 for k in required):
         result = {'verdict': NO_DATA, 'basis': 'historical_without_peak', 'lambdas': rates}
         from interceptor import pt_volatility_context
-        result['pt_volatility'] = pt_volatility_context(profiles, None)
+        result['pt_volatility'] = pt_volatility_context(profiles, lambda_pt_normal)
         result['accreditation'] = accredit_field(result, profiles)
         return result
     pt_home, pt_away = rates['home_ht'], rates['away_ht']
@@ -96,7 +96,7 @@ def build_field_verdict(profiles):
               'pt_share': share, 'field_winner': winner,
               'winner_margin': abs(ft_home - ft_away)}
     from interceptor import pt_volatility_context
-    result['pt_volatility'] = pt_volatility_context(profiles, pt)
+    result['pt_volatility'] = pt_volatility_context(profiles, lambda_pt_normal)
     result['accreditation'] = accredit_field(result, profiles)
     return result
 

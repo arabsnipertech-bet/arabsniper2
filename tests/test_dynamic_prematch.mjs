@@ -84,9 +84,12 @@ test('interceptor price support, alternatives and clean triad parity',()=>{
  const ranked=interceptChoices([secondary,primary]);
  assert.equal(ranked.pick.market,'over15_ht');assert.equal(ranked.alternatives[0].market,'over25_ft');
  assert.equal(interceptChoices([secondary]).level,'no_bet');
- const ptCtx={both_drought:true,peak_teams:2,lambda_pt:1.05,home:{drought:1,peak:true},away:{drought:1,peak:true}};
+ const ptCtx={both_drought:true,peak_teams:2,lambda_pt:1.29,lambda_source:'goal_structure_normal',home:{drought:1,peak:true},away:{drought:1,peak:true}};
  const vol=scoreInterceptor({...q,odd:2.54,fair:.39,field:.36,pt_volatility:ptCtx});
- assert.equal(vol.level,'forte');assert.deepEqual(vol.tags,['PT Volatilità']);assert.equal(vol.pt_volatility.strong,true);
+ assert.equal(vol.level,'forte');assert.deepEqual(vol.tags,['PT Volatilità']);assert.equal(vol.pt_volatility.strong,true);assert.equal(vol.pt_volatility.lambda_source,'goal_structure_normal');
+ const bristol=scoreInterceptor({...q,odd:2.21,fair:.44,field:.40,margin:.04,pt_volatility:ptCtx});assert.equal(bristol.level,'forte');
+ const vvaren=scoreInterceptor({...q,odd:2.51,fair:.39,field:.36,margin:.04,pt_volatility:{...ptCtx,lambda_pt:1.17}});assert.equal(vvaren.level,'forte');
+ const bournemouth=scoreInterceptor({...q,odd:2.34,fair:.41,field:.38,margin:.04,pt_volatility:{...ptCtx,lambda_pt:1.33}});assert.equal(bournemouth.level,'forte');
  const volBase=scoreInterceptor({...q,odd:2.52,fair:.39,field:.36,margin:.07,pt_volatility:{...ptCtx,peak_teams:1}});
  assert.equal(volBase.level,'intercettata');
  // V4 parity: 2 FT needs double validation; demoted below primary Osservata >=1.
@@ -100,7 +103,7 @@ test('interceptor price support, alternatives and clean triad parity',()=>{
  const demotedRank=interceptChoices([{spec:awaySpec,odd:4.28,fair:.22,field:.32,margin:.07,delta:0},
   {spec:q.spec,odd:2.4,fair:.40,field:.38,margin:.04,delta:0}]);
  assert.equal(demotedRank.pick.market,'over15_ht');
- assert.equal(demotedRank.policy,'INTERCEPTOR_PT_VOLATILITY_20261218_V5');
+ assert.equal(demotedRank.policy,'INTERCEPTOR_PT_VOLATILITY_20261219_V6');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};

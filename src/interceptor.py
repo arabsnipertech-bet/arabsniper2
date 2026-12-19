@@ -2,7 +2,7 @@
 import json
 from v7_probability import finite
 
-POLICY='INTERCEPTOR_PT_VOLATILITY_20261218_V5'
+POLICY='INTERCEPTOR_PT_VOLATILITY_20261219_V6'
 PT_MARKETS={'over15_ht','gg_ht','over25_ht'}
 PT_LAMBDA_FLOOR={'over15_ht':0.90,'gg_ht':0.90,'over25_ht':1.20}
 # key -> (label, lo, hi, strong_only, priority)
@@ -41,7 +41,7 @@ def pt_volatility_context(profiles,lambda_pt=None):
                      'peak':bool(finite(sample) and sample>=4 and finite(reduction) and reduction>.15),
                      'frequency':prof.get('frequency') if finite(prof.get('frequency')) else None}
     available=all(t['sample'] is not None and t['sample']>=4 and t['drought'] is not None for t in teams.values())
-    return {'available':available,'lambda_pt':lambda_pt if finite(lambda_pt) else None,
+    return {'available':available,'lambda_pt':lambda_pt if finite(lambda_pt) else None,'lambda_source':'goal_structure_normal',
             'home':teams['home'],'away':teams['away'],
             'both_drought':bool(available and all(t['drought']>=1 for t in teams.values())),
             'peak_teams':sum(t['peak'] for t in teams.values())}
@@ -55,7 +55,7 @@ def _pt_volatility(key,odd,fair,context):
                 and finite(lam) and lam>=floor)
     return {'active':active,'strong':bool(active and context.get('peak_teams')==2),
             'both_drought':bool(context.get('both_drought')),'peak_teams':context.get('peak_teams'),
-            'lambda_pt':lam if finite(lam) else None,'lambda_floor':floor,
+            'lambda_pt':lam if finite(lam) else None,'lambda_source':context.get('lambda_source'),'lambda_floor':floor,
             'price_edge':round(price_edge,4) if price_edge is not None else None,
             'home':context.get('home'),'away':context.get('away')}
 
