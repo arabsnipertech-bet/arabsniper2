@@ -765,8 +765,23 @@
     .gold-shadow-models > article { padding: 10px; border: 1px solid var(--border-soft); border-radius: 8px; }
     </style>
 <link rel="stylesheet" href="/gold-explorer-qualification.css?v=f1e567c81cdf"><style id="gold-snella-v1">
-#goldLoadBar{position:fixed;inset:0 0 auto;z-index:9999;width:100%;height:5px;border:none;accent-color:#36dbee}
-#goldQuick[hidden],#goldLoadBar[hidden],body:not(.gold-snella) #goldQuick,#app.gold-access-locked #goldQuick,#goldQuick p[hidden]{display:none!important}
+#goldLoad{position:fixed;inset:0 0 auto;z-index:10000;background:rgba(10,26,46,.96);color:#eef4ff;font:600 13px/1.35 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.4);padding-top:env(safe-area-inset-top)}
+#goldLoad[hidden]{display:none!important}
+#goldLoad .gold-load-row{display:flex;align-items:center;gap:10px;max-width:1100px;margin:auto;padding:7px 12px 5px;box-sizing:border-box}
+#goldLoadLabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#goldLoadPct{font-variant-numeric:tabular-nums;color:#f5c542;min-width:4ch;text-align:right}
+#goldLoad button{min-height:32px;padding:4px 12px;border-radius:8px;border:1px solid #f5c542;background:#f5c542;color:#101d2f;font:700 13px system-ui,sans-serif;cursor:pointer}
+#goldLoad #goldLoadDismiss{background:transparent;color:#eef4ff;border-color:#37526b}
+#goldLoadBar{display:block;width:100%;height:6px;border:none;accent-color:#36dbee;background:#122c4a}
+#goldLoadBar::-webkit-progress-bar{background:#122c4a}
+#goldLoadBar::-webkit-progress-value{background:#36dbee}
+#goldLoadBar::-moz-progress-bar{background:#36dbee}
+#goldLoad[data-state=error] #goldLoadBar{accent-color:#ff5a5a}
+#goldLoad[data-state=error] #goldLoadBar::-webkit-progress-value{background:#ff5a5a}
+#goldLoad[data-state=error] #goldLoadBar::-moz-progress-bar{background:#ff5a5a}
+#goldLoad[data-state=error] #goldLoadPct{color:#ffb3b3}
+@media(max-width:560px){#goldLoad{font-size:12px}#goldLoad .gold-load-row{gap:7px;padding:6px 8px 4px}#goldLoad button{min-height:36px;padding:4px 10px}}
+#goldQuick[hidden],body:not(.gold-snella) #goldQuick,#app.gold-access-locked #goldQuick,#goldQuick p[hidden]{display:none!important}
 .gold-snella #app:has(#goldQuick:not([hidden])) :is(.mx-categories,.ck-filter-box,.mx-results-count,.mx-dashboard>.mx-caption,#marketRankings){display:none!important}
 .gold-snella #app [data-qhide]{display:none!important}
 .gold-snella #app #goldQuick{position:sticky;top:0;z-index:12;padding:6px 0;display:grid;gap:5px;background:#09192b;box-shadow:0 6px 12px #0002}
@@ -844,6 +859,10 @@ body.gold-snella #app[hidden]{display:none!important}
 .gold-snella #app .mx-results-count{font-size:12px;margin:4px}
 </style></head>
 <body class="cockpit gold-snella" data-gold-ui="2026-11" data-gold-design="matchroom-v6">
+  <div id="goldLoad" hidden data-state="loading">
+    <div class="gold-load-row"><span id="goldLoadLabel" role="status" aria-live="polite">Caricamento Gold…</span><span id="goldLoadPct" aria-hidden="true">0%</span><button id="goldLoadRetry" type="button" hidden onclick="manualRefresh()">Riprova</button><button id="goldLoadDismiss" type="button" hidden onclick="GoldLoad.hide()">Chiudi</button></div>
+    <progress id="goldLoadBar" max="100" value="0" aria-label="Avanzamento caricamento Gold"></progress>
+  </div>
   <div class="page" id="app" hidden>
     <aside class="gold-sidebar" aria-label="Navigazione Gold"><a class="gold-sidebar-brand" href="/gold-dashboard-live.html">ARABSNIPER<small>GOLD / MATCHROOM</small></a><nav><a class="active" href="#matchResearch">◈ &nbsp; Partite</a><button type="button" onclick="ArabMatrix.state.category='saved';renderMatchResearch(currentPayload||{})">☆ &nbsp; Osservate</button><button type="button" onclick="document.querySelectorAll('.day-btn')[0]?.click()">↶ &nbsp; Riscontri di ieri</button><a href="#goldGuide" onclick="document.getElementById('goldGuide').open=true">◎ &nbsp; Come leggere i dati</a></nav><div class="gold-sidebar-foot">LA TUA RICERCA<p>Quote, movimento e modello.<br>Una lettura più chiara.</p><small>18+ · Le stime possono essere sbagliate.</small></div></aside>
     <header class="topbar">
@@ -889,7 +908,6 @@ body.gold-snella #app[hidden]{display:none!important}
       </div>
     </section>
 
-    <progress id="goldLoadBar" aria-label="Caricamento partite" hidden></progress>
     <section id="goldQuick" hidden aria-label="Filtri rapidi">
       <input id="goldQuery" type="search" autocomplete="off" placeholder="Cerca partita, squadra o campionato" aria-label="Cerca partita, squadra o campionato">
       <div role="group" aria-label="Stato partita">
@@ -1126,6 +1144,58 @@ body.gold-snella #app[hidden]{display:none!important}
       return loadCurrentDay();
     }
 
+    // Top loading bar. The percentage only moves when a real phase finishes
+    // or verified data arrives (session, catalog/index, day pages, render,
+    // live/proximity); no timer ever advances it. A short pause at 100%
+    // before hiding is display only. Errors keep the last real percentage
+    // on screen with a retry button instead of vanishing.
+    globalThis.GoldLoad = (() => {
+      let cycle = 0, pct = 0, state = 'idle', hideTimer = null;
+      const el = id => document.getElementById(id);
+      function paint(label) {
+        const box = el('goldLoad'); if (!box) return;
+        box.hidden = state === 'idle';
+        if (box.dataset) box.dataset.state = state;
+        const bar = el('goldLoadBar');
+        if (bar) { bar.max = 100; bar.value = pct;
+          bar.setAttribute?.('aria-valuetext', Math.round(pct) + '%' + (label ? ' · ' + label : '')); }
+        const text = el('goldLoadLabel'); if (text && label) text.textContent = label;
+        const num = el('goldLoadPct'); if (num) num.textContent = Math.round(pct) + '%';
+        const retry = el('goldLoadRetry'); if (retry) retry.hidden = state !== 'error';
+        const dismiss = el('goldLoadDismiss'); if (dismiss) dismiss.hidden = state !== 'error';
+      }
+      function begin(authPhase) {
+        if (hideTimer && typeof clearTimeout === 'function') clearTimeout(hideTimer);
+        hideTimer = null;
+        if (authPhase) { cycle++; pct = 0; state = 'auth'; paint('Verifica sessione Gold…'); return cycle; }
+        // Continuing the session check keeps its cycle; a day change or a
+        // refresh starts a new one with the session already verified (10%).
+        if (state !== 'auth') { cycle++; pct = 10; }
+        state = 'loading'; paint('Sessione verificata · lettura indice giornata…');
+        return cycle;
+      }
+      function set(token, value, label) {
+        if (token !== cycle || state === 'error' || state === 'idle') return;
+        pct = Math.max(pct, Math.min(100, value));
+        if (state !== 'auth') state = 'loading';
+        paint(label);
+      }
+      function complete(token, label) {
+        if (token !== cycle) return;
+        pct = 100; state = 'done'; paint(label || 'Giornata completa');
+        const done = cycle;
+        const hide = () => { if (done === cycle && state === 'done') { state = 'idle'; paint(); } };
+        if (typeof setTimeout === 'function') hideTimer = setTimeout(hide, 700); else hide();
+      }
+      function fail(token, label) {
+        if (token !== cycle) return;
+        state = 'error'; paint(label);
+      }
+      function hide() { cycle++; state = 'idle'; pct = 0; paint(); }
+      return {begin, set, complete, fail, hide,
+        get pct() { return pct; }, get state() { return state; }};
+    })();
+
     let loginChallenge = null;
     let loginSentAt = 0;
     let resendTimer = null;
@@ -1194,6 +1264,7 @@ body.gold-snella #app[hidden]{display:none!important}
       if(button.disabled)return;
       if(loginChallenge&&!resend&&!/^[0-9]{6}$/.test(code.value.trim())){loginMessage('Inserisci tutte le 6 cifre del codice ricevuto.',true);code.focus();return;}
       button.disabled=true;document.getElementById('changeEmail').disabled=true;document.getElementById('resendCode').disabled=true;
+      const loadToken=loginChallenge&&!resend?globalThis.GoldLoad?.begin(true):null;
       clearInterval(resendTimer);loginMessage('');document.getElementById('loginPlans').hidden=true;
       button.textContent=loginChallenge&&!resend?'Verifica in corso…':'Invio del codice…';
       try {
@@ -1205,9 +1276,11 @@ body.gold-snella #app[hidden]{display:none!important}
         } else {
           const data=await authRequest('verify-code',{email,code:code.value.trim(),challenge:loginChallenge});
           if(!data.active&&!data.authenticated)throw new Error('Accesso Gold non attivo. Contatta l’assistenza se il tuo pass è valido.');
+          globalThis.GoldLoad?.set(loadToken,10,'Sessione verificata · lettura indice giornata…');
           resetCodeLogin();showApplication(data);
         }
       } catch(err) {
+        if(loadToken!==null)globalThis.GoldLoad?.hide();
         loginMessage(err.message,true);
         if(err.status===403&&loginChallenge&&!resend)document.getElementById('loginPlans').hidden=false;
       } finally {
@@ -1222,14 +1295,15 @@ body.gold-snella #app[hidden]{display:none!important}
       code.addEventListener('paste',event=>{const text=event.clipboardData?.getData('text')||'';const digits=text.replace(/[^0-9]/g,'');if(digits.length===6){event.preventDefault();code.value=digits;}});
       try {const draft=JSON.parse(sessionStorage.getItem('gold_login_draft'));if(draft&&/^[a-f0-9]{64}$/.test(draft.challenge)&&typeof draft.email==='string'&&Date.now()-draft.at>=0&&Date.now()-draft.at<600000){loginChallenge=draft.challenge;loginSentAt=draft.at;document.getElementById('loginEmail').value=draft.email;showCodeStep();}} catch (_) {}
       if (new URLSearchParams(location.search).get('logout') === 'true') {await logoutGold();return;}
-      try {const data=await authRequest('session'+(new URLSearchParams(location.search).get('renewal')==='success'?'?refresh=1':''));if(data.active||data.authenticated){resetCodeLogin();showApplication(data);}else loginMessage('Il tuo accesso non risulta attivo. Usa l’email del pass o contatta l’assistenza.',true);}
-      catch (err) {if(err.status!==401)loginMessage(err.message,true);}
+      const loadToken=globalThis.GoldLoad?.begin(true);
+      try {const data=await authRequest('session'+(new URLSearchParams(location.search).get('renewal')==='success'?'?refresh=1':''));if(data.active||data.authenticated){globalThis.GoldLoad?.set(loadToken,10,'Sessione verificata · lettura indice giornata…');resetCodeLogin();showApplication(data);}else{globalThis.GoldLoad?.hide();loginMessage('Il tuo accesso non risulta attivo. Usa l’email del pass o contatta l’assistenza.',true);}}
+      catch (err) {globalThis.GoldLoad?.hide();if(err.status!==401)loginMessage(err.message,true);}
     }
 
     function showApplication(data = null) {
       document.getElementById('loginOverlay').classList.remove('show');
       document.getElementById('app').hidden = false;
-      if(data && globalThis.GoldAccess && !GoldAccess.accept(data))return;
+      if(data && globalThis.GoldAccess && !GoldAccess.accept(data)){GoldLoad.hide();return;}
       buildDayButtons();
       buildHourOptions();
       loadAuditSummary();
@@ -1237,6 +1311,7 @@ body.gold-snella #app[hidden]{display:none!important}
     }
 
     async function logoutGold() {
+      dayLoadSequence++;dayLoadController?.abort();GoldLoad.hide();
       try {
         await authRequest('logout', {});
         globalThis.GoldAccess?.stop();
@@ -1380,7 +1455,7 @@ body.gold-snella #app[hidden]{display:none!important}
       await loadCurrentDay({ preservePosition: true });
     }
 
-    async function loadJson(file, embedded = null, signal = null, indexOnly = false, onProgress = null) {
+    async function loadJson(file, embedded = null, signal = null, indexOnly = false, onProgress = null, onEvent = null) {
       const cache=loadJson.pageCache||(loadJson.pageCache=new Map());
       async function decodeGzip(compressed) {
         if(typeof DecompressionStream!=='undefined')return new Uint8Array(await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
@@ -1390,6 +1465,7 @@ body.gold-snella #app[hidden]{display:none!important}
       // Retry only idempotent reads; OTP sends are never retried automatically.
       async function read(path, binary=false) {
         for(let attempt=0;attempt<3;attempt++) {
+          if(attempt)onEvent?.({kind:'retry',attempt:attempt+1,path});
           const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),45000);
           const cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
           try {
@@ -1424,9 +1500,11 @@ body.gold-snella #app[hidden]{display:none!important}
       if(value?._gold_storage==='arabsniper-gold-pages-v1') {
         if(!globalThis.crypto?.subtle)throw new Error('Aggiorna il browser o apri Gold in Chrome, Safari o Firefox per caricare i dati protetti.');
         if(!Array.isArray(value.pages)||!Number.isSafeInteger(value.match_count)||value.match_count<0)throw new Error('Indice giornata non valido.');
-        const matches=new Array(value.match_count);let next=0,offset=0,completed=0,stopped=false,lastPreview=0;
+        const matches=new Array(value.match_count);let next=0,offset=0,completed=0,stopped=false,lastPreview=0,receivedMatches=0,receivedBytes=0;
         const pages=value.pages.map(page=>{if(!/^[a-f0-9]{64}$/.test(page.sha256)||!Number.isSafeInteger(page.bytes)||page.bytes<2||!Number.isSafeInteger(page.count)||page.count<1)throw new Error('Indice pagina non valido.');const item={...page,offset};offset+=page.count;return item;});
         if(offset!==value.match_count)throw new Error('Conteggio partite non valido.');
+        const bytesTotal=pages.reduce((n,page)=>n+page.bytes,0);
+        onEvent?.({kind:'index',matchCount:value.match_count,total:pages.length,bytesTotal});
         async function pageWorker(){
           while(!stopped&&next<pages.length){
             const page=pages[next++],key=page.sha256;
@@ -1446,11 +1524,9 @@ body.gold-snella #app[hidden]{display:none!important}
               while(size>16*1024*1024){const oldest=cache.keys().next().value;size-=cache.get(oldest).byteLength;cache.delete(oldest);}
             }
             for(let i=0;i<rows.length;i++)matches[page.offset+i]=rows[i];
-            completed++;
-            if(typeof document!=='undefined'){
-              const status=document.getElementById('liveStatus');
-              if(status)status.textContent='Caricamento partite · '+Math.round(completed/pages.length*100)+'%';
-            }
+            completed++;receivedMatches+=page.count;receivedBytes+=page.bytes;
+            onEvent?.({kind:'pages',completed,total:pages.length,matchesReceived:receivedMatches,
+              matchCount:value.match_count,bytesReceived:receivedBytes,bytesTotal});
             if(onProgress&&completed<pages.length&&(lastPreview===0||Date.now()-lastPreview>=1000)){
               lastPreview=Date.now();
               onProgress({...value,matches:matches.filter(Boolean),_gold_loading:true},completed,pages.length);
@@ -1470,8 +1546,9 @@ body.gold-snella #app[hidden]{display:none!important}
       const parts=value.parts.map(part=>{if(!/^[a-f0-9]{64}$/.test(part.sha256)||!Number.isSafeInteger(part.bytes)||part.bytes<=0)throw new Error('Identificatore dati non valido');const result={...part,offset:total};total+=part.bytes;return result;});
       if(total!==value.bytes)throw new Error('Dati incompleti');
       // One destination buffer: avoid retaining every chunk AND a second full copy.
-      const joined=new Uint8Array(total);let next=0,stopped=false;
-      async function worker(){while(!stopped&&next<parts.length){const part=parts[next++];const compressed=await read('_audit_parts/'+part.sha256+'.json.gz',true);const raw=await decodeGzip(compressed);if(raw.length!==part.bytes||await digest(raw)!==part.sha256)throw new Error('Integrità dati non verificata. Premi Riprova per scaricare una copia aggiornata.');joined.set(raw,part.offset);}}
+      const joined=new Uint8Array(total);let next=0,stopped=false,completedParts=0,receivedPartBytes=0;
+      onEvent?.({kind:'index',total:parts.length,bytesTotal:total});
+      async function worker(){while(!stopped&&next<parts.length){const part=parts[next++];const compressed=await read('_audit_parts/'+part.sha256+'.json.gz',true);const raw=await decodeGzip(compressed);if(raw.length!==part.bytes||await digest(raw)!==part.sha256)throw new Error('Integrità dati non verificata. Premi Riprova per scaricare una copia aggiornata.');joined.set(raw,part.offset);completedParts++;receivedPartBytes+=part.bytes;onEvent?.({kind:'parts',completed:completedParts,total:parts.length,bytesReceived:receivedPartBytes,bytesTotal:total});}}
       const results=await Promise.allSettled(Array.from({length:Math.min(3,parts.length)},()=>worker().catch(error=>{stopped=true;throw error;})));
       const failure=results.find(result=>result.status==='rejected');if(failure)throw failure.reason;
       if(await digest(joined)!==value.sha256)throw new Error('Integrità documento non verificata');
@@ -1482,34 +1559,56 @@ body.gold-snella #app[hidden]{display:none!important}
       loadGoldCatalog.pending?.controller.abort();loadGoldCatalog.pending=null;
     }
 
-    function loadGoldCatalog(signal = null) {
+    function loadGoldCatalog(signal = null, onEvent = null) {
       if(!loadGoldCatalog.pending){
-        const entry={controller:new AbortController()};
-        entry.promise=loadJson('arab_quote_model_research.json',null,entry.controller.signal)
-          .finally(()=>{if(loadGoldCatalog.pending===entry)loadGoldCatalog.pending=null;});
+        // The audit strip and the day load share one authenticated catalog
+        // read; progress listeners attach to whichever caller needs them.
+        const entry={controller:new AbortController(),listeners:new Set()};
+        entry.promise=loadJson('arab_quote_model_research.json',null,entry.controller.signal,false,null,
+            event=>{for(const listener of [...entry.listeners])listener(event);})
+          .finally(()=>{if(loadGoldCatalog.pending===entry)loadGoldCatalog.pending=null;entry.listeners.clear();});
         loadGoldCatalog.pending=entry;
       }
-      return loadGoldCatalog.pending.promise.then(value=>{
+      const entry=loadGoldCatalog.pending;
+      if(onEvent)entry.listeners.add(onEvent);
+      return entry.promise.then(value=>{
         if(signal?.aborted)throw new DOMException('Aborted','AbortError');
         return value;
-      });
+      }).finally(()=>{if(onEvent)entry.listeners.delete(onEvent);});
     }
 
-    async function loadCalendarDay(day, targetDate, signal = null, onProgress = null) {
-      let catalog=null;
-      try {catalog=await loadGoldCatalog(signal);} catch(error) {if(error.code==='GOLD_AUTH_REQUIRED'||signal?.aborted)throw error;}
+    async function loadCalendarDay(day, targetDate, signal = null, onProgress = null, onPhase = null) {
+      let catalog=null,catalogFailed=false;
+      try {
+        catalog=await loadGoldCatalog(signal,event=>onPhase?.({phase:'catalog',...event}));
+        onPhase?.({phase:'catalog-done'});
+      } catch(error) {
+        if(error.code==='GOLD_AUTH_REQUIRED'||signal?.aborted)throw error;
+        // The catalog only carries secondary panels; the day itself is read
+        // directly below, but the degradation is reported, not hidden.
+        catalogFailed=true;onPhase?.({phase:'catalog-failed'});
+      }
       const progress=partial=>{if(partial.date===targetDate)onProgress?.(partial);};
-      const readDay=(file,indexOnly=false)=>loadJson(file,catalog?._gold_browser_days?.[file]||null,signal,indexOnly,progress);
+      const readIndex=file=>loadJson(file,catalog?._gold_browser_days?.[file]||null,signal,true,null,
+        event=>onPhase?.({phase:'index',file,...event}));
+      const readPages=(index,file)=>loadJson(null,index,signal,false,progress,
+        event=>onPhase?.({phase:'data',file,...event}));
       // File positions belong to the last scan, not necessarily to today's date.
       // Follow the date offset without changing forecasts or their timestamps.
+      // Only the index is read to check a slot's date: the match pages of a
+      // slot holding another day are never downloaded.
       if (day === 0) {
-        const latest = await readDay('arab_quote_day1.json',true);
+        const latest = await readIndex('arab_quote_day1.json');
         let archived = [latest?.previous_day, latest?.current_day_archive].find(item => item?.date === targetDate);
-        if(archived?._gold_storage==='arabsniper-gold-pages-v1')archived=await loadJson(null,archived,signal,false);
+        if(archived?._gold_storage==='arabsniper-gold-pages-v1'){
+          onPhase?.({phase:'index-done',matchCount:archived.match_count});
+          archived=await readPages(archived,'archivio');
+        } else if(archived)onPhase?.({phase:'data',kind:'complete'});
         if (archived?.history_version === 'gold-history-v1' && archived.date === targetDate && Array.isArray(archived.matches)) {
           const matches=archived.matches.filter(m=>m._gold_history?.auditor_settled===true);
           if(matches.length||!archived.matches.length)return {
-            payload:{...archived,matches,_gold_shadow:catalog?._gold_shadow},file:'Archivio Auditor · '+targetDate,shifted:false};
+            payload:{...archived,matches,_gold_shadow:catalog?._gold_shadow},
+            file:'Archivio Auditor · '+targetDate,shifted:false,catalogFailed};
         }
         const error = new Error('Archivio di ieri non ancora disponibile. Le analisi non vengono ricostruite dopo i risultati.');
         error.code = 'GOLD_DAY_PENDING';
@@ -1520,18 +1619,22 @@ body.gold-snella #app[hidden]{display:none!important}
       while (slot >= 1 && slot <= 3 && !visited.has(slot)) {
         visited.add(slot);
         const file = `arab_quote_day${slot}.json`;
-        const payload = await readDay(file);
+        let payload = await readIndex(file);
         const date = payload?.date;
-        if (!Array.isArray(payload?.matches) || typeof date !== 'string' ||
+        if (typeof date !== 'string' ||
             !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
             new Date(date).toISOString().slice(0, 10) !== date) {
           throw new Error('Data della giornata non valida. Ricarica i dati.');
         }
-        if (date === targetDate) return {payload:{...payload,
+        if (date !== targetDate) { slot += (Date.parse(targetDate) - Date.parse(date)) / 86400000; continue; }
+        onPhase?.({phase:'index-done',file,matchCount:payload.match_count});
+        if (payload?._gold_storage==='arabsniper-gold-pages-v1') payload = await readPages(payload,file);
+        else onPhase?.({phase:'data',file,kind:'complete'});
+        if (!Array.isArray(payload?.matches)) throw new Error('Data della giornata non valida. Ricarica i dati.');
+        return {payload:{...payload,
           _gold_shortlist:payload._gold_shortlist || catalog?._gold_shortlists?.[date],
           _gold_triad_reserves:payload._gold_triad_reserves || catalog?._gold_triad_reserves_by_day?.[date],
-          _gold_shadow:catalog?._gold_shadow}, file, shifted: slot !== day};
-        slot += (Date.parse(targetDate) - Date.parse(date)) / 86400000;
+          _gold_shadow:catalog?._gold_shadow}, file, shifted: slot !== day, catalogFailed};
       }
       const error = new Error(`Dati del ${formatDateIt(targetDate)} non ancora pubblicati. Ricarica dopo la prossima scansione.`);
       error.code = 'GOLD_DAY_PENDING';
@@ -1660,8 +1763,7 @@ body.gold-snella #app[hidden]{display:none!important}
 
     async function loadCurrentDay(options = {}) {
       const request = ++dayLoadSequence;
-      const progress=document.getElementById('goldLoadBar');
-      if(progress)progress.hidden=false;
+      const loadToken = GoldLoad.begin();
       dayLoadController?.abort();dayLoadController=new AbortController();
       const signal=dayLoadController.signal;
       buildDayButtons();
@@ -1687,6 +1789,43 @@ body.gold-snella #app[hidden]{display:none!important}
         document.getElementById('fileSource').textContent = 'Fonte: in verifica';
         document.getElementById('updatedAt').textContent = 'Ultima scansione: —';
       }
+      // Weighted real milestones: session 10, catalog/index 25, day index 35,
+      // verified day pages 35-85, render 93, live/proximity 100. Sub-progress
+      // inside a phase is the verified bytes (or blocks) actually received.
+      let receivedMatches=null;
+      const fraction=event=>event.bytesTotal?event.bytesReceived/event.bytesTotal
+        :event.total?event.completed/event.total:null;
+      const phase=event=>{
+        if(request!==dayLoadSequence||signal.aborted)return;
+        if(event.kind==='retry'){
+          GoldLoad.set(loadToken,GoldLoad.pct,'Connessione lenta · nuovo tentativo ('+event.attempt+' di 3)…');
+        }else if(event.phase==='catalog'){
+          const done=fraction(event);
+          GoldLoad.set(loadToken,done===null?12:10+15*done,'Lettura indice giornata…');
+        }else if(event.phase==='catalog-done'){
+          GoldLoad.set(loadToken,25,'Indice letto · verifica giornata…');
+        }else if(event.phase==='catalog-failed'){
+          GoldLoad.set(loadToken,25,'Indice secondario non disponibile · lettura giornata…');
+        }else if(event.phase==='index'){
+          GoldLoad.set(loadToken,28,'Verifica data giornata…');
+        }else if(event.phase==='index-done'){
+          GoldLoad.set(loadToken,35,'Giornata individuata'+
+            (Number.isSafeInteger(event.matchCount)?' · '+event.matchCount+' partite':'')+' · scaricamento…');
+        }else if(event.phase==='data'&&event.kind==='pages'){
+          receivedMatches=event.matchesReceived;
+          GoldLoad.set(loadToken,35+50*(fraction(event)??0),
+            'Caricamento partite · '+event.matchesReceived+' di '+event.matchCount+' ricevute');
+        }else if(event.phase==='data'&&event.kind==='parts'){
+          GoldLoad.set(loadToken,35+50*(fraction(event)??0),'Caricamento dati giornata…');
+        }else if(event.phase==='data'&&event.kind==='complete'){
+          GoldLoad.set(loadToken,85,'Dati giornata ricevuti · preparazione elenco…');
+        }
+      };
+      const rollover=async()=>{
+        const before=dayLoadSequence;
+        await checkCalendarRollover();
+        if(dayLoadSequence===before)GoldLoad.hide();
+      };
       try {
         const loaded = await loadCalendarDay(day, targetDate, signal, partial=>{
           if(request!==dayLoadSequence||signal.aborted||baseDate!==calendarDate()||
@@ -1696,16 +1835,17 @@ body.gold-snella #app[hidden]{display:none!important}
           renderMatchResearch(partial);
           document.getElementById('fileSource').textContent='Elenco parziale · caricamento in corso';
           document.getElementById('updatedAt').textContent='Ultima scansione: '+formatTimestamp(partial.updated_at);
-        });
+        }, phase);
         if (request !== dayLoadSequence) return;
-        if (baseDate !== calendarDate()) { await checkCalendarRollover(); return; }
-        const {file, shifted} = loaded;
+        if (baseDate !== calendarDate()) { await rollover(); return; }
+        const {file, shifted, catalogFailed} = loaded;
+        const totalMatches = loaded.payload.matches.length;
         let payload = loaded.payload;
         if(window.ArabMatrix)payload=window.ArabMatrix.scopePayload(payload);
+        GoldLoad.set(loadToken,85,'Dati giornata ricevuti · preparazione elenco partite…');
         currentPayload = payload;
         renderGoldShortlist(payload);
         renderGoldShadow(payload);
-        if(day!==0)window.ArabLive?.poll();
         renderMarketRankings(payload);
         renderMatchResearch(payload);
         if(!payload.multimarket_method?.model_id?.startsWith('lateral-matrix')) loadModelResearch();
@@ -1713,23 +1853,44 @@ body.gold-snella #app[hidden]{display:none!important}
         document.getElementById('selectedDay').textContent = `${day === 0 ? 'Ieri' : day === 1 ? 'Oggi' : 'Giorno '+day} · ${formatDateIt(payload.date)}`;
         document.getElementById('fileSource').textContent = `Fonte: ${file}`;
         document.getElementById('updatedAt').textContent = `Ultima scansione: ${formatTimestamp(payload.updated_at)}`;
-        document.getElementById('liveStatus').textContent = day === 0 ? 'Archivio di ieri · analisi prematch conservate · risultati aggiornati separatamente' : shifted
-          ? `Dati del ${formatDateIt(targetDate)} · in attesa della nuova scansione`
-          : day === 1 ? 'Dati caricati · scansione separata' : `Snapshot Day ${day} · aggiornamento manuale`;
         applyFilters();
         if (preservePosition) restoreViewportAnchor(anchor);
         else if (!payload.multimarket_method) maybeAutoScrollToHour(false);
+        // Live/proximity runs after the render: polling first found no cards
+        // on the opening load and skipped the proximity/half offers.
+        const livePhase=day!==0&&typeof window.ArabLive?.poll==='function';
+        GoldLoad.set(loadToken,livePhase?93:97,
+          livePhase?'Elenco pronto · aggiornamento live e prossimità…':'Elenco pronto…');
+        if(!document.hidden&&typeof requestAnimationFrame==='function')
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        if (request !== dayLoadSequence) return;
+        if(livePhase){try{await window.ArabLive.poll();}catch(_){/* live overlay keeps its last state */}}
+        if (request !== dayLoadSequence) return;
+        document.getElementById('liveStatus').textContent = (day === 0 ? 'Archivio di ieri · analisi prematch conservate · risultati aggiornati separatamente' : shifted
+          ? `Dati del ${formatDateIt(targetDate)} · in attesa della nuova scansione`
+          : day === 1 ? 'Dati caricati · scansione separata' : `Snapshot Day ${day} · aggiornamento manuale`)
+          +(catalogFailed?' · pannelli secondari non disponibili':'');
+        GoldLoad.complete(loadToken,'Giornata completa · '+totalMatches+' partite'+
+          (catalogFailed?' · pannelli secondari non disponibili':''));
       } catch (err) {
         if (request !== dayLoadSequence) return;
-        if (baseDate !== calendarDate()) { await checkCalendarRollover(); return; }
+        if (baseDate !== calendarDate()) { await rollover(); return; }
         console.error(err);
-        if(currentPayload?._gold_loading&&currentPayload.date===targetDate&&err.code!=='GOLD_AUTH_REQUIRED'){
-          document.getElementById('liveStatus').textContent='Caricamento interrotto · elenco incompleto. Premi Ricarica dati per riprovare.';
+        if(err.code==='GOLD_AUTH_REQUIRED'){GoldLoad.hide();return;}
+        if(currentPayload?._gold_loading&&currentPayload.date===targetDate){
+          document.getElementById('liveStatus').textContent='Caricamento interrotto · elenco incompleto. Premi Riprova per completarlo.';
+          document.getElementById('fileSource').textContent='Elenco parziale · caricamento interrotto';
+          const notice=document.querySelector?.('.mx-loading-notice');
+          if(notice)notice.textContent='Elenco parziale · caricamento interrotto. Conteggi e confronti riguardano solo le partite già ricevute: premi Riprova in alto per completare la giornata.';
+          GoldLoad.fail(loadToken,'Caricamento interrotto · elenco incompleto ('+
+            (receivedMatches??currentPayload.matches.length)+' partite ricevute) · premi Riprova');
           return;
         }
-        if(preservePosition&&currentPayload?.date===targetDate&&err.code!=='GOLD_AUTH_REQUIRED') {
-          document.getElementById('liveStatus').textContent='Aggiornamento non riuscito · restano visibili i dati del '+formatTimestamp(currentPayload.updated_at)+'. Premi Aggiorna per riprovare.';
-          restoreViewportAnchor(anchor);return;
+        if(preservePosition&&currentPayload?.date===targetDate) {
+          document.getElementById('liveStatus').textContent='Aggiornamento non riuscito · restano visibili i dati del '+formatTimestamp(currentPayload.updated_at)+'. Premi Riprova per riprovare.';
+          restoreViewportAnchor(anchor);
+          GoldLoad.fail(loadToken,'Aggiornamento non riuscito · dati precedenti visibili · premi Riprova');
+          return;
         }
         currentPayload = null;
         renderGoldShortlist(null);
@@ -1738,15 +1899,14 @@ body.gold-snella #app[hidden]{display:none!important}
         filteredMatches = [];
         const pending = err.code === 'GOLD_DAY_PENDING';
         document.getElementById('marketRankings')?.remove();
-        document.getElementById('matchResearch').innerHTML = `<div class="empty">${pending ? escapeHtml(err.message) : 'Caricamento non riuscito. Puoi riprovare senza uscire dal tuo account.'}</div>`;
+        document.getElementById('matchResearch').innerHTML = `<div class="empty">${pending ? escapeHtml(err.message) : 'Caricamento non riuscito. Puoi riprovare senza uscire dal tuo account.'}<br><button class="btn" type="button" onclick="manualRefresh()">Riprova caricamento</button></div>`;
         grid.innerHTML = `<div class="${pending ? 'empty' : 'error'}">${escapeHtml(err.message)}<br><button class="btn" type="button" onclick="manualRefresh()">Riprova caricamento</button></div>`;
         document.getElementById('fileSource').textContent = 'Fonte: in attesa di dati validi';
         document.getElementById('updatedAt').textContent = 'Ultima scansione: —';
         document.getElementById('matchCount').textContent = '0 partite';
         document.getElementById('liveStatus').textContent = pending ? 'Giornata in aggiornamento' : 'Errore caricamento';
         if (preservePosition) restoreViewportAnchor(anchor);
-      } finally {
-        if(progress&&request===dayLoadSequence)progress.hidden=true;
+        GoldLoad.fail(loadToken,pending?err.message:'Caricamento non riuscito · premi Riprova');
       }
     }
 
@@ -3077,6 +3237,8 @@ body.gold-snella #app[hidden]{display:none!important}
     window.addEventListener('focus', checkCalendarRollover);
     window.setInterval(checkCalendarRollover, 60000);
     window.addEventListener('gold-access-expired',()=>{
+      // Abort any in-flight day load so it cannot repaint after the lock.
+      dayLoadSequence++;dayLoadController?.abort();GoldLoad.hide();
       loadJson.pageCache?.clear();resetGoldCatalog();currentPayload=null;currentMatches=[];filteredMatches=[];
       renderGoldShortlist(null);
       renderGoldShadow(null);
