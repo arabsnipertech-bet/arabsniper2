@@ -104,12 +104,15 @@ class T(unittest.TestCase):
   weak=I.score_candidate(spec('total','ht','over',1.5),2.8,.3,.28,margin_pct=7)
   r=I.intercept([demoted,weak])
   self.assertEqual((r['level'],r['pick']['market']),('osservata','away_ft'))
- def test_pt_volatility_v5(self):
+ def test_pt_volatility_v6_normal_lambda(self):
   profiles={side:{'for_ht':{'sample':6,'drought':1,'peak_reduction':.2,'frequency':.5}} for side in ('home','away')}
-  ctx=I.pt_volatility_context(profiles,1.05)
+  ctx=I.pt_volatility_context(profiles,1.29)  # Bristol normal lambda; without-peak was 0.33
   strong=I.score_candidate(spec('total','ht','over',1.5),2.54,.39,.36,margin_pct=4,pt_context=ctx)
   self.assertEqual((strong['score'],strong['level']),(3,'forte'))
-  self.assertEqual(strong['tags'],['PT Volatilità']);self.assertTrue(strong['pt_volatility']['strong'])
+  self.assertEqual(strong['tags'],['PT Volatilità']);self.assertTrue(strong['pt_volatility']['strong']);self.assertEqual(strong['pt_volatility']['lambda_source'],'goal_structure_normal')
+  for odd,fair,lam in ((2.21,.44,1.29),(2.51,.39,1.17),(2.34,.41,1.33)):  # Bristol, V-varen, Bournemouth
+   case=I.score_candidate(spec('total','ht','over',1.5),odd,fair,.36,margin_pct=4,pt_context=I.pt_volatility_context(profiles,lam))
+   self.assertEqual(case['level'],'forte');self.assertTrue(case['pt_volatility']['active'])
   profiles['away']['for_ht']['peak_reduction']=.05
   base=I.score_candidate(spec('total','ht','over',1.5),2.52,.39,.36,margin_pct=7,pt_context=I.pt_volatility_context(profiles,1.05))
   self.assertEqual((base['score'],base['level']),(1.5,'intercettata'))
