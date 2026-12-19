@@ -102,8 +102,19 @@ test('interceptor price support, alternatives and clean triad parity',()=>{
  assert.equal(awayExtreme.level,'osservata');
  const demotedRank=interceptChoices([{spec:awaySpec,odd:4.28,fair:.22,field:.32,margin:.07,delta:0},
   {spec:q.spec,odd:2.4,fair:.40,field:.38,margin:.04,delta:0}]);
- assert.equal(demotedRank.pick.market,'over15_ht');
- assert.equal(demotedRank.policy,'INTERCEPTOR_LAMBDA_AUDIT_20261219_V7');
+ // V8 parity: weak Osservata is a labelled alternative, never the pick.
+ assert.equal(demotedRank.level,'no_bet');assert.equal(demotedRank.pick,null);
+ assert.equal(demotedRank.alternatives[0].market,'over15_ht');
+ assert.equal(demotedRank.policy,'INTERCEPTOR_PT_INTERCETTATE_20261219_V8');
+ // V8 GG PT two good independent proofs -> Intercettata, not Forte.
+ const ggCtx={both_drought:true,peak_teams:2,lambda_pt:.7,home:{drought:1},away:{drought:1}};
+ const gg=scoreInterceptor({spec:{kind:'btts',period:'ht',side:'yes'},odd:5,fair:.1896,field:.129,margin:.0547,delta:0,pt_volatility:ggCtx});
+ assert.equal(gg.score,2.5);assert.equal(gg.level,'intercettata');
+ assert.equal(gg.shadow.gg_gate,true);assert.equal(gg.shadow.forte_gate,false);
+ const ggBlocked=scoreInterceptor({spec:{kind:'total',period:'ht',side:'over',line:2.5},odd:4.4,fair:.214,field:.044,margin:.0606,delta:0,pt_volatility:ggCtx});
+ assert.equal(ggBlocked.level,'osservata');assert.equal(ggBlocked.shadow.gg_gate,false);
+ const o15=scoreInterceptor({...q,field:.38,delta:.006});
+ assert.equal(o15.level,'intercettata');assert.equal(o15.shadow.over15_price_movement_gate,true);
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};

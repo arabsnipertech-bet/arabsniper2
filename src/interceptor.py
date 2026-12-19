@@ -2,7 +2,7 @@
 import json
 from v7_probability import finite
 
-POLICY='INTERCEPTOR_LAMBDA_AUDIT_20261219_V7'
+POLICY='INTERCEPTOR_PT_INTERCETTATE_20261219_V8'
 PT_MARKETS={'over15_ht','gg_ht','over25_ht'}
 PT_LAMBDA_FLOOR={'over15_ht':0.90,'gg_ht':0.90,'over25_ht':1.20}
 # key -> (label, lo, hi, strong_only, priority)
@@ -59,14 +59,19 @@ def _pt_volatility(key,odd,fair,context):
             'price_edge':round(price_edge,4) if price_edge is not None else None,
             'home':context.get('home'),'away':context.get('away')}
 
-def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support,pt_vol=None):
-    if key in ('gg_ht','over25_ht') and score<2.5:
-        return 'manca la prova forte: questo mercato entra solo come Forte'
+def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support,pt_vol=None,gg_gate=False,forte_gate=False,over15_gate=False):
+    if key in ('gg_ht','over25_ht') and not gg_gate and not forte_gate:
+        campo_diff=100*(campo-fair) if finite(campo) and finite(fair) else None
+        if campo_diff is None:
+            return 'manca statistica verificabile per la doppia prova GG/Over 2,5 PT'
+        if campo_diff<-10:
+            return 'statistica troppo contraria (oltre 10 punti sotto il fair) per GG/Over 2,5 PT'
+        return 'mancano due prove buone indipendenti per GG/Over 2,5 PT (PT Volatilità contesto, movimento, steam, prezzo buono mercato)'
     if key=='away_ft':
         return 'manca doppia validazione 2 FT'
     if key=='over25_ft' and score<4:
         return 'Over 2,5 FT secondario: Forte solo eccezionale con punteggio 4 e cancelli'
-    if key in PT_MARKETS and not (pt_vol and pt_vol.get('active')):
+    if key in PT_MARKETS and not over15_gate and not (pt_vol and pt_vol.get('active')):
         if not pt_vol:return 'manca PT Volatilità: digiuno PT e storia prolifica non verificabili'
         if not pt_vol.get('both_drought'):return 'manca PT Volatilità: entrambe digiuno PT'
         if not pt_vol.get('peak_teams'):return 'manca PT Volatilità: storia prolifica/picco'
@@ -123,11 +128,31 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
         price_support=True
     if price_support:
         score+=1;proofs.append('Prezzo vicino al fair, aggio basso');families.add('market_price')
+    # V8 (Bruno 19/12): GG PT / Over 2,5 PT can be Intercettata with two
+    # good independent proofs, not only Forte. Their book margin is
+    # structurally ~5.5-7% and fair*odd 0.92-0.95, so the generic price
+    # proof (edge>=0.95, margin<=5) never fires there (0/81 candidates
+    # 20/12): a market-specific good price is support only and needs a
+    # signal proof beside it. V8 points never promote to Forte.
+    v8_points=0.0;v8_families=set()
+    price_good_market=bool(key in ('gg_ht','over25_ht') and not price_support
+                           and finite(fair) and fair*odd>=0.94
+                           and finite(margin_pct) and margin_pct<=6.5
+                           and (not finite(movement_pp) or movement_pp>=-0.2))
+    if price_good_market:
+        score+=1;v8_points+=1;v8_families.add('market_price')
+        proofs.append('Prezzo buono per il mercato (fair×quota ≥0,94, aggio ≤6,5%)');families.add('market_price')
     pt_vol=_pt_volatility(key,odd,fair,pt_context)
     if pt_vol and pt_vol['active']:
         score+=2 if pt_vol['strong'] else 1.5
         proofs.append('PT Volatilità forte: entrambe digiuno PT e storia prolifica' if pt_vol['strong'] else 'PT Volatilità: entrambe digiuno PT, storia prolifica')
         families.add('pt_volatility')
+    elif key in ('gg_ht','over25_ht') and pt_vol and pt_vol.get('both_drought') and (pt_vol.get('peak_teams') or 0)>=1:
+        # Digiuno+picco context without the lambda/edge floor that made
+        # PT Volatilità unreachable on GG/Over 2,5 PT; second proof and
+        # the Campo veto below keep it from validating alone.
+        score+=1.5;v8_points+=1.5;v8_families.add('pt_volatility')
+        proofs.append('PT Volatilità contesto: entrambe digiuno PT, storia prolifica');families.add('pt_volatility')
     # V5 PT engine: Campo above fair is not a PT proof (trap in study);
     # lambda PT is only the volatility floor above, never a rising score.
     if campo_diff is not None and key not in PT_MARKETS:
@@ -157,18 +182,38 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     independent=len(families)>=2
     extreme_campo=key not in PT_MARKETS and campo_diff is not None and campo_diff>10
     forte_threshold=4 if key=='over25_ft' else 2.5
-    forte_gate=bool(score>=forte_threshold and independent and market_real
+    # Forte is judged on pre-V8 proofs only: the new GG/Over 2,5 PT
+    # proofs open Intercettata, they do not loosen Forte.
+    forte_score=score-v8_points
+    forte_gate=bool(forte_score>=forte_threshold and len(families-v8_families)>=2 and market_real
                     and not (extreme_campo and not movement_support))
     # V4: 2 FT is a Colpaccio and needs true double validation to be
     # Intercettata; one proof or extreme Campo alone stays Osservata.
     away_gate=bool(key=='away_ft' and score>=2 and independent and market_real
                    and campo_diff is not None and 0<=campo_diff<=10)
+    # V8 GG/Over 2,5 PT Intercettata: score>=2 from at least two
+    # independent families, at least one signal family (PT context,
+    # steam or true movement; price+movement alone is both-market and
+    # stays out), real market support, and Campo not strongly contrary
+    # (same -10pp line that already ignores steam). Simulation 19/12:
+    # without the Campo veto 8 weak GG/Over 2,5 PT entered on 20/12
+    # with Campo -13..-18pp; with it, 3 GG PT and 0 Over 2,5 PT.
+    gg_gate=bool(key in ('gg_ht','over25_ht') and score>=2 and independent
+                 and families & {'pt_volatility','steam','market_movement'}
+                 and (market_real or price_good_market)
+                 and campo_diff is not None and campo_diff>=-10)
+    # V8 Over 1,5 PT: good price + good movement is Intercettata even
+    # without both teams drought (already true via score 1.5; explicit
+    # gate so the reason is recorded and cannot regress silently).
+    over15_gate=bool(key=='over15_ht' and price_support and movement_support)
     if forte_gate:level='forte'
     elif key=='away_ft' and away_gate:level='intercettata'
+    elif gg_gate or over15_gate:level='intercettata'
     elif key!='away_ft' and score>=1.5 and not strong_only:level='intercettata'
     elif score>=1:level='osservata'
     else:level='no_bet'
-    missing=_missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support,pt_vol)
+    missing=_missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support,pt_vol,
+                     gg_gate=gg_gate,forte_gate=forte_gate,over15_gate=over15_gate)
     reason=None if level in ('forte','intercettata') else (
         'Osservata, non validata: '+missing if level=='osservata' else 'Prove insufficienti: '+missing)
     return {**base,'score':round(score,2),'level':level,'proofs':proofs,'reason':reason,
@@ -178,7 +223,9 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
                       'steam':bool(steam),'steam_support':steam_support,
                       'movement_support':movement_support,'convergence':convergence,
                       'extreme_campo':extreme_campo,'market_real':market_real,
-                      'independent_families':len(families),'forte_gate':forte_gate,'away_gate':away_gate,'pt_volatility':pt_vol}}
+                      'independent_families':len(families),'forte_gate':forte_gate,'away_gate':away_gate,'pt_volatility':pt_vol,
+                      'gg_gate':gg_gate,'over15_price_movement_gate':over15_gate,
+                      'price_good_market':price_good_market,'forte_score':round(forte_score,2)}}
 
 def _alternative(candidate):
     alt=dict(candidate)
@@ -209,7 +256,10 @@ def intercept(candidates, missing_markets=None):
     valid=[c for c in candidates if c]
     ranked=sorted(valid,key=_rank)
     eligible=[c for c in ranked if c.get('eligible')]
-    chosen=next((c for c in eligible if _rank(c)[0]<=2.5),None)
+    # V8: the pick inside the three existing selections is only a
+    # validated Forte/Intercettata. A weak Osservata is never the pick:
+    # it stays a labelled alternative under a motivated NO BET.
+    chosen=next((c for c in eligible if c['level'] in ('forte','intercettata')),None)
     alternatives=[_alternative(c) for c in eligible if c is not chosen][:2]
     if not chosen:
         if eligible:
