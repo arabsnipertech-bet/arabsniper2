@@ -2,7 +2,7 @@ import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
-from statistics_first import (evaluate, statistical_analysis, component, history, build_selection_board,
+from statistics_first import (evaluate, statistical_analysis, component, history, build_selection_board, league_prior, rates_for,
                               MODEL_ID, TARGETS, CONFIG)
 from multimarket_model import fair, freeze_evaluations
 from multimarket_audit import settle, build_report
@@ -84,6 +84,18 @@ class StatisticsTests(unittest.TestCase):
         self.assertGreater(b['rate'],a['rate'])
         self.assertLess(b['rate'],2)
         self.assertEqual(CONFIG['drought_probability_bonus'],0)
+
+    def test_lambda_prior_and_period_coherence(self):
+        # One league match must not become the prior; implausible averages cap.
+        self.assertEqual(league_prior({'avg_home_goals':6,'sample':1},'home','ft'),(1.45,0))
+        self.assertEqual(league_prior({'avg_home_goals':6,'sample':20},'home','ft')[0],3.5)
+        histories={'home':team_history(goals=1,conceded=1,ht=1,ht_against=1),
+                   'away':team_history('away',goals=1,conceded=1,ht=1,ht_against=1)}
+        rates,_,_=rates_for(histories,{'sample':20,'ht_sample':20,'avg_home_goals':1.4,
+            'avg_away_goals':1.1,'avg_home_ht':.7,'avg_away_ht':.5},[],NOW)
+        for side in ('home','away'):
+            self.assertLess(rates[side+'_ht'],rates[side+'_ft'])
+            self.assertGreater(rates[side+'_ft']-rates[side+'_ht'],0)
 
     def test_fulltime_xg_cannot_boost_halftime(self):
         m=match();a=statistical_analysis(m,NOW)

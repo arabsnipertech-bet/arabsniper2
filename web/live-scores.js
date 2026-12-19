@@ -84,6 +84,7 @@
     const valid=d&&row.ko===Date.parse(board.dataset.ko)&&d.captured===board.dataset.scan&&
       now>=row.at&&now<row.ko&&now-row.at<=3600000&&(!scores[id]||['NS','TBD'].includes(scores[id].status));
     if(valid&&current?.dataset.dynamic===String(row.at))return;
+    if(!valid){for(const el of card.querySelectorAll('[data-fast-original]')){el.hidden=false;delete el.dataset.fastOriginal;}}
     if(current){
       const archive=card.querySelector('[data-fast-archive]');
       if(archive){archive.before(board);archive.remove();}
@@ -192,6 +193,12 @@
         const span=element('span',row);summary.append(span);
       }
       block.append(summary);
+      let lambda=null;try{lambda=JSON.parse(board.dataset.lambda||'null');}catch{lambda=null;}
+      if(Number.isFinite(lambda?.pt)&&Number.isFinite(lambda?.ft)&&lambda.pt>=0&&lambda.ft>=lambda.pt){
+        const expected=element('p','');expected.className='mx-expected-lambda';
+        expected.textContent='Attesi λ Campo PT '+fmt(lambda.pt)+' · FT '+fmt(lambda.ft);
+        block.append(expected);
+      }
       const ftTotal=homeFt!==null&&awayFt!==null?homeFt+awayFt:null,ptTotal=homePt!==null&&awayPt!==null?homePt+awayPt:null;
       const x=Object.values(d.current||{}).find(Boolean)||{};
       const tags=[];if(ftTotal!==null)tags.push(ftTotal>=3?'Aperta':ftTotal<=2.2?'Chiusa':'Equilibrata');
@@ -206,6 +213,9 @@
       if(Number.isFinite(x.field)&&Number.isFinite(x.fair)&&100*(x.field-x.fair)>10)tags.push('Da verificare');
       if(tags.length){const tagBox=element('p','');tagBox.className='mx-match-tags';tagBox.setAttribute('aria-label','Lettura partita');for(const tag of tags)tagBox.append(element('span',tag));block.append(tagBox);}
       meansBlock=block;
+    }
+    for(const el of card.querySelectorAll('.mx-match-means,.mx-interceptor:not([data-dynamic-interceptor])')){
+      if(el!==meansBlock){el.dataset.fastOriginal='1';el.hidden=true;}
     }
     const archive=element('details','');archive.dataset.fastArchive=id;
     archive.append(element('summary','Triade del Fast e alternative · storico'));
