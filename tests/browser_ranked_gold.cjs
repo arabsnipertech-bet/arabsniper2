@@ -102,7 +102,7 @@ async function run(){
      assert.match(await panes.innerText(),/GG FT.*Convergenza.*entrambe le squadre a segno.*EV neutro/s);
      assert.doesNotMatch(await panes.innerText(),/λ PT/);
      assert.equal(await page.locator('.mx-match-means').count(),1);
-     assert.match(await page.locator('.mx-match-means').innerText(),/Media PT Casa 0,80 · Trasferta 0,50 · Totale 1,30[\s\S]*Media ST[\s\S]*Media FT Casa 1,80 · Trasferta 1,10 · Totale 2,90[\s\S]*Digiuno PT[\s\S]*Picco entrambe/);
+     assert.match(await page.locator('.mx-match-means').innerText(),/Media PT Casa 0,80 · Trasferta 0,50 · Totale 1,30[\s\S]*Media ST[\s\S]*Media FT Casa 1,80 · Trasferta 1,10 · Totale 2,90[\s\S]*Attesi λ Campo PT 1,30 · FT 2,90[\s\S]*Digiuno PT[\s\S]*Picco entrambe/);
      assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'59,0%');
      assert.equal(await panes.getByText('✕ PERSA').evaluate(el=>getComputedStyle(el).color),'rgb(255, 160, 160)');
      assert.equal(await slot.evaluate(el=>el.clientHeight),height);

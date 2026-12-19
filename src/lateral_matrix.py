@@ -137,7 +137,7 @@ def payout_weights(spec, h, a, hh=None, ah=None):
 
 
 class ScoreModel:
-    def __init__(self, rates, *, second_half_floor=.30):
+    def __init__(self, rates, *, second_half_floor=0.):
         self.rates = rates
         self.second_half_floor = second_half_floor
         self.grids = {}

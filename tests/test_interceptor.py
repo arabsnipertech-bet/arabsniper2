@@ -109,7 +109,7 @@ class T(unittest.TestCase):
   ctx=I.pt_volatility_context(profiles,1.29)  # Bristol normal lambda; without-peak was 0.33
   strong=I.score_candidate(spec('total','ht','over',1.5),2.54,.39,.36,margin_pct=4,pt_context=ctx)
   self.assertEqual((strong['score'],strong['level']),(3,'forte'))
-  self.assertEqual(strong['tags'],['PT Volatilità']);self.assertTrue(strong['pt_volatility']['strong']);self.assertEqual(strong['pt_volatility']['lambda_source'],'goal_structure_normal')
+  self.assertEqual(strong['tags'],['PT Volatilità']);self.assertTrue(strong['pt_volatility']['strong']);self.assertEqual(strong['pt_volatility']['lambda_source'],'statistical_rates_normal')
   for odd,fair,lam in ((2.21,.44,1.29),(2.51,.39,1.17),(2.34,.41,1.33)):  # Bristol, V-varen, Bournemouth
    case=I.score_candidate(spec('total','ht','over',1.5),odd,fair,.36,margin_pct=4,pt_context=I.pt_volatility_context(profiles,lam))
    self.assertEqual(case['level'],'forte');self.assertTrue(case['pt_volatility']['active'])

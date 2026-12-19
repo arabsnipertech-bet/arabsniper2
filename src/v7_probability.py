@@ -339,8 +339,9 @@ def statistical_rates(raw, means):
     st = second['home'] + second['away']
     if not (ft and ht and st):
         return raw
-    scale = ft / (ht + st)
-    return _rate_pair(ht * scale, st * scale, raw['home_ht'] / ht, second['home'] / st)
+    # Observed ST data must not rescale PT lambda (no new PT evidence) nor
+    # FT volume: it only redistributes the raw ST total between teams.
+    return _rate_pair(ht, ft - ht, raw['home_ht'] / ht, second['home'] / st)
 
 
 def market_rates(statistics, totals, result=None):

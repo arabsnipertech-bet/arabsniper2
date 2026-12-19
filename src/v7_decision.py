@@ -2106,7 +2106,7 @@ def _choice_reason(origin, field, market, decision):
     return 'Studio: quota in fascia, vantaggio sul fair non negativo e aggio entro l’8%.'
 
 
-def _prematch_field(assessment, as_of, rates=None):
+def _prematch_field(assessment, as_of, rates=None, statistical_rates=None):
     """Supply the sealed match samples alongside the compact statistics-first profiles."""
     from statistics_first import history, period_rows
     profiles = dict(assessment.get('profiles') or {})
@@ -2117,11 +2117,15 @@ def _prematch_field(assessment, as_of, rates=None):
         if ('rows' not in profile or 'ht_rows' not in profile) and histories.get(side):
             rows = history(histories[side], cutoff)
             profiles[side] = {**profile, 'rows': rows, 'ht_rows': period_rows(rows, 'ht')}
-    structure = goal_structure(rates) if rates else None
+    # PT Volatilità lambda floor must read the statistical (Campo) rates,
+    # never the market-calibrated V7 rates: price proof already carries the
+    # market, a calibrated lambda would count it twice and could promote a
+    # candidate whose statistical expectation is below the floor.
+    structure = goal_structure(statistical_rates) if statistical_rates else None
     return build_field_verdict(profiles, (structure or {}).get('lambda_pt'))
 
 
-def elect_strict(records, sources, assessment, rates, favorite, table, as_of, kickoff, preferences=None, previous=None):
+def elect_strict(records, sources, assessment, rates, favorite, table, as_of, kickoff, preferences=None, previous=None, statistical_rates=None):
     from selected_qualification import premium_until
     from v7_patterns import POLICY, cell, pattern, relation
     from v7_probability import movement_relation
@@ -2144,7 +2148,7 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
             'opposite_ev':row.get('opposite_ev'),'opposite_conflict_flag':row.get('opposite_conflict_flag')},favorite)
         row['tier'] = 'BLU'
         row['confirmation'] = confirmation(spec,row,source,as_of,kickoff)
-    field_path = _prematch_field(assessment, as_of, rates)
+    field_path = _prematch_field(assessment, as_of, rates, statistical_rates=statistical_rates)
     market_path = classify_market(records)
     field_path['captured_at'] = utc(as_of)
     market_path.update(captured_at=utc(as_of), kickoff=utc(kickoff))
@@ -2435,7 +2439,7 @@ def capture(assessment, meta, as_of, weight=BASE_WEIGHT, calibration=None, *, co
         from v7_learning import pattern_table, track_preferences
         from v7_triad import favorite_price
         triad, signals, decision_paths = elect_strict(records, sources, assessment, calibrated, favorite_price(fair_rows),
-                               pattern_table(as_of),as_of,meta['kickoff'],track_preferences(as_of),previous=previous_commitments)
+                               pattern_table(as_of),as_of,meta['kickoff'],track_preferences(as_of),previous=previous_commitments,statistical_rates=stats)
         signals.update(observations=observed_patterns)
         for key, name, reason in ((GOAL['over25_ft'],'radar_conversione','gg_pt_sale_over25_ft_scende'),
                                   (GG,'radar_sorprese','quota_alta_in_salita')):

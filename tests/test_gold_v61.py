@@ -155,7 +155,7 @@ class GoldV61(unittest.TestCase):
             self.assertEqual(settle_spec(combo['spec'],{'status':'FT',**result}),expected)
         ft['oci']=-10.001;annotate(a['matrix'],NOW,a);self.assertFalse(combo['combo']['active'])
         low=ScoreModel({'home_ht':.8,'away_ht':.7,'home_ft':.9,'away_ft':.8}).estimate(combo['spec'])
-        self.assertAlmostEqual(low['p'],(1-exp(-1.5))*(1-exp(-.3)))
+        self.assertAlmostEqual(low['p'],(1-exp(-1.5))*(1-exp(-.2)))
         # Real observations with two scoreless games in the window block the combo.
         ft['oci']=0
         for h in a['inputs']['histories']['home'][:2]:h['team_goals_ft']=0;h['team_goals_ht']=0

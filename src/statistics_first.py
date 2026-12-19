@@ -147,9 +147,10 @@ def league_prior(league, side, period):
     fallback = {'home_ft': 1.45, 'away_ft': 1.15, 'home_ht': .68, 'away_ht': .52}
     value = league.get(key)
     count = league.get('sample' if period == 'ft' else 'ht_sample', 0)
-    minimum = (3 if period == 'ft' else 2) if league.get('reference_scope') == 'national_team' else 1
+    minimum = (3 if period == 'ft' else 2) if league.get('reference_scope') == 'national_team' else CONFIG['minimum_league_'+period]
     valid = numeric(value) and value >= 0 and numeric(count) and count >= minimum
-    return (max(.05, value) if valid else fallback[f'{side}_{period}'],
+    cap = 3.5 if period == 'ft' else 2.0
+    return (min(cap, max(.05, value)) if valid else fallback[f'{side}_{period}'],
             int(count) if valid else 0)
 
 
@@ -161,11 +162,10 @@ def weighted(values, rows, side):
     own = [i for i, r in enumerate(rows) if r.get('side') == side]
     other = [i for i in range(len(rows)) if i not in own]
     if own and other:
-        for indices, share in ((own, CONFIG['context_weight']),
-                               (other, 1-CONFIG['context_weight'])):
-            total = sum(weights[i] for i in indices)
-            for i in indices:
-                weights[i] = share*weights[i]/total
+        # Context boost is per observation (60/40 odds), not a fixed 60%
+        # share: one home match must not outweigh seven away matches.
+        for i in own:
+            weights[i] *= CONFIG['context_weight']/(1-CONFIG['context_weight'])
     total = sum(weights)
     return sum(v*w for v, w in zip(values, weights))/total
 
@@ -205,8 +205,12 @@ def component(rows, side, direction, period, prior, use_xg=True, use_robust=True
     xvalues, _ = robust([r[xfield] for r in paired])
     xmean = weighted(xvalues, paired, side) if paired else None
     xweight = (CONFIG['xg_max_weight']*len(paired)/len(pool)
-               if use_xg and len(paired) >= CONFIG['minimum_xg'] else 0.)
-    potential = (1-xweight)*goal_rate+xweight*xmean if xweight else goal_rate
+               if use_xg and len(paired) >= (3 if period == 'ht' else CONFIG['minimum_xg']) else 0.)
+    # xG rows are a subset: apply only their paired goal/xG gap to the full
+    # sample rate, otherwise availability of xG rows biases the level.
+    paired_goal_rate = weighted([r[field] for r in paired], paired, side) if paired else None
+    potential = goal_rate+xweight*(xmean-paired_goal_rate) if xweight else goal_rate
+    potential = max(0., potential)
     pseudo = CONFIG['prior_matches_'+period]
     prior_weight = pseudo/(len(pool)+pseudo)
     rate = (1-prior_weight)*potential+prior_weight*prior
@@ -218,8 +222,7 @@ def component(rows, side, direction, period, prior, use_xg=True, use_robust=True
         if value != 0:
             break
         drought += 1
-    paired_goal_mean = weighted([r[field] for r in paired], paired, side) if paired else None
-    under = bool(xweight and xmean > paired_goal_mean+.25)
+    under = bool(xweight and xmean > paired_goal_rate+.25)
     # Shots measure supporting pressure, not interchangeable goal units.
     shots_field = f'team_shots_on_target_{direction}'+('_ht' if period == 'ht' else '')
     recent = pool[:3]
@@ -302,7 +305,10 @@ def rates_for(histories, league, h2h, as_of, use_xg=True, use_robust=True):
         for side in ('home', 'away'):
             rates[side+'_'+period] *= factor
     for side in ('home', 'away'):
-        rates[side+'_ht'] = min(rates[side+'_ht'], rates[side+'_ft'])
+        # Different HT/FT windows can estimate PT above FT; capping at FT
+        # would force ST lambda to exactly zero. Preserve FT volume and
+        # bound the PT share instead, keeping PT+ST=FT with ST>0.
+        rates[side+'_ht'] = min(rates[side+'_ht'], .75*rates[side+'_ft'])
     return rates, profiles, adjustments
 
 

@@ -260,7 +260,7 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         if not evidence: continue
         campo=field_track(row,event,field,evidence['probability'])
         arb=two_engines.assess(row,event,evidence,campo,'STUDIO')
-        c=interceptor.score_candidate(spec,row.get('odd'),row.get('fair'),row.get('statistics'),
+        c=interceptor.score_candidate(spec,row.get('odd'),row.get('fair'),row.get('statistics') if row.get('supported') else None,
             margin_pct=evidence.get('margin_pct'),movement_pp=evidence.get('movement_pp'),
             steam=bool(arb.get('steam_confirmed')),pt_context=field.get('pt_volatility'))
         if c: c.update(market_id=key,event=event)

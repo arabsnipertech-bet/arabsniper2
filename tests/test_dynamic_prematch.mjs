@@ -103,7 +103,7 @@ test('interceptor price support, alternatives and clean triad parity',()=>{
  const demotedRank=interceptChoices([{spec:awaySpec,odd:4.28,fair:.22,field:.32,margin:.07,delta:0},
   {spec:q.spec,odd:2.4,fair:.40,field:.38,margin:.04,delta:0}]);
  assert.equal(demotedRank.pick.market,'over15_ht');
- assert.equal(demotedRank.policy,'INTERCEPTOR_PT_VOLATILITY_20261219_V6');
+ assert.equal(demotedRank.policy,'INTERCEPTOR_LAMBDA_AUDIT_20261219_V7');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};
