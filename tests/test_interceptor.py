@@ -93,17 +93,19 @@ class T(unittest.TestCase):
   # Forte unchanged: Campo forte + price = 2.5 gated Forte.
   forte=I.score_candidate(away,3.25,.30,.396,margin_pct=1.53)
   self.assertEqual((forte['score'],forte['level']),(2.5,'forte'))
-  # Demoted 2 FT ranks below another primary Osservata scoring >=1,
-  # but remains the pick when alternatives are weaker.
+  # V8: a weak Osservata is never the pick inside the three selections;
+  # it stays a labelled alternative under a motivated NO BET.
   demoted=I.score_candidate(away,4.28,.22,.32,margin_pct=7)
   primary=I.score_candidate(spec('total','ht','over',1.5),2.4,.40,.38,margin_pct=4)
   self.assertEqual(primary['score'],1)
   r=I.intercept([demoted,primary])
-  self.assertEqual(r['pick']['market'],'over15_ht')
-  self.assertEqual(r['alternatives'][0]['market'],'away_ft')
+  self.assertEqual((r['level'],r['pick']),('no_bet',None))
+  self.assertEqual([a['market'] for a in r['alternatives']],['over15_ht','away_ft'])
+  self.assertTrue(all(a['display_level']=='osservata' and not a['validated'] for a in r['alternatives']))
   weak=I.score_candidate(spec('total','ht','over',1.5),2.8,.3,.28,margin_pct=7)
   r=I.intercept([demoted,weak])
-  self.assertEqual((r['level'],r['pick']['market']),('osservata','away_ft'))
+  self.assertEqual((r['level'],r['pick']),('no_bet',None))
+  self.assertEqual(r['alternatives'][0]['market'],'away_ft')
  def test_pt_volatility_v6_normal_lambda(self):
   profiles={side:{'for_ht':{'sample':6,'drought':1,'peak_reduction':.2,'frequency':.5}} for side in ('home','away')}
   ctx=I.pt_volatility_context(profiles,1.29)  # Bristol normal lambda; without-peak was 0.33
@@ -126,4 +128,35 @@ class T(unittest.TestCase):
   self.assertEqual(I.score_candidate(spec('total','ft','over',3.5),3.4,.25,.32)['level'],'intercettata')
   r=I.intercept([base,I.score_candidate(spec('total','ft','over',3.5),3.4,.25,.32)])
   self.assertEqual(r['pick']['market'],'over15_ht');self.assertEqual(len(r['candidates']),2)
+ def test_v8_gg_over25_intercettata_two_proofs(self):
+  profiles={side:{'for_ht':{'sample':6,'drought':1,'peak_reduction':.2,'frequency':.5}} for side in ('home','away')}
+  # Real 20/12 shape: GG PT @5.00, fair*odd=.948, margin 5.47, Campo
+  # -6pp, both drought + peak but lambda below the old active floor.
+  ctx=I.pt_volatility_context(profiles,.7)
+  gg=I.score_candidate(spec('btts','ht','yes'),5.0,.1896,.129,margin_pct=5.47,movement_pp=0,pt_context=ctx)
+  self.assertEqual((gg['score'],gg['level']),(2.5,'intercettata'))
+  self.assertTrue(gg['shadow']['gg_gate']);self.assertFalse(gg['shadow']['forte_gate'])
+  self.assertIn('PT Volatilità contesto: entrambe digiuno PT, storia prolifica',gg['proofs'])
+  # Same proofs with Campo strongly contrary (-17pp, the Over 2,5 PT
+  # shape blocked in simulation) stay Osservata alternative only.
+  blocked=I.score_candidate(spec('total','ht','over',2.5),4.4,.214,.044,margin_pct=6.06,movement_pp=0,pt_context=ctx)
+  self.assertEqual(blocked['level'],'osservata');self.assertFalse(blocked['shadow']['gg_gate'])
+  self.assertIn('statistica troppo contraria',blocked['missing_proof'])
+  # Price + movement alone (both market) does not validate GG PT.
+  market_only=I.score_candidate(spec('btts','ht','yes'),5.0,.1896,.15,margin_pct=5.47,movement_pp=.8)
+  self.assertEqual(market_only['score'],1.5);self.assertEqual(market_only['level'],'osservata')
+  # Movement + PT context validates even at a poor price.
+  moved=I.score_candidate(spec('btts','ht','yes'),4.5,.2,.14,margin_pct=7,movement_pp=1.8,pt_context=ctx)
+  self.assertEqual((moved['score'],moved['level']),(2,'intercettata'))
+  # One proof alone never validates: PT context without price/movement.
+  alone=I.score_candidate(spec('btts','ht','yes'),5.0,.18,.12,margin_pct=7.5,movement_pp=0,pt_context=ctx)
+  self.assertEqual(alone['level'],'osservata')
+  # Over 1,5 PT good price + good movement, no both-drought: Intercettata.
+  profiles['away']['for_ht']['drought']=0
+  o15=I.score_candidate(spec('total','ht','over',1.5),2.4,.40,.38,margin_pct=4,movement_pp=.6,
+                        pt_context=I.pt_volatility_context(profiles,1.0))
+  self.assertEqual(o15['level'],'intercettata');self.assertTrue(o15['shadow']['over15_price_movement_gate'])
+  self.assertFalse(o15['pt_volatility']['both_drought'])
+  # Policy versioned.
+  self.assertEqual(I.POLICY,'INTERCEPTOR_PT_INTERCETTATE_20261219_V8')
 if __name__=='__main__':unittest.main()

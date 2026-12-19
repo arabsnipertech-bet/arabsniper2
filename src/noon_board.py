@@ -173,7 +173,7 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
     board_days = []
     counts = {'days': 0, 'fixtures': 0, 'official': 0, 'no_bet': 0, 'candidates': 0,
               'interceptor': {'forte': 0, 'intercettata': 0, 'osservata': 0,
-                              'no_bet': 0, 'alternatives': 0, 'missing': 0}}
+                              'no_bet': 0, 'alternatives': 0, 'missing': 0, 'policies': {}}}
     for day in days or []:
         day = day if isinstance(day, dict) else {}
         fixtures = [_fixture_board(match) for match in day.get('matches') or []]
@@ -189,6 +189,10 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
                 if level in counts['interceptor']:
                     counts['interceptor'][level] += 1
                 counts['interceptor']['alternatives'] += len(interceptor.get('alternatives') or [])
+                policy = interceptor.get('policy')
+                if isinstance(policy, str) and policy:
+                    policies = counts['interceptor']['policies']
+                    policies[policy] = policies.get(policy, 0) + 1
             else:
                 counts['interceptor']['missing'] += 1
         board_days.append({'date': day.get('date'), 'fixtures': fixtures})

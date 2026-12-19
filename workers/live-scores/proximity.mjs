@@ -28,11 +28,15 @@ function ptVolatility(key,q){
  const active=!!(c.both_drought&&(c.peak_teams||0)>=1&&edge!==null&&edge>=.95&&Number.isFinite(c.lambda_pt)&&c.lambda_pt>=floor);
  return{active,strong:active&&c.peak_teams===2,both_drought:!!c.both_drought,peak_teams:c.peak_teams??null,
   lambda_pt:Number.isFinite(c.lambda_pt)?c.lambda_pt:null,lambda_source:c.lambda_source||null,lambda_floor:floor,price_edge:edge,home:c.home||null,away:c.away||null};}
-function missingProof(key,score,q,priceSupport,ptVol=null){
- if(['gg_ht','over25_ht'].includes(key)&&score<2.5)return'manca la prova forte: questo mercato entra solo come Forte';
+function missingProof(key,score,q,priceSupport,ptVol=null,ggGate=false,forteGate=false,over15Gate=false){
+ if(['gg_ht','over25_ht'].includes(key)&&!ggGate&&!forteGate){
+  const diff=Number.isFinite(q.field)&&Number.isFinite(q.fair)?100*(q.field-q.fair):null;
+  if(diff===null)return'manca statistica verificabile per la doppia prova GG/Over 2,5 PT';
+  if(diff<-10)return'statistica troppo contraria (oltre 10 punti sotto il fair) per GG/Over 2,5 PT';
+  return'mancano due prove buone indipendenti per GG/Over 2,5 PT (PT Volatilità contesto, movimento, steam, prezzo buono mercato)';}
  if(key==='away_ft')return'manca doppia validazione 2 FT';
  if(key==='over25_ft'&&score<4)return'Over 2,5 FT secondario: Forte solo eccezionale con punteggio 4 e cancelli';
- if(PT_MARKETS.has(key)&&!ptVol?.active){
+ if(PT_MARKETS.has(key)&&!over15Gate&&!ptVol?.active){
   if(!ptVol)return'manca PT Volatilità: digiuno PT e storia prolifica non verificabili';
   if(!ptVol.both_drought)return'manca PT Volatilità: entrambe digiuno PT';
   if(!ptVol.peak_teams)return'manca PT Volatilità: storia prolifica/picco';
@@ -62,10 +66,19 @@ export function scoreInterceptor(q){
  if(steamSupport){score+=1;proofs.push('Steam favorita vulnerabile (supporto)');families.add('steam');}
  const priceSupport=Number.isFinite(q.fair)&&Number.isFinite(q.margin)&&q.margin<=.05&&q.fair*q.odd>=.95&&(move===null||move>=-.2);
  if(priceSupport){score+=1;proofs.push('Prezzo vicino al fair, aggio basso');families.add('market_price');}
+ // V8 parity with src/interceptor.py: GG/Over 2,5 PT Intercettata with
+ // two good independent proofs; market-specific good price is support
+ // only, V8 points never promote to Forte.
+ let v8Points=0;const v8Families=new Set();
+ const priceGoodMarket=['gg_ht','over25_ht'].includes(key)&&!priceSupport&&Number.isFinite(q.fair)&&q.fair*q.odd>=.94&&Number.isFinite(q.margin)&&q.margin<=.065&&(move===null||move>=-.2);
+ if(priceGoodMarket){score+=1;v8Points+=1;v8Families.add('market_price');proofs.push('Prezzo buono per il mercato (fair×quota ≥0,94, aggio ≤6,5%)');families.add('market_price');}
  const ptVol=ptVolatility(key,q);
  if(ptVol?.active){score+=ptVol.strong?2:1.5;
   proofs.push(ptVol.strong?'PT Volatilità forte: entrambe digiuno PT e storia prolifica':'PT Volatilità: entrambe digiuno PT, storia prolifica');
   families.add('pt_volatility');}
+ else if(['gg_ht','over25_ht'].includes(key)&&ptVol?.both_drought&&(ptVol.peak_teams||0)>=1){
+  score+=1.5;v8Points+=1.5;v8Families.add('pt_volatility');
+  proofs.push('PT Volatilità contesto: entrambe digiuno PT, storia prolifica');families.add('pt_volatility');}
  if(campoDiff!==null&&!PT_MARKETS.has(key)){const diff=campoDiff;
   if(diff>=5&&diff<=10){score+=1.5;proofs.push('Campo forte +5..+10');families.add('campo');}
   else if(diff>10){score+=.5;proofs.push('Campo estremo oltre +10 da verificare');}
@@ -76,12 +89,16 @@ export function scoreInterceptor(q){
  const convergence=!PT_MARKETS.has(key)&&movementSupport&&campoDiff!==null&&campoDiff>=0;
  if(convergence)proofs.push('Convergenza mercato/statistiche (registrata)');
  const marketReal=priceSupport||movementSupport,extremeCampo=!PT_MARKETS.has(key)&&campoDiff!==null&&campoDiff>10;
- const forteGate=score>=(key==='over25_ft'?4:2.5)&&families.size>=2&&marketReal&&!(extremeCampo&&!movementSupport);
+ const forteScore=score-v8Points;
+ const forteGate=forteScore>=(key==='over25_ft'?4:2.5)&&[...families].filter(f=>!v8Families.has(f)).length>=2&&marketReal&&!(extremeCampo&&!movementSupport);
  const awayGate=key==='away_ft'&&score>=2&&families.size>=2&&marketReal&&campoDiff!==null&&campoDiff>=0&&campoDiff<=10;
- const level=forteGate?'forte':key==='away_ft'?(awayGate?'intercettata':score>=1?'osservata':'no_bet'):score>=1.5&&!strongOnly?'intercettata':score>=1?'osservata':'no_bet';
- const missing=missingProof(key,score,q,priceSupport,ptVol);
+ const ggGate=['gg_ht','over25_ht'].includes(key)&&score>=2&&families.size>=2&&
+  ['pt_volatility','steam','market_movement'].some(f=>families.has(f))&&(marketReal||priceGoodMarket)&&campoDiff!==null&&campoDiff>=-10;
+ const over15Gate=key==='over15_ht'&&priceSupport&&movementSupport;
+ const level=forteGate?'forte':key==='away_ft'?(awayGate?'intercettata':score>=1?'osservata':'no_bet'):ggGate||over15Gate?'intercettata':score>=1.5&&!strongOnly?'intercettata':score>=1?'osservata':'no_bet';
+ const missing=missingProof(key,score,q,priceSupport,ptVol,ggGate,forteGate,over15Gate);
  return{...base,score,level,proofs,eligible:true,price_support:priceSupport,missing_proof:missing,tags:ptVol?.active?['PT Volatilità']:[],pt_volatility:ptVol,
-  shadow:{policy:'INTERCEPTOR_LAMBDA_AUDIT_20261219_V7',families:[...families].sort(),campo_diff_pp:campoDiff,steam:!!q.steam,steam_support:steamSupport,movement_support:movementSupport,convergence,extreme_campo:extremeCampo,market_real:marketReal,independent_families:families.size,forte_gate:forteGate,away_gate:awayGate,pt_volatility:ptVol},
+  shadow:{policy:'INTERCEPTOR_PT_INTERCETTATE_20261219_V8',families:[...families].sort(),campo_diff_pp:campoDiff,steam:!!q.steam,steam_support:steamSupport,movement_support:movementSupport,convergence,extreme_campo:extremeCampo,market_real:marketReal,independent_families:families.size,forte_gate:forteGate,away_gate:awayGate,pt_volatility:ptVol,gg_gate:ggGate,over15_price_movement_gate:over15Gate,price_good_market:priceGoodMarket,forte_score:forteScore},
   reason:level==='osservata'?'Osservata, non validata: '+missing:level==='no_bet'?'Prove insufficienti: '+missing:null};
 }
 function interceptorRank(c){
@@ -95,7 +112,7 @@ export function interceptChoices(choices){
   const x=interceptorRank(a),y=interceptorRank(b);
   return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]||x[3]-y[3]||x[4]-y[4];});
  const eligible=ranked.filter(c=>c.eligible);
- const pick=eligible.find(c=>interceptorRank(c)[0]<=2.5)||null;
+ const pick=eligible.find(c=>['forte','intercettata'].includes(c.level))||null; // V8: weak Osservata is a labelled alternative, never the pick
  const alternatives=eligible.filter(c=>c!==pick).slice(0,2).map(c=>({...c,
   display_level:['forte','intercettata'].includes(c.level)?c.level:'osservata',
   validated:['forte','intercettata'].includes(c.level),
@@ -105,9 +122,9 @@ export function interceptChoices(choices){
   const reason=best?`NO BET: miglior primario ${best.label} @${best.odd.toFixed(2)} punteggio ${best.score.toFixed(1)}; ${best.missing_proof||'prove insufficienti'}`
    :ranked.length?`NO BET: nessun primario in fascia; più vicino ${[...ranked].sort((a,b)=>a.priority-b.priority)[0].label} @${[...ranked].sort((a,b)=>a.priority-b.priority)[0].odd.toFixed(2)}, ${[...ranked].sort((a,b)=>a.priority-b.priority)[0].reason.toLowerCase()}`
    :'NO BET: nessun mercato primario in fascia';
-  return{policy:'INTERCEPTOR_LAMBDA_AUDIT_20261219_V7',level:'no_bet',pick:null,alternatives,candidates:eligible,no_bet_reason:reason};
+  return{policy:'INTERCEPTOR_PT_INTERCETTATE_20261219_V8',level:'no_bet',pick:null,alternatives,candidates:eligible,no_bet_reason:reason};
  }
- return{policy:'INTERCEPTOR_LAMBDA_AUDIT_20261219_V7',level:pick.level,pick,alternatives,candidates:eligible,no_bet_reason:null};
+ return{policy:'INTERCEPTOR_PT_INTERCETTATE_20261219_V8',level:pick.level,pick,alternatives,candidates:eligible,no_bet_reason:null};
 }
 export function decide(g,choices,old,at,slot){
  const prev=old?.current||g.initial, pool=[];

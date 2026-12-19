@@ -117,7 +117,7 @@ class NoonBuilder(unittest.TestCase):
                                            'no_bet': 2, 'candidates': 4,
                                            'interceptor': {'forte': 0, 'intercettata': 0,
                                                            'osservata': 0, 'no_bet': 0,
-                                                           'alternatives': 0, 'missing': 1}})
+                                                           'alternatives': 0, 'missing': 1, 'policies': {}}})
         json.dumps(board, allow_nan=False)  # board must stay serialisable
 
     def test_no_studio_section_when_not_supplied_and_input_not_mutated(self):
