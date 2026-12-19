@@ -47,7 +47,16 @@
  function marketOrigin(row,{rates={},record,signal,niche,conversion=false,expired=false}={}){
   if(!expired){
    const saved=[signal,row,record].find(hasOrigin);
-   if(saved&&!saved.origin_badge.includes('λ')&&!saved.origin_tooltip.includes('λ'))return {origin_badge:saved.origin_badge,origin_tooltip:saved.origin_tooltip};
+   if(saved){
+    // Main card shows trimmed means, not lambda. Preserve the published
+    // explanation/probability while removing lambda values from old payloads.
+    const badge=saved.origin_badge.replace(/\s*\(λ[^)]*\)/g,'').replace(/\s*\([0-9]+,[0-9]+-[0-9]+,[0-9]+\)/g,'').trim();
+    const tooltip=saved.origin_tooltip
+     .replace(/\(λ[^)]*\)/g,'')
+     .replace(/λ\s*(?:1°T|2°T|90′|totale|Casa|Ospite)?\s*[0-9]+,[0-9]+(?:\s*·\s*(?:Casa|Ospite)\s*[0-9]+,[0-9]+)?/g,'')
+     .replace(/\s+·\s*\./g,'.').replace(/\s{2,}/g,' ').replace(/^[.·\s]+/,'').trim();
+    if(badge&&tooltip)return {origin_badge:badge,origin_tooltip:tooltip};
+   }
   }
   const spec=row.spec||{},kind=spec.kind||row.family,period=spec.period||row.period;
   const pair=(a,b)=>Number.isFinite(a)&&Number.isFinite(b);
