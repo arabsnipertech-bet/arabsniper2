@@ -99,16 +99,16 @@
       const pct=p=>Number.isFinite(p)?Math.round(p*100)+'%':'—';
       const badge=card.querySelector('header .mx-level,header .mx-category');
       if(badge){badge.dataset.fastLevel=badge.textContent;
-        badge.textContent=d.session.level==='NO_BET'?'NO BET':d.session.level;}
+        badge.textContent=d.session.level==='NO_BET'?'NO BET':d.session.level==='BLU'?'◆ BLU':d.session.level;}
       const list=element('ul','');list.className='mx-ranked-board mx-session-board';
       list.dataset.dynamic=row.at;list.setAttribute('aria-label','Selezioni sessione aggiornate');
       for(const s of d.session.selections||[]){
-        const li=element('li','');li.dataset.level=s.level||'DEBOLE';li.dataset.sessionSelection='';
+        const li=element('li','');li.dataset.level=s.level||'BLU';li.dataset.sessionSelection='';
         const prob=element('div','');prob.className='mx-session-prob';
         prob.append(element('b',pct(s.probability??s.fair)),element('small','probabilità'));
         const main=element('div','');main.className='mx-session-main';
         const label=element('b',s.label);label.className='mx-session-label';
-        const level=element('small',s.level==='PLATINUM'?'★ PLATINUM':s.level==='GOLD'?'● GOLD':'DEBOLE · non giocata');
+        const level=element('small',s.level==='PLATINUM'?'★ PLATINUM':s.level==='GOLD'?'● GOLD':'◆ BLU · da valutare');
         level.className='mx-session-level';
         const reason=element('p',s.reason||'');reason.className='mx-choice-reason';
         main.append(label,level,reason);
@@ -122,6 +122,8 @@
         wrap.append(element('p',String(d.session.no_bet_reason||'NO BET')));
       if(d.session.alternatives?.length)
         wrap.append(element('small','Alternative: '+d.session.alternatives.map(a=>
+          (a.level==='PLATINUM'?'Platinum ':a.level==='GOLD'?'Gold ':
+           a.level==='STUDIO'?'Studio ':a.level==='OSSERVAZIONE'?'Osservazione ':'Blu ')+
           a.label+' '+fmt(a.odd)+' · '+pct(a.probability??a.fair)).join(' · ')));
       const archive=element('details','');archive.dataset.fastArchive=id;
       archive.append(element('summary','Selezioni del Fast · storico'));

@@ -17,14 +17,15 @@ PT = {'both_drought': True, 'peak_teams': 2, 'lambda_pt': 0.8}
 
 
 class SessionPolicy(unittest.TestCase):
-    def test_no_relation_is_motivated_no_bet(self):
+    def test_no_relation_is_blu_proposal_not_no_bet(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
                      cand(GGPT, 'GG PT', 4.5, .2),
                      cand(RES2, '2 FT', 3.5, .25)], {})
-        self.assertEqual(r['level'], 'NO_BET')
+        self.assertEqual(r['level'], 'BLU')
+        self.assertFalse(r['promoted'])
+        self.assertIsNone(r['no_bet_reason'])
         self.assertEqual(len(r['selections']), 3)
-        self.assertTrue(all(s['level'] == 'DEBOLE' for s in r['selections']))
-        self.assertIn('nessuna relazione provata', r['no_bet_reason'])
+        self.assertTrue(all(s['level'] == 'BLU' for s in r['selections']))
 
     def test_price_movement_is_one_relation_gold(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4,
@@ -42,7 +43,7 @@ class SessionPolicy(unittest.TestCase):
     def test_contrary_movement_vetoes(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4, movement_pp=-1.5)],
                     {'pt_volatility': PT})
-        self.assertEqual(r['level'], 'NO_BET')
+        self.assertEqual(r['level'], 'BLU')
         self.assertIn('Movimento contrario', r['selections'][0]['reason'])
 
     def test_favorite_vulnerable_goal_markets_only(self):
@@ -50,15 +51,15 @@ class SessionPolicy(unittest.TestCase):
         r = S.judge([cand(GGPT, 'GG PT', 4.5, .2), cand(RES2, '2 FT', 3.5, .25)], ctx)
         self.assertEqual(r['selections'][0]['level'], 'GOLD')
         self.assertEqual([s for s in r['selections'] if s['label'] == '2 FT'][0]['level'],
-                         'DEBOLE')
-        # No strong favourite drop: no relation.
+                         'BLU')
+        # No strong favourite drop: no relation, Blu proposal.
         r = S.judge([cand(GGPT, 'GG PT', 4.5, .2)],
                     {'fav_vulnerable': True, 'favorite_movement_pp': .4})
-        self.assertEqual(r['level'], 'NO_BET')
+        self.assertEqual(r['level'], 'BLU')
 
     def test_campo_above_fair_never_promotes(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4, campo=.65)], {})
-        self.assertEqual(r['level'], 'NO_BET')
+        self.assertEqual(r['level'], 'BLU')
 
     def test_group_priority_and_highest_fair_in_group(self):
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
@@ -85,10 +86,11 @@ class SessionPolicy(unittest.TestCase):
                           movement_pp=.8, margin_pct=4.0)], {})
         self.assertEqual(r['level'], 'GOLD')
         self.assertIn('Under 2,5 FT', [s['label'] for s in r['selections']])
-        # Weak group-5 never enters.
+        # Group-5 without relation still fills an empty slot as Blu:
+        # a sensible binary quote always yields a proposal.
         r = S.judge([cand(under, 'Under 2,5 FT', 2.5, .38)], {})
-        self.assertEqual(r['selections'], [])
-        self.assertEqual(r['level'], 'NO_BET')
+        self.assertEqual([s['label'] for s in r['selections']], ['Under 2,5 FT'])
+        self.assertEqual(r['level'], 'BLU')
 
     def test_non_binary_and_out_of_band_discarded(self):
         ah = {'kind': 'handicap', 'period': 'ft', 'side': 'home', 'line': -.5}
@@ -97,6 +99,57 @@ class SessionPolicy(unittest.TestCase):
                      cand(GGPT, 'GG PT', 4.5, .2, margin_pct=9.0)], {})
         self.assertEqual(r['selections'], [])
         self.assertTrue(r['discarded_counts'])
+
+    def test_alternatives_studio_then_osservazione(self):
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
+                     cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                     cand(GGPT, 'GG PT', 4.5, .2),
+                     cand(ggst, 'GG ST', 3.25, .29),
+                     cand(RES2, '2 FT', 3.5, .25),
+                     cand(res1, '1 FT', 2.2, .44)], {})
+        self.assertEqual(r['level'], 'BLU')
+        self.assertEqual([a['level'] for a in r['alternatives']],
+                         ['STUDIO', 'OSSERVAZIONE', 'OSSERVAZIONE'])
+        # Alternative with a relation keeps GOLD and sorts first; the
+        # first weak alternative after it is still STUDIO.
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
+                     cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                     cand(GGPT, 'GG PT', 4.0, .24,
+                          movement_pp=.6, margin_pct=4.0),
+                     cand(ggst, 'GG ST', 3.25, .29,
+                          movement_pp=.6, margin_pct=4.0),
+                     cand(RES2, '2 FT', 3.5, .25)], {})
+        self.assertEqual(r['alternatives'][0]['level'], 'GOLD')
+        self.assertEqual(r['alternatives'][1]['level'], 'STUDIO')
+
+    def test_combo_05_margin_cap_10_5_only(self):
+        combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                 'line': .5, 'extra': .5}
+        r = S.judge([cand(combo, 'Over 0,5 PT + Over 0,5 ST', 2.1, .43,
+                          margin_pct=10.5)], {})
+        self.assertEqual(r['level'], 'BLU')
+        self.assertEqual(r['selections'][0]['group'], 4)
+        r = S.judge([cand(combo, 'Over 0,5 PT + Over 0,5 ST', 2.1, .43,
+                          margin_pct=10.6)], {})
+        self.assertEqual(r['level'], 'NO_BET')
+        self.assertIn('aggio sopra 10,5%', r['discarded_counts'])
+        # Other combos and markets keep the 8% cap.
+        other = {'kind': 'pt_ft_total', 'period': 'ft', 'side': 'over',
+                 'line': 1.5, 'extra': 2.5}
+        r = S.judge([cand(other, 'Over 1,5 PT + Over 2,5 FT', 3.0, .3,
+                          margin_pct=9.0)], {})
+        self.assertEqual(r['level'], 'NO_BET')
+        self.assertIn('aggio sopra 8%', r['discarded_counts'])
+
+    def test_no_bet_only_without_sensible_quote(self):
+        r = S.judge([], {})
+        self.assertEqual(r['level'], 'NO_BET')
+        self.assertIn('nessuna quota binaria sensata', r['no_bet_reason'])
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, None)], {})
+        self.assertEqual(r['level'], 'NO_BET')
 
     def test_coherence(self):
         under05pt = {'kind': 'total', 'period': 'ht', 'side': 'under', 'line': .5}

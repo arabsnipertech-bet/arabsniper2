@@ -118,10 +118,13 @@ class NoonBuilder(unittest.TestCase):
                                            'interceptor': {'forte': 0, 'intercettata': 0,
                                                            'osservata': 0, 'no_bet': 0,
                                                            'alternatives': 0, 'missing': 1, 'policies': {}},
-                                           'session': {'PLATINUM': 0, 'GOLD': 0, 'NO_BET': 0,
-                                                       'selections': 0, 'gold_selections': 0,
+                                           'session': {'PLATINUM': 0, 'GOLD': 0, 'BLU': 0,
+                                                       'NO_BET': 0, 'selections': 0,
+                                                       'gold_selections': 0,
                                                        'platinum_selections': 0,
-                                                       'weak_selections': 0, 'alternatives': 0,
+                                                       'blu_selections': 0, 'alternatives': 0,
+                                                       'studio_alternatives': 0,
+                                                       'osservazione_alternatives': 0,
                                                        'missing': 1, 'policies': {}, 'markets': {}}})
         json.dumps(board, allow_nan=False)  # board must stay serialisable
 

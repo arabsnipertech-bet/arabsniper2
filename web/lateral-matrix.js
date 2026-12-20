@@ -1902,7 +1902,7 @@
  const sessionPlayHint=session=>{
   const best=(session.selections||[]).find(x=>x.level==='PLATINUM')||
    (session.selections||[]).find(x=>x.level==='GOLD');
-  if(!best)return 'Non giocare';
+  if(!best)return (session.selections||[]).length?'Da valutare (Blu)':'Non giocare';
   const p=best.probability??best.fair;
   if(best.level==='PLATINUM'||p>=.45)return 'Singola';
   if(p>=.35)return 'Singola o doppia';
@@ -1914,16 +1914,18 @@
   const means=v.means&&meansCoherent(v.means)?v.means:observedMeans(match?.multimarket||{});
   const lambda=expectedLambda(v);
   const pct=p=>Number.isFinite(p)?num(p*100,0)+'%':'—';
-  const levelLabel=l=>l==='PLATINUM'?'★ PLATINUM':l==='GOLD'?'● GOLD':'DEBOLE · non giocata';
+  const levelLabel=l=>l==='PLATINUM'?'★ PLATINUM':l==='GOLD'?'● GOLD':
+   l==='STUDIO'?'◇ STUDIO':l==='OSSERVAZIONE'?'○ OSSERVAZIONE':'◆ BLU · da valutare';
   const ko=match?.fixture?.time||sessionTime(match?.fixture?.kickoff||v.kickoff);
   const head='<div class="mx-session-head" data-session-head>'+
    (ko?'<span class="mx-session-band">Fascia '+esc(ko)+'</span>':'')+
    '<span class="mx-session-badge" data-level="'+esc(session.level||'NO_BET')+'">'+
    esc(session.level==='NO_BET'?'NO BET':levelLabel(session.level))+'</span>'+
-   '<span class="mx-session-play">Gioca: <b>'+esc(sessionPlayHint(session))+'</b></span></div>';
+   '<span class="mx-session-play">'+(session.level==='BLU'?'Valuta: ':'Gioca: ')+
+   '<b>'+esc(sessionPlayHint(session))+'</b></span></div>';
   const card=s=>{
    const spec=triadMarketSpec(s);
-   return '<li data-session-selection data-level="'+esc(s.level||'DEBOLE')+'">'+
+   return '<li data-session-selection data-level="'+esc(s.level||'BLU')+'">'+
     '<div class="mx-session-prob"><b>'+pct(s.probability??s.fair)+'</b><small>probabilità</small></div>'+
     '<div class="mx-session-main"><b class="mx-session-label">'+esc(s.label||'')+'</b>'+
     '<small class="mx-session-level">'+esc(levelLabel(s.level))+'</small>'+
@@ -1931,12 +1933,13 @@
     '<div class="mx-session-odd"><b>'+num(s.odd,2)+'</b><small>quota</small></div>'+
     (match&&spec?triadOutcomeSlot(match,spec,false):'')+'</li>';};
   const noBet=session.level==='NO_BET'&&!inactive?
-   '<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(String(session.no_bet_reason||'Nessuna relazione provata').replace(/^NO BET:\\s*/,''))+'</p>':'';
+   '<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(String(session.no_bet_reason||'Nessuna quota binaria sensata').replace(/^NO BET:\\s*/,''))+'</p>':'';
   const alts=session.alternatives?.length?
    '<p class="mx-session-alts"><small>Alternative: '+esc(session.alternatives.map(a=>
-    (a.level==='PLATINUM'?'Platinum ':a.level==='GOLD'?'Gold ':'Debole ')+a.label+' '+num(a.odd,2)+
+    (a.level==='PLATINUM'?'Platinum ':a.level==='GOLD'?'Gold ':
+     a.level==='STUDIO'?'Studio ':a.level==='OSSERVAZIONE'?'Osservazione ':'Blu ')+a.label+' '+num(a.odd,2)+
     ' · '+pct(a.probability??a.fair)).join(' · '))+'</small></p>':'';
-  const signal=session.selections.find(s=>s.level!=='DEBOLE')||session.selections[0]||{};
+  const signal=session.selections.find(s=>['GOLD','PLATINUM'].includes(s.level))||session.selections[0]||{};
   return matchMeansBlock(means,{movement_pp:signal.movement_pp,probability:signal.probability,
    fair:signal.fair,tags:(signal.relations||[]).includes('pt_volatilita')?['PT Volatilità']:[]},lambda)+
    head+noBet+'<ul class="mx-ranked-board mx-session-board" data-scan="'+esc(v.captured_at||'')+

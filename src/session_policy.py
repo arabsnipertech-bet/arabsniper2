@@ -2,7 +2,12 @@
 
 Goal: the most probable choices of the day's session, by kickoff time, to
 build a single/double/multiple. Not long-period fair/ROI: unplayed picks
-stay out of every count and a weak match is a motivated NO BET.
+stay out of every count. Every match with a sensible binary quote gets a
+proposal: without a proven relation it is BLU (evaluable, never promoted
+into the automatic single/double/multiple). NO BET only when no sensible
+binary quote exists (odd 1.70-5.00, verifiable fair, margin in cap).
+Alternatives without a relation are STUDIO (first) then OSSERVAZIONE;
+alternatives with a relation keep GOLD/PLATINUM.
 
 Per match every available API quote is read. The probability shown is the
 same-book fair probability (executable odd cleaned of the book margin).
@@ -37,9 +42,12 @@ This module is the single judge: Fast (Python) and the proximity Worker
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20261220_V1'
+POLICY = 'SESSIONE_GIORNALIERA_20261220_V2'
 ODD_MIN, ODD_MAX = 1.70, 5.00
 MARGIN_MAX_PCT = 8.0
+# Only Over 0,5 PT + Over 0,5 ST (halves_total .5/.5) gets the wider cap:
+# its combined book margin is structurally higher than a single market.
+COMBO_05_MARGIN_MAX_PCT = 10.5
 MOVEMENT_MIN_PP = 0.5
 MOVEMENT_VETO_PP = -1.0
 FAVORITE_DROP_MIN_PP = 1.0
@@ -164,7 +172,16 @@ def _level(relation_ids):
         return 'PLATINUM'
     if relation_ids:
         return 'GOLD'
-    return 'DEBOLE'
+    return 'BLU'
+
+
+def is_combo_05(spec):
+    return (spec.get('kind') == 'halves_total' and spec.get('side') == 'over'
+            and spec.get('line') == 0.5 and spec.get('extra') == 0.5)
+
+
+def margin_cap(spec):
+    return COMBO_05_MARGIN_MAX_PCT if is_combo_05(spec) else MARGIN_MAX_PCT
 
 
 def _public(candidate):
@@ -197,8 +214,9 @@ def judge(candidates, context=None):
             reason = 'quota fuori fascia 1,70–5,00'
         elif not finite(fair) or not 0 < fair < 1:
             reason = 'probabilità fair same-book mancante'
-        elif finite(candidate.get('margin_pct')) and candidate['margin_pct'] > MARGIN_MAX_PCT:
-            reason = 'aggio sopra 8%'
+        elif finite(candidate.get('margin_pct')) and candidate['margin_pct'] > margin_cap(spec):
+            cap = margin_cap(spec)
+            reason = f"aggio sopra {cap:g}%".replace('.', ',')
         if reason:
             discarded.append({**candidate, 'discard_reason': reason})
             continue
@@ -207,11 +225,11 @@ def judge(candidates, context=None):
         candidate['level'] = _level(relation_ids)
         candidate['probability'] = fair
         if vetoed:
-            candidate['reason'] = 'Movimento contrario forte'
+            candidate['reason'] = 'Movimento contrario forte · proposta Blu'
         elif relation_ids:
             candidate['reason'] = ' + '.join(RELATION_LABELS[r] for r in relation_ids)
         else:
-            candidate['reason'] = 'Nessuna relazione provata'
+            candidate['reason'] = 'Proposta Blu: nessuna relazione provata'
         eligible.append(candidate)
 
     def rank(candidate):
@@ -230,10 +248,12 @@ def judge(candidates, context=None):
                 selections.append(candidate)
                 break
             discarded.append({**candidate, 'discard_reason': 'incoerente con le selezioni'})
-    # Other markets only above a weak/NO BET slot, never above Gold+.
+    # Other markets: with a relation they replace a Blu slot (never a
+    # Gold/Platinum one); without a relation they still fill an empty
+    # slot as Blu, so a sensible quote always yields a proposal.
     for candidate in by_group[5]:
-        if not candidate['relations']:
-            continue
+        if len(selections) >= 3 and not candidate['relations']:
+            break
         weak = [c for c in selections if not c['relations']]
         if len(selections) < 3:
             if coherent([c['spec'] for c in selections] + [candidate['spec']]):
@@ -244,7 +264,7 @@ def judge(candidates, context=None):
             rest = [c for c in selections if c is not target]
             if coherent([c['spec'] for c in rest] + [candidate['spec']]):
                 selections[selections.index(target)] = candidate
-                discarded.append({**target, 'discard_reason': 'debole, sostituita da Altre con relazione'})
+                discarded.append({**target, 'discard_reason': 'Blu, sostituita da Altre con relazione'})
                 break
     selections.sort(key=lambda c: c['group'])
 
@@ -254,14 +274,25 @@ def judge(candidates, context=None):
         for candidate in by_group[group]:
             if id(candidate) in chosen_ids:
                 continue
-            if group == 5 and not candidate['relations']:
-                continue
             rest = [c for c in selections if c['group'] != group]
             if coherent([c['spec'] for c in rest] + [candidate['spec']]):
                 alternatives.append(candidate)
                 break
     alternatives.sort(key=lambda c: (0 if c['relations'] else 1, c['group'], -c['fair']))
     alternatives = alternatives[:3]
+    # Alternatives without a proven relation: first STUDIO, then
+    # OSSERVAZIONE. With a relation they keep GOLD/PLATINUM.
+    weak_seen = 0
+    for candidate in alternatives:
+        if candidate['relations']:
+            continue
+        weak_seen += 1
+        if weak_seen == 1:
+            candidate['level'] = 'STUDIO'
+            candidate['reason'] = 'Alternativa Studio: nessuna relazione provata'
+        else:
+            candidate['level'] = 'OSSERVAZIONE'
+            candidate['reason'] = 'Alternativa in osservazione: nessuna relazione provata'
 
     for group in (1, 2, 3, 4, 5):
         for candidate in by_group[group]:
@@ -277,18 +308,16 @@ def judge(candidates, context=None):
         discard_counts[key] = discard_counts.get(key, 0) + 1
 
     levels = [c['level'] for c in selections]
-    level = 'PLATINUM' if 'PLATINUM' in levels else 'GOLD' if 'GOLD' in levels else 'NO_BET'
+    level = ('PLATINUM' if 'PLATINUM' in levels else 'GOLD' if 'GOLD' in levels
+             else 'BLU' if selections else 'NO_BET')
     no_bet_reason = None
     if level == 'NO_BET':
-        if not selections:
-            no_bet_reason = 'NO BET: nessuna quota binaria eseguibile in fascia 1,70–5,00 con fair verificabile'
-        else:
-            best = max(selections, key=lambda c: c['fair'])
-            no_bet_reason = (f"NO BET: miglior scelta {best['label']} @{best['odd']:.2f} "
-                             f"probabilità {best['fair'] * 100:.0f}%, nessuna relazione provata")
+        no_bet_reason = ('NO BET: nessuna quota binaria sensata in fascia 1,70–5,00 '
+                         'con fair verificabile e aggio in soglia')
     return {
         'policy': POLICY,
         'level': level,
+        'promoted': level in ('GOLD', 'PLATINUM'),
         'selections': [_public(c) for c in selections],
         'alternatives': [_public(c) for c in alternatives],
         'no_bet_reason': no_bet_reason,

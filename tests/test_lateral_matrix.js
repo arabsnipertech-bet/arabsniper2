@@ -5,26 +5,38 @@ const api=require('../web/lateral-matrix.js');
 // short reason, alternatives, motivated NO BET, means once.
 {
  const sel=(label,odd,probability,level,reason,market_id)=>({label,odd,probability,
-  fair:probability,level,reason,market_id,relations:level==='DEBOLE'?[]:['prezzo_movimento']});
+  fair:probability,level,reason,market_id,relations:['GOLD','PLATINUM'].includes(level)?['prezzo_movimento']:[]});
  const view={v7:{captured_at:'2026-12-20T08:00:00Z',kickoff:'2026-12-20T15:00:00+01:00',
   statistics:{home_ht:.6,away_ht:.5,home_ft:1.4,away_ft:1.1},
   decision_paths:{session:{level:'GOLD',no_bet_reason:null,
    selections:[sel('Over 1,5 PT',2.4,.4,'GOLD','Prezzo e movimento coerenti',
      '{"kind":"total","period":"ht","side":"over","line":1.5}'),
-    sel('GG ST',3.25,.29,'DEBOLE','Nessuna relazione provata',
+    sel('GG ST',3.25,.29,'BLU','Proposta Blu: nessuna relazione provata',
      '{"kind":"btts","period":"sh","side":"yes"}')],
-   alternatives:[sel('1 FT',2.2,.44,'DEBOLE','Nessuna relazione provata',
+   alternatives:[sel('1 FT',2.2,.44,'STUDIO','Alternativa Studio: nessuna relazione provata',
      '{"kind":"result","period":"ft","side":"1"}')]}}}};
  const html=api.sessionBoard(view,{fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
  assert.match(html,/mx-session-board/);assert.match(html,/● GOLD/);
  assert.match(html,/mx-session-prob"><b>40%<\/b>/);assert.match(html,/Fascia 15:00/);assert.match(html,/Gioca: <b>Singola o doppia<\/b>/);
- assert.match(html,/DEBOLE · non giocata/);assert.match(html,/Alternative: Debole 1 FT/);
+ assert.match(html,/◆ BLU · da valutare/);assert.match(html,/Alternative: Studio 1 FT/);
  assert.equal((html.match(/mx-means-summary/g)||[]).length,1);
  assert.match(html,/Attesi λ Campo PT/);
  const noBet=api.sessionBoard({v7:{...view.v7,decision_paths:{session:{level:'NO_BET',
-  no_bet_reason:'NO BET: nessuna relazione provata',selections:[],alternatives:[]}}}},
+  no_bet_reason:'NO BET: nessuna quota binaria sensata',selections:[],alternatives:[]}}}},
   {fixture:{status_short:'NS'}});
  assert.match(noBet,/<b>NO BET<\/b>/);assert.match(noBet,/Gioca: <b>Non giocare<\/b>/);
+ const blu=api.sessionBoard({v7:{...view.v7,decision_paths:{session:{level:'BLU',
+  no_bet_reason:null,selections:[sel('Over 1,5 PT',2.4,.4,'BLU',
+   'Proposta Blu: nessuna relazione provata',
+   '{"kind":"total","period":"ht","side":"over","line":1.5}')],
+  alternatives:[sel('GG PT',4.5,.2,'STUDIO','Alternativa Studio: nessuna relazione provata',
+   '{"kind":"btts","period":"ht","side":"yes"}'),
+   sel('2 FT',3.5,.25,'OSSERVAZIONE','Alternativa in osservazione: nessuna relazione provata',
+   '{"kind":"result","period":"ft","side":"2"}')]}}}},
+  {fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
+ assert.match(blu,/data-level="BLU"/);assert.match(blu,/Valuta: <b>Da valutare \(Blu\)<\/b>/);
+ assert.match(blu,/Alternative: Studio GG PT/);assert.match(blu,/Osservazione 2 FT/);
+ assert.doesNotMatch(blu,/NO BET/);
  // Striscia sessione: prossima fascia, migliore per fascia, combinazioni
  // solo Gold/Platinum di partite diverse; deboli e terminate escluse.
  const mk=(time,kickoff,match,level,label,odd,probability)=>({fixture:{time,kickoff,match,status_short:'NS'},
@@ -35,12 +47,13 @@ const api=require('../web/lateral-matrix.js');
   mk('18:00','2026-12-20T18:00:00+01:00','E – F','PLATINUM','Over 2,5 FT',2.5,.4),
   mk('20:45','2026-12-20T20:45:00+01:00','G – H','GOLD','1 FT',1.8,.55),
   mk('21:00','2026-12-20T21:00:00+01:00','I – L','NO_BET','Over 1,5 PT',2,.5),
+  mk('12:30','2026-12-20T12:30:00+01:00','M – N','BLU','Over 1,5 PT',2,.6),
  ],Date.parse('2026-12-20T14:00:00+01:00'));
  assert.match(strip,/Prossima fascia 15:00/);
  assert.match(strip,/data-combo="singola"/);assert.match(strip,/data-combo="doppia"/);
  assert.match(strip,/data-combo="multipla"/);
  assert.match(strip,/Quota <b>9,00<\/b> · Probabilità <b>11%<\/b>/); // 2*2.5*1.8, .5*.4*.55
- assert.doesNotMatch(strip,/I – L/);
+ assert.doesNotMatch(strip,/I – L/);assert.doesNotMatch(strip,/M – N/); // Blu mai promossa
  assert.equal(api.sessionStrip([],Date.now()),'');
 }
 const auditNow=Date.parse('2026-12-14T12:00:00Z');
