@@ -6,7 +6,7 @@ from math import isclose
 from v7_probability import finite, movement_relation, price_identity, price_usable, stamp
 from v7_patterns import POLICY, cell, certify, pattern, relation
 import two_engines
-import interceptor
+import session_policy
 import v7_ranked as ranked
 
 
@@ -248,27 +248,33 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
                     'ranking_finale' if ranked.coherent(test) else 'incompatibilita_slot')
     else:
         board = min((board for board in product(*options.values()) if coherent([c for c in board if c])), key=rank)
-    # Interceptor weekend: all primary markets, one pick per match.
-    cands=[]
+    # Sessione giornaliera (Bruno 20/12/2026): single visible judge.
+    # Every available quote is read; fair probability, priority groups,
+    # proven relations only. Triad stays recorded for audit/homepage.
+    cands=[]; favorite_movement=None; fav_vulnerable=False
     for key,row in records.items():
         event=row.get('price_upgrade_control_market') or key
         try: spec=json.loads(event)
         except Exception: continue
-        if not interceptor.market_key(spec): continue
+        if row.get('niche_id')=='fav_home_pt_vulnerable' or any(
+                isinstance(f,dict) and f.get('id')=='vulnerable_favorite'
+                for f in row.get('factors_triggered') or []):
+            fav_vulnerable=True
         source=sources.get(row.get('source_market_id')) or {}
         evidence=market_track(source,row,as_of,kickoff)
-        if not evidence: continue
-        campo=field_track(row,event,field,evidence['probability'])
-        arb=two_engines.assess(row,event,evidence,campo,'STUDIO')
-        c=interceptor.score_candidate(spec,row.get('odd'),row.get('fair'),row.get('statistics') if row.get('supported') else None,
-            margin_pct=evidence.get('margin_pct'),movement_pp=evidence.get('movement_pp'),
-            steam=bool(arb.get('steam_confirmed')),pt_context=field.get('pt_volatility'))
-        if c: c.update(market_id=key,event=event)
-        cands.append(c)
-    priced_primary={c['market'] for c in cands if c and finite(c.get('odd'))}
-    missing_primary=[interceptor.MARKETS[k][0] for k in interceptor.MARKETS
-                     if k not in priced_primary]
-    paths['interceptor']=interceptor.intercept(cands, missing_primary)
+        if spec=={'kind':'result','period':'ft','side':'1'} and evidence:
+            favorite_movement=evidence.get('movement_pp')
+        cands.append(dict(market_id=key,spec=spec,label=row.get('label') or key,
+            odd=row.get('odd') if evidence else None,
+            fair=row.get('fair') if evidence else None,
+            margin_pct=evidence.get('margin_pct') if evidence else None,
+            movement_pp=evidence.get('movement_pp') if evidence else None,
+            reversal=bool(evidence and evidence.get('reversal')),
+            campo=row.get('statistics') if row.get('supported') else None))
+    paths['session']=session_policy.judge(cands,{
+        'fav_vulnerable':fav_vulnerable,
+        'favorite_movement_pp':favorite_movement,
+        'pt_volatility':field.get('pt_volatility')})
     result = {}
     for role, choice in zip(options, board):
         if choice:

@@ -572,3 +572,9 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
  .mx-interceptor-alt{flex:1;min-width:0}
  .mx-ranked-board>li.mx-triad-compact-nobet{padding:.4rem .55rem}
 }
+.mx-session-board>li[data-level=PLATINUM]{border-color:#e5e4e2;box-shadow:0 0 0 1px rgba(229,228,226,.35)}
+.mx-session-board>li[data-level=GOLD]{border-color:#d5a539}
+.mx-session-board>li[data-level=DEBOLE]{opacity:.78;border-style:dashed}
+.mx-session-level{font-weight:800;letter-spacing:.04em}
+.mx-session-prob{margin:0}
+.mx-session-alts{margin:.4rem 0 0}

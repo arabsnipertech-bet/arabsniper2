@@ -1,5 +1,31 @@
 const assert=require('node:assert/strict');
 const api=require('../web/lateral-matrix.js');
+
+// Sessione giornaliera card: three selections, probability, Gold/Platinum,
+// short reason, alternatives, motivated NO BET, means once.
+{
+ const sel=(label,odd,probability,level,reason,market_id)=>({label,odd,probability,
+  fair:probability,level,reason,market_id,relations:level==='DEBOLE'?[]:['prezzo_movimento']});
+ const view={v7:{captured_at:'2026-12-20T08:00:00Z',kickoff:'2026-12-20T15:00:00+01:00',
+  statistics:{home_ht:.6,away_ht:.5,home_ft:1.4,away_ft:1.1},
+  decision_paths:{session:{level:'GOLD',no_bet_reason:null,
+   selections:[sel('Over 1,5 PT',2.4,.4,'GOLD','Prezzo e movimento coerenti',
+     '{"kind":"total","period":"ht","side":"over","line":1.5}'),
+    sel('GG ST',3.25,.29,'DEBOLE','Nessuna relazione provata',
+     '{"kind":"btts","period":"sh","side":"yes"}')],
+   alternatives:[sel('1 FT',2.2,.44,'DEBOLE','Nessuna relazione provata',
+     '{"kind":"result","period":"ft","side":"1"}')]}}}};
+ const html=api.sessionBoard(view,{fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
+ assert.match(html,/mx-session-board/);assert.match(html,/● GOLD/);
+ assert.match(html,/Probabilità reale <b>40%<\/b>/);
+ assert.match(html,/DEBOLE · non giocata/);assert.match(html,/Alternative: Debole 1 FT/);
+ assert.equal((html.match(/mx-means-summary/g)||[]).length,1);
+ assert.match(html,/Attesi λ Campo PT/);
+ const noBet=api.sessionBoard({v7:{...view.v7,decision_paths:{session:{level:'NO_BET',
+  no_bet_reason:'NO BET: nessuna relazione provata',selections:[],alternatives:[]}}}},
+  {fixture:{status_short:'NS'}});
+ assert.match(noBet,/<b>NO BET<\/b>/);
+}
 const auditNow=Date.parse('2026-12-14T12:00:00Z');
 const pairedQuote={odd:2,first_odd:2.1,bookmaker:'Book QA',bookmaker_id:'book-a',
  first_bookmaker_id:'book-a',last_bookmaker_id:'book-a',source_market_id:'total-ft-over-25',

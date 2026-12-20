@@ -93,6 +93,36 @@
       if(badge){badge.textContent=badge.dataset.fastLevel;delete badge.dataset.fastLevel;}
     }
     if(!valid)return;
+    if(d.session){
+      const element=(tag,text)=>{const el=root.document.createElement(tag);el.textContent=text;return el;};
+      const fmt=n=>Number.isFinite(n)?n.toFixed(2).replace('.',','):'—';
+      const pct=p=>Number.isFinite(p)?Math.round(p*100)+'%':'—';
+      const badge=card.querySelector('header .mx-level,header .mx-category');
+      if(badge){badge.dataset.fastLevel=badge.textContent;
+        badge.textContent=d.session.level==='NO_BET'?'NO BET':d.session.level;}
+      const list=element('ul','');list.className='mx-ranked-board mx-session-board';
+      list.dataset.dynamic=row.at;list.setAttribute('aria-label','Selezioni sessione aggiornate');
+      for(const s of d.session.selections||[]){
+        const li=element('li','');li.dataset.level=s.level||'DEBOLE';li.dataset.sessionSelection='';
+        const heading=element('div','');heading.className='mx-triad-market';
+        heading.append(element('b',s.label),element('strong',fmt(s.odd)));
+        li.append(heading,
+          element('small',s.level==='PLATINUM'?'★ PLATINUM':s.level==='GOLD'?'● GOLD':'DEBOLE · non giocata'),
+          element('p','Probabilità reale '+pct(s.probability??s.fair)),
+          element('p',s.reason||''));
+        list.append(li);
+      }
+      const wrap=element('section','');wrap.dataset.dynamicInterceptor=row.at;
+      if(d.session.level==='NO_BET')
+        wrap.append(element('p',String(d.session.no_bet_reason||'NO BET')));
+      if(d.session.alternatives?.length)
+        wrap.append(element('small','Alternative: '+d.session.alternatives.map(a=>
+          a.label+' '+fmt(a.odd)+' · '+pct(a.probability??a.fair)).join(' · ')));
+      const archive=element('details','');archive.dataset.fastArchive=id;
+      archive.append(element('summary','Selezioni del Fast · storico'));
+      board.before(wrap,list,archive);archive.append(board);
+      return;
+    }
     const badge=card.querySelector('header .mx-level,header .mx-category');
     if(badge){
       badge.dataset.fastLevel=badge.textContent;

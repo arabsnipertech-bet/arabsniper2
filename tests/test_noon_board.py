@@ -117,7 +117,12 @@ class NoonBuilder(unittest.TestCase):
                                            'no_bet': 2, 'candidates': 4,
                                            'interceptor': {'forte': 0, 'intercettata': 0,
                                                            'osservata': 0, 'no_bet': 0,
-                                                           'alternatives': 0, 'missing': 1, 'policies': {}}})
+                                                           'alternatives': 0, 'missing': 1, 'policies': {}},
+                                           'session': {'PLATINUM': 0, 'GOLD': 0, 'NO_BET': 0,
+                                                       'selections': 0, 'gold_selections': 0,
+                                                       'platinum_selections': 0,
+                                                       'weak_selections': 0, 'alternatives': 0,
+                                                       'missing': 1, 'policies': {}, 'markets': {}}})
         json.dumps(board, allow_nan=False)  # board must stay serialisable
 
     def test_no_studio_section_when_not_supplied_and_input_not_mutated(self):
