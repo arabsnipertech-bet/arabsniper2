@@ -280,6 +280,18 @@ def judge(candidates, context=None):
                 break
     alternatives.sort(key=lambda c: (0 if c['relations'] else 1, c['group'], -c['fair']))
     alternatives = alternatives[:3]
+    # The Over 0,5 PT + Over 0,5 ST combo is a named proposal: when it is
+    # eligible and coherent it stays visible as an alternative instead of
+    # being cut by the three-alternative slice.
+    for candidate in by_group[4]:
+        if not is_combo_05(candidate['spec']) or id(candidate) in chosen_ids:
+            continue
+        if candidate in alternatives:
+            break
+        rest = [c for c in selections if c['group'] != 4]
+        if coherent([c['spec'] for c in rest] + [candidate['spec']]):
+            alternatives.append(candidate)
+        break
     # Alternatives without a proven relation: first STUDIO, then
     # OSSERVAZIONE. With a relation they keep GOLD/PLATINUM.
     weak_seen = 0
