@@ -143,6 +143,7 @@ def _fixture_board(match):
         roles = list(ROLES)
     decision_paths = snapshot.get('decision_paths') if isinstance(snapshot.get('decision_paths'), dict) else {}
     interceptor = decision_paths.get('interceptor') or snapshot.get('interceptor')
+    session = decision_paths.get('session') or snapshot.get('session')
     return {
         'fixture_id': (str(fixture['fixture_id']) if fixture.get('fixture_id') is not None
                        else snapshot.get('fixture_id')),
@@ -154,6 +155,9 @@ def _fixture_board(match):
         # Weekend shadow measurement: chosen vs alternatives vs NO BET,
         # with market/proofs/families exactly as judged at noon.
         'interceptor': deepcopy(interceptor) if isinstance(interceptor, dict) else None,
+        # Sessione giornaliera: selections/alternatives/discarded exactly
+        # as judged at noon, for prospective measurement of the new policy.
+        'session': deepcopy(session) if isinstance(session, dict) else None,
         # Display/audit evidence: trimmed observed means, drought and peak.
         'means': deepcopy(snapshot.get('means')) if isinstance(snapshot.get('means'), dict) else None,
     }
@@ -173,7 +177,11 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
     board_days = []
     counts = {'days': 0, 'fixtures': 0, 'official': 0, 'no_bet': 0, 'candidates': 0,
               'interceptor': {'forte': 0, 'intercettata': 0, 'osservata': 0,
-                              'no_bet': 0, 'alternatives': 0, 'missing': 0, 'policies': {}}}
+                              'no_bet': 0, 'alternatives': 0, 'missing': 0, 'policies': {}},
+              'session': {'PLATINUM': 0, 'GOLD': 0, 'NO_BET': 0, 'selections': 0,
+                          'gold_selections': 0, 'platinum_selections': 0,
+                          'weak_selections': 0, 'alternatives': 0,
+                          'missing': 0, 'policies': {}, 'markets': {}}}
     for day in days or []:
         day = day if isinstance(day, dict) else {}
         fixtures = [_fixture_board(match) for match in day.get('matches') or []]
@@ -195,6 +203,31 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
                     policies[policy] = policies.get(policy, 0) + 1
             else:
                 counts['interceptor']['missing'] += 1
+            session = fixture.get('session')
+            if isinstance(session, dict):
+                level = session.get('level')
+                if level in counts['session']:
+                    counts['session'][level] += 1
+                for selection in session.get('selections') or []:
+                    counts['session']['selections'] += 1
+                    tier = selection.get('level')
+                    if tier == 'PLATINUM':
+                        counts['session']['platinum_selections'] += 1
+                    elif tier == 'GOLD':
+                        counts['session']['gold_selections'] += 1
+                    else:
+                        counts['session']['weak_selections'] += 1
+                    label = selection.get('label')
+                    if isinstance(label, str) and label:
+                        markets = counts['session']['markets']
+                        markets[label] = markets.get(label, 0) + 1
+                counts['session']['alternatives'] += len(session.get('alternatives') or [])
+                policy = session.get('policy')
+                if isinstance(policy, str) and policy:
+                    policies = counts['session']['policies']
+                    policies[policy] = policies.get(policy, 0) + 1
+            else:
+                counts['session']['missing'] += 1
         board_days.append({'date': day.get('date'), 'fixtures': fixtures})
     board = {
         'schema_version': 1,

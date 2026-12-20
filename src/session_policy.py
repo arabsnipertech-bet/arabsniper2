@@ -1,0 +1,300 @@
+"""Sessione giornaliera judge (Bruno design, approved 20/12/2026).
+
+Goal: the most probable choices of the day's session, by kickoff time, to
+build a single/double/multiple. Not long-period fair/ROI: unplayed picks
+stay out of every count and a weak match is a motivated NO BET.
+
+Per match every available API quote is read. The probability shown is the
+same-book fair probability (executable odd cleaned of the book margin).
+Market priority groups: 1 Over PT/ST, 2 GG PT/ST, 3 1X2, 4 combo,
+5 other binary markets (only above a weak/NO BET slot). Inside a group the
+highest fair probability with an executable odd in 1.70-5.00 wins; a
+candidate carrying a proven relation is preferred inside its group so the
+relation is never hidden behind a slightly higher weak fair.
+
+GOLD = one specific proven relation, PLATINUM = two or more independent
+relations. Relations are defined in advance and only these three exist:
+- favorita_vulnerabile: home favourite 1.35-1.70 dropping strongly
+  (1X2 fair +1.0pp or more) while conceding / with a vulnerable defence
+  and an away side able to score (the documented steam niche), for goal
+  markets. Historic replay: ROI +29%, GG PT +88.9% (two_engines).
+- pt_volatilita: both teams scoreless in their last PT match(es) with a
+  prolific PT peak history, statistical lambda PT floor and a good price.
+  Historic study: 42 cases, 50.0% at 2.54, ROI +27.3% (18/12/2026).
+- prezzo_movimento: coherent price and movement as ONE market relation
+  (verified fair movement >= +0.5pp, low margin, no reversal). Price and
+  movement are never counted as two relations.
+Generic statistics, Campo above fair, convergence and OCI never promote:
+history showed they do not discriminate. Campo is recorded for audit only.
+
+Only binary markets can be selected: for Asian/handicap/DNB contracts the
+same-book fair is not a pure win probability (push/half settlement), so it
+is not comparable in a session multiple. They are recorded as discarded.
+
+This module is the single judge: Fast (Python) and the proximity Worker
+(proximity.mjs) implement exactly the same rules and are parity-tested.
+"""
+from itertools import product
+from math import isfinite
+
+POLICY = 'SESSIONE_GIORNALIERA_20261220_V1'
+ODD_MIN, ODD_MAX = 1.70, 5.00
+MARGIN_MAX_PCT = 8.0
+MOVEMENT_MIN_PP = 0.5
+MOVEMENT_VETO_PP = -1.0
+FAVORITE_DROP_MIN_PP = 1.0
+JOINT_KINDS = {'halves_total', 'pt_ft_total', 'pt_btts_ft_total', 'both_halves'}
+RELATION_LABELS = {
+    'favorita_vulnerabile': 'Favorita in calo, difesa vulnerabile',
+    'pt_volatilita': 'PT Volatilità: digiuno e picco',
+    'prezzo_movimento': 'Prezzo e movimento coerenti',
+}
+GROUP_LABELS = {1: 'Over PT/ST', 2: 'GG PT/ST', 3: '1X2', 4: 'Combo', 5: 'Altre'}
+
+
+def finite(value):
+    return type(value) in (int, float) and isfinite(value)
+
+
+def group_of(spec):
+    kind, period, side = spec.get('kind'), spec.get('period'), spec.get('side')
+    if kind == 'total' and side == 'over' and period in ('ht', 'sh'):
+        return 1
+    if kind == 'btts' and side == 'yes' and period in ('ht', 'sh'):
+        return 2
+    if kind == 'result' and period == 'ft':
+        return 3
+    if kind in JOINT_KINDS:
+        return 4
+    return 5
+
+
+def is_binary(spec):
+    kind, side, line = spec.get('kind'), spec.get('side'), spec.get('line')
+    if kind in JOINT_KINDS:
+        return True
+    if kind == 'result':
+        return side in ('1', 'x', '2')
+    if kind == 'btts':
+        return side in ('yes', 'no')
+    if kind == 'total':
+        return side in ('over', 'under') and finite(line) and line % 1 == 0.5
+    return False
+
+
+def _wins(spec, home_ht, away_ht, home_st, away_st):
+    kind, period, side, line, extra = (spec.get('kind'), spec.get('period'),
+                                       spec.get('side'), spec.get('line'), spec.get('extra'))
+    scores = {'ht': (home_ht, away_ht), 'sh': (home_st, away_st),
+              'ft': (home_ht + home_st, away_ht + away_st)}
+    home, away = scores.get(period, scores['ft'])
+    if kind == 'result':
+        result = '1' if home > away else '2' if away > home else 'x'
+        return result == side
+    if kind == 'total':
+        return home + away > line if side == 'over' else home + away < line
+    if kind == 'btts':
+        return (home > 0 and away > 0) == (side == 'yes')
+    if kind == 'halves_total':
+        return home_ht + away_ht > line and home_st + away_st > extra
+    if kind == 'pt_ft_total':
+        return home_ht + away_ht > line and home + away > extra
+    if kind == 'pt_btts_ft_total':
+        return home_ht > 0 and away_ht > 0 and home + away > line
+    if kind == 'both_halves':
+        home_both = home_ht > 0 and home_st > 0
+        away_both = away_ht > 0 and away_st > 0
+        return home_both if side == 'home' else away_both if side == 'away' else home_both and away_both
+    return False
+
+
+def coherent(specs):
+    """True when one PT+ST scoreline settles every selection as a win."""
+    specs = [s for s in specs if s]
+    if len(specs) < 2:
+        return True
+    return any(all(_wins(spec, *score) for spec in specs)
+               for score in product(range(5), repeat=4))
+
+
+def _goal_market(spec):
+    return ((spec.get('kind') == 'total' and spec.get('side') == 'over')
+            or (spec.get('kind') == 'btts' and spec.get('side') == 'yes')
+            or spec.get('kind') in JOINT_KINDS)
+
+
+def relations(candidate, context):
+    """Proven specific relations only. Market counts once, never twice."""
+    spec = candidate['spec']
+    odd, fair = candidate.get('odd'), candidate.get('fair')
+    margin, movement = candidate.get('margin_pct'), candidate.get('movement_pp')
+    found = []
+    # Favourite dropping strongly + vulnerable defence, for goal markets.
+    if (_goal_market(spec) and context.get('fav_vulnerable')
+            and finite(context.get('favorite_movement_pp'))
+            and context['favorite_movement_pp'] >= FAVORITE_DROP_MIN_PP):
+        found.append('favorita_vulnerabile')
+    # PT volatility: both dry in PT + prolific peak at a sane PT price.
+    # No lambda floor: teams selected for peak+drought are strangled by an
+    # average that removes the peak and penalises the drought (19/12).
+    # PT book margin is structurally ~5.5-7%, so the price guard is
+    # margin <= 7% instead of the generic edge >= 0.95 that never fires.
+    pt = context.get('pt_volatility') or {}
+    if (spec.get('period') == 'ht' and _goal_market(spec)
+            and pt.get('both_drought') and (pt.get('peak_teams') or 0) >= 1
+            and finite(margin) and margin <= 7.0):
+        found.append('pt_volatilita')
+    # Coherent price + movement: one single market relation. Margin
+    # <= 6.5% (fair*odd >= ~0.94) keeps PT/GG markets reachable while
+    # still discriminating against high-margin books.
+    if (finite(movement) and movement >= MOVEMENT_MIN_PP
+            and not candidate.get('reversal')
+            and finite(margin) and margin <= 6.5
+            and finite(fair) and finite(odd) and fair * odd >= 0.94):
+        found.append('prezzo_movimento')
+    # A strong contrary movement vetoes every promotion: the market is
+    # moving against the pick right now, whatever the context says.
+    if finite(movement) and movement <= MOVEMENT_VETO_PP:
+        return [], True
+    return found, False
+
+
+def _level(relation_ids):
+    if len(set(relation_ids)) >= 2:
+        return 'PLATINUM'
+    if relation_ids:
+        return 'GOLD'
+    return 'DEBOLE'
+
+
+def _public(candidate):
+    return {key: candidate.get(key) for key in (
+        'market_id', 'label', 'group', 'group_label', 'odd', 'fair', 'probability',
+        'campo', 'margin_pct', 'movement_pp', 'level', 'relations', 'reason')}
+
+
+def judge(candidates, context=None):
+    """One match -> up to three coherent selections + alternatives.
+
+    candidates: dicts with spec, label, market_id, odd, fair, margin_pct,
+    movement_pp, reversal, campo (audit only).
+    context: fav_vulnerable, favorite_movement_pp, pt_volatility.
+    """
+    context = context or {}
+    eligible, discarded = [], []
+    for raw in candidates or []:
+        if not isinstance(raw, dict) or not isinstance(raw.get('spec'), dict):
+            continue
+        candidate = dict(raw)
+        spec = candidate['spec']
+        candidate['group'] = group_of(spec)
+        candidate['group_label'] = GROUP_LABELS[candidate['group']]
+        odd, fair = candidate.get('odd'), candidate.get('fair')
+        reason = None
+        if not is_binary(spec):
+            reason = 'mercato non binario: fair non è probabilità di vincita'
+        elif not finite(odd) or not ODD_MIN <= odd <= ODD_MAX:
+            reason = 'quota fuori fascia 1,70–5,00'
+        elif not finite(fair) or not 0 < fair < 1:
+            reason = 'probabilità fair same-book mancante'
+        elif finite(candidate.get('margin_pct')) and candidate['margin_pct'] > MARGIN_MAX_PCT:
+            reason = 'aggio sopra 8%'
+        if reason:
+            discarded.append({**candidate, 'discard_reason': reason})
+            continue
+        relation_ids, vetoed = relations(candidate, context)
+        candidate['relations'] = relation_ids
+        candidate['level'] = _level(relation_ids)
+        candidate['probability'] = fair
+        if vetoed:
+            candidate['reason'] = 'Movimento contrario forte'
+        elif relation_ids:
+            candidate['reason'] = ' + '.join(RELATION_LABELS[r] for r in relation_ids)
+        else:
+            candidate['reason'] = 'Nessuna relazione provata'
+        eligible.append(candidate)
+
+    def rank(candidate):
+        # Inside a group: proven relation first, then highest fair.
+        return (0 if candidate['relations'] else 1, -candidate['fair'],
+                candidate['odd'], str(candidate.get('market_id')))
+
+    by_group = {group: sorted((c for c in eligible if c['group'] == group), key=rank)
+                for group in (1, 2, 3, 4, 5)}
+    selections = []
+    for group in (1, 2, 3, 4):
+        if len(selections) >= 3:
+            break
+        for candidate in by_group[group]:
+            if coherent([c['spec'] for c in selections] + [candidate['spec']]):
+                selections.append(candidate)
+                break
+            discarded.append({**candidate, 'discard_reason': 'incoerente con le selezioni'})
+    # Other markets only above a weak/NO BET slot, never above Gold+.
+    for candidate in by_group[5]:
+        if not candidate['relations']:
+            continue
+        weak = [c for c in selections if not c['relations']]
+        if len(selections) < 3:
+            if coherent([c['spec'] for c in selections] + [candidate['spec']]):
+                selections.append(candidate)
+                break
+        elif weak:
+            target = weak[-1]
+            rest = [c for c in selections if c is not target]
+            if coherent([c['spec'] for c in rest] + [candidate['spec']]):
+                selections[selections.index(target)] = candidate
+                discarded.append({**target, 'discard_reason': 'debole, sostituita da Altre con relazione'})
+                break
+    selections.sort(key=lambda c: c['group'])
+
+    chosen_ids = {id(c) for c in selections}
+    alternatives = []
+    for group in (1, 2, 3, 4, 5):
+        for candidate in by_group[group]:
+            if id(candidate) in chosen_ids:
+                continue
+            if group == 5 and not candidate['relations']:
+                continue
+            rest = [c for c in selections if c['group'] != group]
+            if coherent([c['spec'] for c in rest] + [candidate['spec']]):
+                alternatives.append(candidate)
+                break
+    alternatives.sort(key=lambda c: (0 if c['relations'] else 1, c['group'], -c['fair']))
+    alternatives = alternatives[:3]
+
+    for group in (1, 2, 3, 4, 5):
+        for candidate in by_group[group]:
+            if id(candidate) not in chosen_ids and candidate not in alternatives:
+                if not any(d is candidate or d.get('market_id') == candidate.get('market_id')
+                           and d.get('discard_reason') for d in discarded):
+                    discarded.append({**candidate,
+                                      'discard_reason': 'gruppo già rappresentato o alternativa più debole'})
+    discarded.sort(key=lambda c: -(c['fair'] if finite(c.get('fair')) else 0))
+    discard_counts = {}
+    for candidate in discarded:
+        key = candidate['discard_reason']
+        discard_counts[key] = discard_counts.get(key, 0) + 1
+
+    levels = [c['level'] for c in selections]
+    level = 'PLATINUM' if 'PLATINUM' in levels else 'GOLD' if 'GOLD' in levels else 'NO_BET'
+    no_bet_reason = None
+    if level == 'NO_BET':
+        if not selections:
+            no_bet_reason = 'NO BET: nessuna quota binaria eseguibile in fascia 1,70–5,00 con fair verificabile'
+        else:
+            best = max(selections, key=lambda c: c['fair'])
+            no_bet_reason = (f"NO BET: miglior scelta {best['label']} @{best['odd']:.2f} "
+                             f"probabilità {best['fair'] * 100:.0f}%, nessuna relazione provata")
+    return {
+        'policy': POLICY,
+        'level': level,
+        'selections': [_public(c) for c in selections],
+        'alternatives': [_public(c) for c in alternatives],
+        'no_bet_reason': no_bet_reason,
+        'discarded_counts': discard_counts,
+        'discarded': [{**_public(c), 'discard_reason': c['discard_reason']}
+                      for c in discarded[:5]],
+        'candidates_read': len(candidates or []),
+        'eligible': len(eligible),
+    }

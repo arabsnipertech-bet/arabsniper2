@@ -12,120 +12,126 @@ function inBand(q){
  return q.odd>=lo&&q.odd<=hi;
 }
 
-const INTERCEPTOR={over15_ht:['Over 1,5 PT',2,2.99,false,0],over35_ft:['Over 3,5 FT',3,3.99,false,1],gg_ht:['GG PT',4,5.99,true,2],away_ft:['2 FT',3,4.99,false,3],over25_ht:['Over 2,5 PT',3,5.5,true,4],over25_ft:['Over 2,5 FT',2,99,true,5]};
-export function interceptorKey(spec){const{kind,period,side,line}=spec;
- if(kind==='total'&&side==='over'&&period==='ht'&&line===1.5)return'over15_ht';
- if(kind==='total'&&side==='over'&&period==='ht'&&line===2.5)return'over25_ht';
- if(kind==='total'&&side==='over'&&period==='ft'&&line===3.5)return'over35_ft';
- if(kind==='total'&&side==='over'&&period==='ft'&&line===2.5)return'over25_ft';
- if(kind==='btts'&&period==='ht'&&side==='yes')return'gg_ht';
- if(kind==='result'&&period==='ft'&&side==='2')return'away_ft';return null;}
-const PT_MARKETS=new Set(['over15_ht','gg_ht','over25_ht']);
-function ptVolatility(key,q){
- if(!PT_MARKETS.has(key)||!q.pt_volatility)return null;
- const c=q.pt_volatility,floor=key==='over25_ht'?1.2:.9;
- const edge=Number.isFinite(q.fair)&&Number.isFinite(q.odd)?q.fair*q.odd:null;
- const active=!!(c.both_drought&&(c.peak_teams||0)>=1&&edge!==null&&edge>=.95&&Number.isFinite(c.lambda_pt)&&c.lambda_pt>=floor);
- return{active,strong:active&&c.peak_teams===2,both_drought:!!c.both_drought,peak_teams:c.peak_teams??null,
-  lambda_pt:Number.isFinite(c.lambda_pt)?c.lambda_pt:null,lambda_source:c.lambda_source||null,lambda_floor:floor,price_edge:edge,home:c.home||null,away:c.away||null};}
-function missingProof(key,score,q,priceSupport,ptVol=null,ggGate=false,forteGate=false,over15Gate=false){
- if(['gg_ht','over25_ht'].includes(key)&&!ggGate&&!forteGate){
-  const diff=Number.isFinite(q.field)&&Number.isFinite(q.fair)?100*(q.field-q.fair):null;
-  if(diff===null)return'manca statistica verificabile per la doppia prova GG/Over 2,5 PT';
-  if(diff<-10)return'statistica troppo contraria (oltre 10 punti sotto il fair) per GG/Over 2,5 PT';
-  return'mancano due prove buone indipendenti per GG/Over 2,5 PT (PT Volatilità contesto, movimento, steam, prezzo buono mercato)';}
- if(key==='away_ft')return'manca doppia validazione 2 FT';
- if(key==='over25_ft'&&score<4)return'Over 2,5 FT secondario: Forte solo eccezionale con punteggio 4 e cancelli';
- if(PT_MARKETS.has(key)&&!over15Gate&&!ptVol?.active){
-  if(!ptVol)return'manca PT Volatilità: digiuno PT e storia prolifica non verificabili';
-  if(!ptVol.both_drought)return'manca PT Volatilità: entrambe digiuno PT';
-  if(!ptVol.peak_teams)return'manca PT Volatilità: storia prolifica/picco';
-  if(ptVol.price_edge===null||ptVol.price_edge<.95)return'manca PT Volatilità: prezzo fair×quota sotto 0,95';
-  return'manca PT Volatilità: lambda PT sotto soglia minima';}
- if(Number.isFinite(q.field)&&Number.isFinite(q.fair)){const diff=100*(q.field-q.fair);
-  if(diff>=2&&diff<5&&['away_ft','over25_ft'].includes(key))return'statistica in zona trappola +2..+5 sopra il fair';
-  if(diff<0)return'statistica sotto il fair';}
- if(!priceSupport){
-  if(q.margin>.05)return'prezzo non abbastanza vicino al fair: aggio sopra 5%';
-  if(Number.isFinite(q.delta)&&q.delta*100<-.2)return'quota salita: movimento contrario';
-  return'manca la prova prezzo vicino al fair con aggio basso';}
- if(!Number.isFinite(q.delta)||q.delta*100<.5)return'manca movimento vero a favore o convergenza';
- return'manca una seconda prova vera';
-}
-export function scoreInterceptor(q){
- const key=interceptorKey(q.spec);if(!key)return null;
- const[label,lo,hi,strongOnly,priority]=INTERCEPTOR[key];
- const base={market:key,label,odd:q.odd,priority,proofs:[],probability:Number.isFinite(q.field)&&q.field>=0&&q.field<=1?q.field:Number.isFinite(q.probability)?q.probability:null,campo:Number.isFinite(q.field)?q.field:null,fair:q.fair,movement_pp:Number.isFinite(q.delta)?q.delta*100:null,tags:[]};
- if(!(q.odd>=lo&&q.odd<=hi))return{...base,score:0,level:'no_bet',eligible:false,reason:'Quota fuori fascia '+label};
- if(q.margin>.08)return{...base,score:0,level:'no_bet',eligible:false,reason:'Aggio sopra 8%'};
- const move=Number.isFinite(q.delta)?q.delta*100:null;
- if(move!==null&&move<=-.5)return{...base,score:0,level:'no_bet',eligible:false,reason:'Movimento contrario forte'};
- let score=0;const proofs=[];const families=new Set();
- const campoDiff=Number.isFinite(q.field)&&Number.isFinite(q.fair)?100*(q.field-q.fair):null;
- const steamSupport=!!(q.steam&&key!=='away_ft'&&(campoDiff===null||campoDiff>=-10));
- if(steamSupport){score+=1;proofs.push('Steam favorita vulnerabile (supporto)');families.add('steam');}
- const priceSupport=Number.isFinite(q.fair)&&Number.isFinite(q.margin)&&q.margin<=.05&&q.fair*q.odd>=.95&&(move===null||move>=-.2);
- if(priceSupport){score+=1;proofs.push('Prezzo vicino al fair, aggio basso');families.add('market_price');}
- // V8 parity with src/interceptor.py: GG/Over 2,5 PT Intercettata with
- // two good independent proofs; market-specific good price is support
- // only, V8 points never promote to Forte.
- let v8Points=0;const v8Families=new Set();
- const priceGoodMarket=['gg_ht','over25_ht'].includes(key)&&!priceSupport&&Number.isFinite(q.fair)&&q.fair*q.odd>=.94&&Number.isFinite(q.margin)&&q.margin<=.065&&(move===null||move>=-.2);
- if(priceGoodMarket){score+=1;v8Points+=1;v8Families.add('market_price');proofs.push('Prezzo buono per il mercato (fair×quota ≥0,94, aggio ≤6,5%)');families.add('market_price');}
- const ptVol=ptVolatility(key,q);
- if(ptVol?.active){score+=ptVol.strong?2:1.5;
-  proofs.push(ptVol.strong?'PT Volatilità forte: entrambe digiuno PT e storia prolifica':'PT Volatilità: entrambe digiuno PT, storia prolifica');
-  families.add('pt_volatility');}
- else if(['gg_ht','over25_ht'].includes(key)&&ptVol?.both_drought&&(ptVol.peak_teams||0)>=1){
-  score+=1.5;v8Points+=1.5;v8Families.add('pt_volatility');
-  proofs.push('PT Volatilità contesto: entrambe digiuno PT, storia prolifica');families.add('pt_volatility');}
- if(campoDiff!==null&&!PT_MARKETS.has(key)){const diff=campoDiff;
-  if(diff>=5&&diff<=10){score+=1.5;proofs.push('Campo forte +5..+10');families.add('campo');}
-  else if(diff>10){score+=.5;proofs.push('Campo estremo oltre +10 da verificare');}
-  else if(diff>=0){score+=.5;proofs.push('Campo sopra fair');}
-  if(diff>=2&&diff<5&&['away_ft','over25_ft'].includes(key)){score-=2;proofs.push('Trappola Campo +2..+5');}}
- const movementSupport=move!==null&&move>=.5;
- if(movementSupport){score+=.5;proofs.push('Movimento vero a favore');families.add('market_movement');}
- const convergence=!PT_MARKETS.has(key)&&movementSupport&&campoDiff!==null&&campoDiff>=0;
- if(convergence)proofs.push('Convergenza mercato/statistiche (registrata)');
- const marketReal=priceSupport||movementSupport,extremeCampo=!PT_MARKETS.has(key)&&campoDiff!==null&&campoDiff>10;
- const forteScore=score-v8Points;
- const forteGate=forteScore>=(key==='over25_ft'?4:2.5)&&[...families].filter(f=>!v8Families.has(f)).length>=2&&marketReal&&!(extremeCampo&&!movementSupport);
- const awayGate=key==='away_ft'&&score>=2&&families.size>=2&&marketReal&&campoDiff!==null&&campoDiff>=0&&campoDiff<=10;
- const ggGate=['gg_ht','over25_ht'].includes(key)&&score>=2&&families.size>=2&&
-  ['pt_volatility','steam','market_movement'].some(f=>families.has(f))&&(marketReal||priceGoodMarket)&&campoDiff!==null&&campoDiff>=-10;
- const over15Gate=key==='over15_ht'&&priceSupport&&movementSupport;
- const level=forteGate?'forte':key==='away_ft'?(awayGate?'intercettata':score>=1?'osservata':'no_bet'):ggGate||over15Gate?'intercettata':score>=1.5&&!strongOnly?'intercettata':score>=1?'osservata':'no_bet';
- const missing=missingProof(key,score,q,priceSupport,ptVol,ggGate,forteGate,over15Gate);
- return{...base,score,level,proofs,eligible:true,price_support:priceSupport,missing_proof:missing,tags:ptVol?.active?['PT Volatilità']:[],pt_volatility:ptVol,
-  shadow:{policy:'INTERCEPTOR_PT_INTERCETTATE_20261219_V8',families:[...families].sort(),campo_diff_pp:campoDiff,steam:!!q.steam,steam_support:steamSupport,movement_support:movementSupport,convergence,extreme_campo:extremeCampo,market_real:marketReal,independent_families:families.size,forte_gate:forteGate,away_gate:awayGate,pt_volatility:ptVol,gg_gate:ggGate,over15_price_movement_gate:over15Gate,price_good_market:priceGoodMarket,forte_score:forteScore},
-  reason:level==='osservata'?'Osservata, non validata: '+missing:level==='no_bet'?'Prove insufficienti: '+missing:null};
-}
-function interceptorRank(c){
- const secondary=c.market==='over25_ft';
- const demotedAway=c.market==='away_ft'&&c.level==='osservata';
- const tier=c.level==='forte'?0:!secondary&&c.level==='intercettata'?1:!secondary&&!demotedAway&&c.level==='osservata'&&c.score>=1?2:demotedAway?2.5:secondary&&['intercettata','osservata'].includes(c.level)?3:!secondary?4:5;
- return[tier,c.pt_volatility?.strong?0:c.pt_volatility?.active?1:2,-c.score,-c.proofs.length,c.priority];
-}
-export function interceptChoices(choices){
- const ranked=choices.map(scoreInterceptor).filter(Boolean).sort((a,b)=>{
-  const x=interceptorRank(a),y=interceptorRank(b);
-  return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]||x[3]-y[3]||x[4]-y[4];});
- const eligible=ranked.filter(c=>c.eligible);
- const pick=eligible.find(c=>['forte','intercettata'].includes(c.level))||null; // V8: weak Osservata is a labelled alternative, never the pick
- const alternatives=eligible.filter(c=>c!==pick).slice(0,2).map(c=>({...c,
-  display_level:['forte','intercettata'].includes(c.level)?c.level:'osservata',
-  validated:['forte','intercettata'].includes(c.level),
-  reason:['forte','intercettata'].includes(c.level)?c.reason:'Osservata, non validata: '+(c.missing_proof||'prove insufficienti')}));
- if(!pick){
-  const best=eligible[0];
-  const reason=best?`NO BET: miglior primario ${best.label} @${best.odd.toFixed(2)} punteggio ${best.score.toFixed(1)}; ${best.missing_proof||'prove insufficienti'}`
-   :ranked.length?`NO BET: nessun primario in fascia; più vicino ${[...ranked].sort((a,b)=>a.priority-b.priority)[0].label} @${[...ranked].sort((a,b)=>a.priority-b.priority)[0].odd.toFixed(2)}, ${[...ranked].sort((a,b)=>a.priority-b.priority)[0].reason.toLowerCase()}`
-   :'NO BET: nessun mercato primario in fascia';
-  return{policy:'INTERCEPTOR_PT_INTERCETTATE_20261219_V8',level:'no_bet',pick:null,alternatives,candidates:eligible,no_bet_reason:reason};
- }
- return{policy:'INTERCEPTOR_PT_INTERCETTATE_20261219_V8',level:pick.level,pick,alternatives,candidates:eligible,no_bet_reason:null};
-}
+// Sessione giornaliera judge: exact parity with src/session_policy.py.
+export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261220_V1';
+const JOINT=new Set(['halves_total','pt_ft_total','pt_btts_ft_total','both_halves']);
+const REL_LABELS={favorita_vulnerabile:'Favorita in calo, difesa vulnerabile',
+ pt_volatilita:'PT Volatilità: digiuno e picco',prezzo_movimento:'Prezzo e movimento coerenti'};
+const GROUP_LABELS={1:'Over PT/ST',2:'GG PT/ST',3:'1X2',4:'Combo',5:'Altre'};
+export function sessionGroup(spec){const{kind,period,side}=spec;
+ if(kind==='total'&&side==='over'&&['ht','sh'].includes(period))return 1;
+ if(kind==='btts'&&side==='yes'&&['ht','sh'].includes(period))return 2;
+ if(kind==='result'&&period==='ft')return 3;
+ if(JOINT.has(kind))return 4;return 5;}
+export function sessionBinary(spec){const{kind,side,line}=spec;
+ if(JOINT.has(kind))return true;
+ if(kind==='result')return['1','x','2'].includes(side);
+ if(kind==='btts')return['yes','no'].includes(side);
+ if(kind==='total')return['over','under'].includes(side)&&Number.isFinite(line)&&line%1===.5;
+ return false;}
+function sessionWins(spec,hh,ah,hs,as){const{kind,period,side,line,extra}=spec;
+ const scores={ht:[hh,ah],sh:[hs,as],ft:[hh+hs,ah+as]},[h,a]=scores[period]||scores.ft;
+ if(kind==='result')return(h>a?'1':a>h?'2':'x')===side;
+ if(kind==='total')return side==='over'?h+a>line:h+a<line;
+ if(kind==='btts')return(h>0&&a>0)===(side==='yes');
+ if(kind==='halves_total')return hh+ah>line&&hs+as>extra;
+ if(kind==='pt_ft_total')return hh+ah>line&&h+a>extra;
+ if(kind==='pt_btts_ft_total')return hh>0&&ah>0&&h+a>line;
+ if(kind==='both_halves'){const hb=hh>0&&hs>0,ab=ah>0&&as>0;
+  return side==='home'?hb:side==='away'?ab:hb&&ab;}
+ return false;}
+export function sessionCoherent(specs){specs=specs.filter(Boolean);
+ if(specs.length<2)return true;
+ for(let hh=0;hh<5;hh++)for(let ah=0;ah<5;ah++)for(let hs=0;hs<5;hs++)for(let as=0;as<5;as++)
+  if(specs.every(s=>sessionWins(s,hh,ah,hs,as)))return true;
+ return false;}
+function goalMarket(spec){return(spec.kind==='total'&&spec.side==='over')||
+ (spec.kind==='btts'&&spec.side==='yes')||JOINT.has(spec.kind);}
+function sessionRelations(c,ctx){const spec=c.spec,found=[];
+ if(goalMarket(spec)&&ctx.fav_vulnerable&&Number.isFinite(ctx.favorite_movement_pp)&&
+    ctx.favorite_movement_pp>=1)found.push('favorita_vulnerabile');
+ const pt=ctx.pt_volatility||{};
+ if(spec.period==='ht'&&goalMarket(spec)&&pt.both_drought&&(pt.peak_teams||0)>=1&&
+    Number.isFinite(c.margin_pct)&&c.margin_pct<=7)found.push('pt_volatilita');
+ if(Number.isFinite(c.movement_pp)&&c.movement_pp>=.5&&!c.reversal&&
+    Number.isFinite(c.margin_pct)&&c.margin_pct<=6.5&&
+    Number.isFinite(c.fair)&&Number.isFinite(c.odd)&&c.fair*c.odd>=.94)
+  found.push('prezzo_movimento');
+ if(Number.isFinite(c.movement_pp)&&c.movement_pp<=-1)return[[],true];
+ return[found,false];}
+export function judgeSession(candidates,context={}){
+ const eligible=[],discarded=[];
+ for(const raw of candidates||[]){if(!raw||!raw.spec)continue;
+  const c={...raw,group:sessionGroup(raw.spec)};c.group_label=GROUP_LABELS[c.group];
+  let reason=null;
+  if(!sessionBinary(c.spec))reason='mercato non binario: fair non è probabilità di vincita';
+  else if(!Number.isFinite(c.odd)||c.odd<1.7||c.odd>5)reason='quota fuori fascia 1,70–5,00';
+  else if(!Number.isFinite(c.fair)||!(c.fair>0&&c.fair<1))reason='probabilità fair same-book mancante';
+  else if(Number.isFinite(c.margin_pct)&&c.margin_pct>8)reason='aggio sopra 8%';
+  if(reason){discarded.push({...c,discard_reason:reason});continue;}
+  const[rels,vetoed]=sessionRelations(c,context);
+  c.relations=rels;c.level=new Set(rels).size>=2?'PLATINUM':rels.length?'GOLD':'DEBOLE';
+  c.probability=c.fair;
+  c.reason=vetoed?'Movimento contrario forte':rels.length?
+   rels.map(r=>REL_LABELS[r]).join(' + '):'Nessuna relazione provata';
+  eligible.push(c);}
+ const rank=(a,b)=>(a.relations.length?0:1)-(b.relations.length?0:1)||
+  b.fair-a.fair||a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id));
+ const byGroup={};for(const g of[1,2,3,4,5])byGroup[g]=eligible.filter(c=>c.group===g).sort(rank);
+ const selections=[];
+ for(const g of[1,2,3,4]){if(selections.length>=3)break;
+  for(const c of byGroup[g]){
+   if(sessionCoherent([...selections.map(x=>x.spec),c.spec])){selections.push(c);break;}
+   discarded.push({...c,discard_reason:'incoerente con le selezioni'});}}
+ for(const c of byGroup[5]){if(!c.relations.length)continue;
+  const weak=selections.filter(x=>!x.relations.length);
+  if(selections.length<3){
+   if(sessionCoherent([...selections.map(x=>x.spec),c.spec])){selections.push(c);break;}
+  }else if(weak.length){const target=weak[weak.length-1];
+   const rest=selections.filter(x=>x!==target);
+   if(sessionCoherent([...rest.map(x=>x.spec),c.spec])){
+    selections[selections.indexOf(target)]=c;
+    discarded.push({...target,discard_reason:'debole, sostituita da Altre con relazione'});break;}}}
+ selections.sort((a,b)=>a.group-b.group);
+ const chosen=new Set(selections),alternatives=[];
+ for(const g of[1,2,3,4,5])for(const c of byGroup[g]){
+  if(chosen.has(c))continue;if(g===5&&!c.relations.length)continue;
+  const rest=selections.filter(x=>x.group!==g);
+  if(sessionCoherent([...rest.map(x=>x.spec),c.spec])){alternatives.push(c);break;}}
+ alternatives.sort((a,b)=>(a.relations.length?0:1)-(b.relations.length?0:1)||
+  a.group-b.group||b.fair-a.fair);
+ const alts=alternatives.slice(0,3);
+ for(const g of[1,2,3,4,5])for(const c of byGroup[g]){
+  if(chosen.has(c)||alts.includes(c))continue;
+  if(!discarded.some(d=>d.market_id===c.market_id&&d.discard_reason))
+   discarded.push({...c,discard_reason:'gruppo già rappresentato o alternativa più debole'});}
+ discarded.sort((a,b)=>(Number.isFinite(b.fair)?b.fair:0)-(Number.isFinite(a.fair)?a.fair:0));
+ const counts={};for(const d of discarded)counts[d.discard_reason]=(counts[d.discard_reason]||0)+1;
+ const pub=c=>({market_id:c.market_id,label:c.label,group:c.group,group_label:c.group_label,
+  odd:c.odd,fair:c.fair,probability:c.probability,campo:c.campo??null,
+  margin_pct:c.margin_pct,movement_pp:c.movement_pp,level:c.level,
+  relations:c.relations,reason:c.reason});
+ const levels=selections.map(c=>c.level);
+ const level=levels.includes('PLATINUM')?'PLATINUM':levels.includes('GOLD')?'GOLD':'NO_BET';
+ let noBet=null;
+ if(level==='NO_BET'){if(!selections.length)
+   noBet='NO BET: nessuna quota binaria eseguibile in fascia 1,70–5,00 con fair verificabile';
+  else{const best=[...selections].sort((a,b)=>b.fair-a.fair)[0];
+   noBet=`NO BET: miglior scelta ${best.label} @${best.odd.toFixed(2)} probabilità ${Math.round(best.fair*100)}%, nessuna relazione provata`;}}
+ return{policy:SESSION_POLICY,level,selections:selections.map(pub),
+  alternatives:alts.map(pub),no_bet_reason:noBet,discarded_counts:counts,
+  discarded:discarded.slice(0,5).map(c=>({...pub(c),discard_reason:c.discard_reason})),
+  candidates_read:(candidates||[]).length,eligible:eligible.length};}
+export function sessionFromChoices(g,choices){
+ const fav=choices.find(q=>q.spec?.kind==='result'&&q.spec?.period==='ft'&&q.spec?.side==='1');
+ return judgeSession(choices.map(q=>({market_id:q.market,spec:q.spec,label:q.label,
+   odd:q.odd,fair:q.fair,margin_pct:Number.isFinite(q.margin)?q.margin*100:null,
+   movement_pp:Number.isFinite(q.delta)?q.delta*100:null,
+   reversal:!!q.trend?.reversal,campo:Number.isFinite(q.field)?q.field:null})),
+  {fav_vulnerable:!!(g.fav_vulnerable||choices.some(q=>q.steam)),
+   favorite_movement_pp:fav&&Number.isFinite(fav.delta)?fav.delta*100:null,
+   pt_volatility:g.pt_volatility||choices.find(q=>q.pt_volatility)?.pt_volatility||null});}
+
 export function decide(g,choices,old,at,slot){
  const prev=old?.current||g.initial, pool=[];
  for(const q of choices){
@@ -212,7 +218,7 @@ export function decide(g,choices,old,at,slot){
    }
   }
  }
- return {current,alternatives,changes,captured:g.captured,slot,at,interceptor:interceptChoices(choices)};
+ return {current,alternatives,changes,captured:g.captured,slot,at,session:sessionFromChoices(g,choices)};
 }
 export function due(watch,scores,now,limitedAt=0){
  return Object.entries(watch||{}).flatMap(([id,g])=>{
@@ -360,7 +366,7 @@ export async function collectNear(env,store,s,api,now,cap,clock=Date.now){
    await bucket.put('prematch/decisions/'+id+'/'+ko+'/'+slot+'.json',JSON.stringify({id,ko,decision}),{onlyIf:{etagDoesNotMatch:'*'}});
   }
   if(g.version===2)await bucket.put(ledger,JSON.stringify(series));
-  await store.put(name,{ko,at,slot:Math.max(1,Math.ceil((ko-at)/minute)),...(g.version===2?{ledger}:{series}),choices:choices.slice(0,12),decision});
+  await store.put(name,{ko,at,slot:Math.max(1,Math.ceil((ko-at)/minute)),...(g.version===2?{ledger}:{series}),choices:choices.slice(0,48),decision});
   if(choices.length)s.nearVerified=(s.nearVerified||0)+1;
   if(decision&&Object.keys(decision.current).length)s.nearBoards=(s.nearBoards||0)+1;
   s.nearIds={...s.nearIds,[id]:ko};

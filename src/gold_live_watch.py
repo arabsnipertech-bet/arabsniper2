@@ -109,7 +109,36 @@ def proximity_watch(matches, now):
                                bet=q.get('bet_id'),
                                probability=prob if isinstance(prob, (int, float)) and 0 < prob < 1 else None,
                                label=rec.get('label') or label, primary_watch=True))
+        # Sessione giornaliera: the proximity Worker re-judges with the
+        # same rules as Fast, so it needs every binary market quote, not
+        # only Triad/primary ones. book='*' discovers a same-book pair.
+        from session_policy import is_binary
+        watched_markets = {p['market'] for p in prices}
+        for key, rec in markets.items():
+            if key in watched_markets:
+                continue
+            try:
+                spec = json.loads(key)
+            except Exception:
+                continue
+            if not is_binary(spec) or spec.get('kind') not in ('result', 'total', 'btts'):
+                continue
+            q = rec.get('quote') or {}
+            prob = rec.get('calibrated', rec.get('statistics'))
+            prices.append(dict(field=rec.get('statistics') if rec.get('supported') else None,
+                               role='recommended_alternative', market=key, spec=spec,
+                               book=str(q['bookmaker_id']) if q.get('bookmaker_id') else '*',
+                               bet=q.get('bet_id'),
+                               probability=prob if isinstance(prob, (int, float)) and 0 < prob < 1 else None,
+                               label=rec.get('label') or key, session_watch=True))
         pt_context=((v.get('decision_paths') or {}).get('field') or {}).get('pt_volatility')
+        session=(v.get('decision_paths') or {}).get('session') or {}
+        priority = priority or session.get('level') in ('GOLD', 'PLATINUM')
+        fav_vulnerable=any(
+            rec.get('niche_id')=='fav_home_pt_vulnerable' or any(
+                isinstance(fac,dict) and fac.get('id')=='vulnerable_favorite'
+                for fac in rec.get('factors_triggered') or [])
+            for rec in markets.values())
         keys = sorted({p['market'] for p in prices})
         for p in prices:
             rec = markets.get(p['market']) or {}
@@ -123,6 +152,8 @@ def proximity_watch(matches, now):
         if prices:
             result[fid] = dict(kickoff=f['kickoff'], priority=priority, prices=prices,
                                favorite_gap=bool((v.get('decision_paths') or {}).get('favorite_gap')),
+                               fav_vulnerable=bool(fav_vulnerable), pt_volatility=pt_context,
+                               session_level=session.get('level'),
                                initial=initial, captured=v.get('captured_at'), version=2)
     return result
 
