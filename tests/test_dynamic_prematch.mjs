@@ -65,18 +65,34 @@ test('provider delay can recover only the missed window and cannot extend past k
  assert.equal(due(w,{},start+60*min,start+min).length,0);
 });
 
-test('session judge: groups, relations, NO BET, group5 only above weak',()=>{
+test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO BET only without sensible quote',()=>{
  const cand=(spec,label,odd,fair,extra={})=>({market_id:label,spec,label,odd,fair,
   margin_pct:5,movement_pp:0,campo:null,...extra});
  const over={kind:'total',period:'ht',side:'over',line:1.5};
  const gg={kind:'btts',period:'ht',side:'yes'};
  const res2={kind:'result',period:'ft',side:'2'};
- // No relation anywhere: three weak selections, match NO BET.
+ // No relation anywhere: three Blu selections, match BLU, not promoted.
  let r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),cand(gg,'GG PT',4.5,.2),
   cand(res2,'2 FT',3.5,.25)],{});
- assert.equal(r.level,'NO_BET');assert.equal(r.selections.length,3);
- assert.ok(r.selections.every(x=>x.level==='DEBOLE'));
- assert.match(r.no_bet_reason,/nessuna relazione provata/);
+ assert.equal(r.level,'BLU');assert.equal(r.promoted,false);
+ assert.equal(r.no_bet_reason,null);assert.equal(r.selections.length,3);
+ assert.ok(r.selections.every(x=>x.level==='BLU'));
+ // Alternatives without relation: first STUDIO, then OSSERVAZIONE.
+ const overSt={kind:'total',period:'sh',side:'over',line:1.5};
+ const ggSt={kind:'btts',period:'sh',side:'yes'};
+ const res1={kind:'result',period:'ft',side:'1'};
+ r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),cand(overSt,'Over 1,5 ST',2,.47),
+  cand(gg,'GG PT',4.5,.2),cand(ggSt,'GG ST',3.25,.29),
+  cand(res2,'2 FT',3.5,.25),cand(res1,'1 FT',2.2,.44)],{});
+ assert.deepEqual(r.alternatives.map(x=>x.level),['STUDIO','OSSERVAZIONE','OSSERVAZIONE']);
+ // Combo Over 0,5 PT + Over 0,5 ST: specific 10.5% margin cap, only that.
+ const combo={kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5};
+ r=judgeSession([cand(combo,'Over 0,5 PT + Over 0,5 ST',2.1,.43,{margin_pct:10.5})],{});
+ assert.equal(r.level,'BLU');assert.equal(r.selections[0].group,4);
+ r=judgeSession([cand(combo,'Over 0,5 PT + Over 0,5 ST',2.1,.43,{margin_pct:10.6})],{});
+ assert.equal(r.level,'NO_BET');assert.ok(r.discarded_counts['aggio sopra 10,5%']);
+ r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{margin_pct:9})],{});
+ assert.equal(r.level,'NO_BET');assert.ok(r.discarded_counts['aggio sopra 8%']);
  // Price+movement is ONE relation: GOLD, never PLATINUM alone.
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:.6,margin_pct:4})],{});
  assert.equal(r.level,'GOLD');assert.deepEqual(r.selections[0].relations,['prezzo_movimento']);
@@ -87,18 +103,21 @@ test('session judge: groups, relations, NO BET, group5 only above weak',()=>{
  assert.equal(r.level,'PLATINUM');assert.equal(r.selections[0].relations.length,2);
  // Strong contrary movement vetoes promotion.
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:-1.5})],{pt_volatility:pt});
- assert.equal(r.level,'NO_BET');assert.match(r.selections[0].reason,/Movimento contrario/);
+ assert.equal(r.level,'BLU');assert.match(r.selections[0].reason,/Movimento contrario/);
  // Favourite dropping + vulnerable defence promotes goal markets only.
  const ctx={fav_vulnerable:true,favorite_movement_pp:1.4};
  r=judgeSession([cand(gg,'GG PT',4.5,.2),cand(res2,'2 FT',3.5,.25)],ctx);
  assert.equal(r.selections[0].level,'GOLD');
- assert.equal(r.selections.find(x=>x.label==='2 FT').level,'DEBOLE');
- // Group 5 (Under FT) replaces a weak slot only when it has a relation.
+ assert.equal(r.selections.find(x=>x.label==='2 FT').level,'BLU');
+ // Group 5 (Under FT) with a relation replaces a Blu slot; without a
+ // relation it still fills an empty slot as Blu.
  const under={kind:'total',period:'ft',side:'under',line:2.5};
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),cand(gg,'GG PT',4.5,.2),
   cand(res2,'2 FT',3.5,.25),cand(under,'Under 2,5 FT',2.5,.38,{movement_pp:.8,margin_pct:4})],{});
  assert.equal(r.level,'GOLD');
  assert.ok(r.selections.some(x=>x.label==='Under 2,5 FT'));
+ r=judgeSession([cand(under,'Under 2,5 FT',2.5,.38)],{});
+ assert.equal(r.level,'BLU');assert.equal(r.selections[0].label,'Under 2,5 FT');
  // Non-binary and out-of-band quotes are discarded with a reason.
  r=judgeSession([cand({kind:'handicap',period:'ft',side:'home',line:-.5},'Casa AH -0,5 FT',2,.47),
   cand(over,'Over 1,5 PT',1.5,.63)],{});
@@ -107,7 +126,7 @@ test('session judge: groups, relations, NO BET, group5 only above weak',()=>{
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);
- assert.equal(s.level,'PLATINUM');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261220_V1');
+ assert.equal(s.level,'PLATINUM');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261220_V2');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};

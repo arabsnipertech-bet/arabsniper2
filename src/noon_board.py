@@ -178,9 +178,11 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
     counts = {'days': 0, 'fixtures': 0, 'official': 0, 'no_bet': 0, 'candidates': 0,
               'interceptor': {'forte': 0, 'intercettata': 0, 'osservata': 0,
                               'no_bet': 0, 'alternatives': 0, 'missing': 0, 'policies': {}},
-              'session': {'PLATINUM': 0, 'GOLD': 0, 'NO_BET': 0, 'selections': 0,
-                          'gold_selections': 0, 'platinum_selections': 0,
-                          'weak_selections': 0, 'alternatives': 0,
+              'session': {'PLATINUM': 0, 'GOLD': 0, 'BLU': 0, 'NO_BET': 0,
+                          'selections': 0, 'gold_selections': 0,
+                          'platinum_selections': 0, 'blu_selections': 0,
+                          'alternatives': 0, 'studio_alternatives': 0,
+                          'osservazione_alternatives': 0,
                           'missing': 0, 'policies': {}, 'markets': {}}}
     for day in days or []:
         day = day if isinstance(day, dict) else {}
@@ -215,13 +217,19 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
                         counts['session']['platinum_selections'] += 1
                     elif tier == 'GOLD':
                         counts['session']['gold_selections'] += 1
-                    else:
-                        counts['session']['weak_selections'] += 1
+                    elif tier == 'BLU':
+                        counts['session']['blu_selections'] += 1
                     label = selection.get('label')
                     if isinstance(label, str) and label:
                         markets = counts['session']['markets']
                         markets[label] = markets.get(label, 0) + 1
                 counts['session']['alternatives'] += len(session.get('alternatives') or [])
+                for alternative in session.get('alternatives') or []:
+                    if isinstance(alternative, dict):
+                        if alternative.get('level') == 'STUDIO':
+                            counts['session']['studio_alternatives'] += 1
+                        elif alternative.get('level') == 'OSSERVAZIONE':
+                            counts['session']['osservazione_alternatives'] += 1
                 policy = session.get('policy')
                 if isinstance(policy, str) and policy:
                     policies = counts['session']['policies']

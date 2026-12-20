@@ -574,7 +574,9 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
 }
 .mx-session-board>li[data-level=PLATINUM]{border-color:#e5e4e2;box-shadow:0 0 0 1px rgba(229,228,226,.35)}
 .mx-session-board>li[data-level=GOLD]{border-color:#d5a539}
-.mx-session-board>li[data-level=DEBOLE]{opacity:.78;border-style:dashed}
+.mx-session-board>li[data-level=BLU]{border-color:#3b82f6}
+.mx-session-board>li[data-level=STUDIO]{border-color:#64748b;border-style:dashed}
+.mx-session-board>li[data-level=OSSERVAZIONE]{border-color:#475569;border-style:dotted;opacity:.85}
 .mx-session-level{font-weight:800;letter-spacing:.04em}
 .mx-session-prob{margin:0}
 .mx-session-alts{margin:.4rem 0 0}
@@ -598,6 +600,7 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
 .mx-session-badge{padding:.22rem .65rem;border-radius:999px;font-weight:900;letter-spacing:.05em;background:#334155;color:#e2e8f0}
 .mx-session-badge[data-level=GOLD]{background:#d5a539;color:#1c1403}
 .mx-session-badge[data-level=PLATINUM]{background:#e5e4e2;color:#111827}
+.mx-session-badge[data-level=BLU]{background:#1d4ed8;color:#dbeafe}
 .mx-session-badge[data-level=NO_BET]{background:#7f1d1d;color:#fecaca}
 .mx-session-play{margin-left:auto;color:#cbd5e1}
 .mx-session-play b{color:#fff}
@@ -612,6 +615,8 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
 .mx-session-odd b{display:block;font-size:1.55rem;line-height:1;font-variant-numeric:tabular-nums}
 .mx-session-board>li[data-level=PLATINUM] .mx-session-prob b{color:#f8fafc}
 .mx-session-board>li[data-level=GOLD] .mx-session-prob b{color:#f3d27a}
+.mx-session-board>li[data-level=BLU] .mx-session-prob b{color:#93c5fd}
+.mx-session-board>li[data-level=BLU] .mx-session-level{color:#93c5fd}
 @media(max-width:600px){
  .mx-session-strip{padding:.7rem}
  .mx-session-combos{grid-template-columns:1fr}

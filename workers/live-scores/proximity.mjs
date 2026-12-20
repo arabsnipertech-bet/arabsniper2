@@ -13,7 +13,7 @@ function inBand(q){
 }
 
 // Sessione giornaliera judge: exact parity with src/session_policy.py.
-export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261220_V1';
+export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261220_V2';
 const JOINT=new Set(['halves_total','pt_ft_total','pt_btts_ft_total','both_halves']);
 const REL_LABELS={favorita_vulnerabile:'Favorita in calo, difesa vulnerabile',
  pt_volatilita:'PT Volatilità: digiuno e picco',prezzo_movimento:'Prezzo e movimento coerenti'};
@@ -64,16 +64,17 @@ export function judgeSession(candidates,context={}){
  for(const raw of candidates||[]){if(!raw||!raw.spec)continue;
   const c={...raw,group:sessionGroup(raw.spec)};c.group_label=GROUP_LABELS[c.group];
   let reason=null;
+  const cap=c.spec.kind==='halves_total'&&c.spec.side==='over'&&c.spec.line===.5&&c.spec.extra===.5?10.5:8;
   if(!sessionBinary(c.spec))reason='mercato non binario: fair non è probabilità di vincita';
   else if(!Number.isFinite(c.odd)||c.odd<1.7||c.odd>5)reason='quota fuori fascia 1,70–5,00';
   else if(!Number.isFinite(c.fair)||!(c.fair>0&&c.fair<1))reason='probabilità fair same-book mancante';
-  else if(Number.isFinite(c.margin_pct)&&c.margin_pct>8)reason='aggio sopra 8%';
+  else if(Number.isFinite(c.margin_pct)&&c.margin_pct>cap)reason='aggio sopra '+String(cap).replace('.',',')+'%';
   if(reason){discarded.push({...c,discard_reason:reason});continue;}
   const[rels,vetoed]=sessionRelations(c,context);
-  c.relations=rels;c.level=new Set(rels).size>=2?'PLATINUM':rels.length?'GOLD':'DEBOLE';
+  c.relations=rels;c.level=new Set(rels).size>=2?'PLATINUM':rels.length?'GOLD':'BLU';
   c.probability=c.fair;
-  c.reason=vetoed?'Movimento contrario forte':rels.length?
-   rels.map(r=>REL_LABELS[r]).join(' + '):'Nessuna relazione provata';
+  c.reason=vetoed?'Movimento contrario forte · proposta Blu':rels.length?
+   rels.map(r=>REL_LABELS[r]).join(' + '):'Proposta Blu: nessuna relazione provata';
   eligible.push(c);}
  const rank=(a,b)=>(a.relations.length?0:1)-(b.relations.length?0:1)||
   b.fair-a.fair||a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id));
@@ -83,7 +84,8 @@ export function judgeSession(candidates,context={}){
   for(const c of byGroup[g]){
    if(sessionCoherent([...selections.map(x=>x.spec),c.spec])){selections.push(c);break;}
    discarded.push({...c,discard_reason:'incoerente con le selezioni'});}}
- for(const c of byGroup[5]){if(!c.relations.length)continue;
+ for(const c of byGroup[5]){
+  if(selections.length>=3&&!c.relations.length)break;
   const weak=selections.filter(x=>!x.relations.length);
   if(selections.length<3){
    if(sessionCoherent([...selections.map(x=>x.spec),c.spec])){selections.push(c);break;}
@@ -91,16 +93,20 @@ export function judgeSession(candidates,context={}){
    const rest=selections.filter(x=>x!==target);
    if(sessionCoherent([...rest.map(x=>x.spec),c.spec])){
     selections[selections.indexOf(target)]=c;
-    discarded.push({...target,discard_reason:'debole, sostituita da Altre con relazione'});break;}}}
+    discarded.push({...target,discard_reason:'Blu, sostituita da Altre con relazione'});break;}}}
  selections.sort((a,b)=>a.group-b.group);
  const chosen=new Set(selections),alternatives=[];
  for(const g of[1,2,3,4,5])for(const c of byGroup[g]){
-  if(chosen.has(c))continue;if(g===5&&!c.relations.length)continue;
+  if(chosen.has(c))continue;
   const rest=selections.filter(x=>x.group!==g);
   if(sessionCoherent([...rest.map(x=>x.spec),c.spec])){alternatives.push(c);break;}}
  alternatives.sort((a,b)=>(a.relations.length?0:1)-(b.relations.length?0:1)||
   a.group-b.group||b.fair-a.fair);
  const alts=alternatives.slice(0,3);
+ let weakSeen=0;
+ for(const c of alts){if(c.relations.length)continue;weakSeen++;
+  if(weakSeen===1){c.level='STUDIO';c.reason='Alternativa Studio: nessuna relazione provata';}
+  else{c.level='OSSERVAZIONE';c.reason='Alternativa in osservazione: nessuna relazione provata';}}
  for(const g of[1,2,3,4,5])for(const c of byGroup[g]){
   if(chosen.has(c)||alts.includes(c))continue;
   if(!discarded.some(d=>d.market_id===c.market_id&&d.discard_reason))
@@ -112,13 +118,13 @@ export function judgeSession(candidates,context={}){
   margin_pct:c.margin_pct,movement_pp:c.movement_pp,level:c.level,
   relations:c.relations,reason:c.reason});
  const levels=selections.map(c=>c.level);
- const level=levels.includes('PLATINUM')?'PLATINUM':levels.includes('GOLD')?'GOLD':'NO_BET';
+ const level=levels.includes('PLATINUM')?'PLATINUM':levels.includes('GOLD')?'GOLD':
+  selections.length?'BLU':'NO_BET';
  let noBet=null;
- if(level==='NO_BET'){if(!selections.length)
-   noBet='NO BET: nessuna quota binaria eseguibile in fascia 1,70–5,00 con fair verificabile';
-  else{const best=[...selections].sort((a,b)=>b.fair-a.fair)[0];
-   noBet=`NO BET: miglior scelta ${best.label} @${best.odd.toFixed(2)} probabilità ${Math.round(best.fair*100)}%, nessuna relazione provata`;}}
- return{policy:SESSION_POLICY,level,selections:selections.map(pub),
+ if(level==='NO_BET')
+  noBet='NO BET: nessuna quota binaria sensata in fascia 1,70–5,00 con fair verificabile e aggio in soglia';
+ return{policy:SESSION_POLICY,level,promoted:level==='GOLD'||level==='PLATINUM',
+  selections:selections.map(pub),
   alternatives:alts.map(pub),no_bet_reason:noBet,discarded_counts:counts,
   discarded:discarded.slice(0,5).map(c=>({...pub(c),discard_reason:c.discard_reason})),
   candidates_read:(candidates||[]).length,eligible:eligible.length};}

@@ -1,6 +1,6 @@
 # Sessione giornaliera — design Bruno 20/12/2026
 
-Policy: `SESSIONE_GIORNALIERA_20261220_V1` (`src/session_policy.py`, parity in
+Policy: `SESSIONE_GIORNALIERA_20261220_V2` (V1 same day, superseded below) (`src/session_policy.py`, parity in
 `workers/live-scores/proximity.mjs`). Single visible judge for Fast and the
 proximity Worker; parity is covered by `tests/test_session_policy.py` and
 `tests/test_dynamic_prematch.mjs`.
@@ -9,7 +9,7 @@ proximity Worker; parity is covered by `tests/test_session_policy.py` and
 
 Most probable choices of the day's session, by kickoff time, to build a
 single/double/multiple. Not long-period fair/ROI: unplayed picks stay out of
-every count, weak match = motivated NO BET, no obligatory time band.
+every count, no obligatory time band. V2: every sensible quote gets a proposal (BLU without a proven relation); NO BET only with no sensible binary quote.
 
 ## Rules
 
@@ -63,3 +63,24 @@ every count, weak match = motivated NO BET, no obligatory time band.
   shows only the session selections.
 - Rollback: revert this PR. The previous interceptor judge
   (`src/interceptor.py`, V8) is still in the tree.
+
+## V2 — Blu / Studio / Osservazione (Bruno, 20/12/2026 later)
+
+- Selections without a proven relation are **BLU**: always the best
+  coherent proposal in group order, evaluable by the user, never promoted
+  into the automatic Singola/Doppia/Multipla (Gold/Platinum only) and
+  never counted as played.
+- Alternatives without a relation: first **STUDIO**, then
+  **OSSERVAZIONE**; alternatives with a relation keep GOLD/PLATINUM.
+- Match level: PLATINUM / GOLD / BLU. **NO BET only** when no sensible
+  binary quote exists (odd 1.70–5.00, verifiable same-book fair, margin
+  in cap). Group-5 markets fill an empty slot as Blu; with a relation
+  they still replace a Blu slot, never a Gold/Platinum one.
+- Combo Over 0,5 PT + Over 0,5 ST (`halves_total` .5/.5, group combo)
+  has a specific margin cap of **10.5%**; every other market stays 8%.
+- UI: clear ◆ BLU / ◇ STUDIO / ○ OSSERVAZIONE badges, "Valuta: Da
+  valutare (Blu)" instead of a play hint, loading bar and
+  Terminate/Live/Da iniziare unchanged.
+- Noon board counts BLU matches/selections and Studio/Osservazione
+  alternatives for prospective measurement.
+- Rollback: revert this PR (back to V1 motivated NO BET).
