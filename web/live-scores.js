@@ -104,12 +104,17 @@
       list.dataset.dynamic=row.at;list.setAttribute('aria-label','Selezioni sessione aggiornate');
       for(const s of d.session.selections||[]){
         const li=element('li','');li.dataset.level=s.level||'DEBOLE';li.dataset.sessionSelection='';
-        const heading=element('div','');heading.className='mx-triad-market';
-        heading.append(element('b',s.label),element('strong',fmt(s.odd)));
-        li.append(heading,
-          element('small',s.level==='PLATINUM'?'★ PLATINUM':s.level==='GOLD'?'● GOLD':'DEBOLE · non giocata'),
-          element('p','Probabilità reale '+pct(s.probability??s.fair)),
-          element('p',s.reason||''));
+        const prob=element('div','');prob.className='mx-session-prob';
+        prob.append(element('b',pct(s.probability??s.fair)),element('small','probabilità'));
+        const main=element('div','');main.className='mx-session-main';
+        const label=element('b',s.label);label.className='mx-session-label';
+        const level=element('small',s.level==='PLATINUM'?'★ PLATINUM':s.level==='GOLD'?'● GOLD':'DEBOLE · non giocata');
+        level.className='mx-session-level';
+        const reason=element('p',s.reason||'');reason.className='mx-choice-reason';
+        main.append(label,level,reason);
+        const odd=element('div','');odd.className='mx-session-odd';
+        odd.append(element('b',fmt(s.odd)),element('small','quota'));
+        li.append(prob,main,odd);
         list.append(li);
       }
       const wrap=element('section','');wrap.dataset.dynamicInterceptor=row.at;

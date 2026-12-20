@@ -17,14 +17,31 @@ const api=require('../web/lateral-matrix.js');
      '{"kind":"result","period":"ft","side":"1"}')]}}}};
  const html=api.sessionBoard(view,{fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
  assert.match(html,/mx-session-board/);assert.match(html,/● GOLD/);
- assert.match(html,/Probabilità reale <b>40%<\/b>/);
+ assert.match(html,/mx-session-prob"><b>40%<\/b>/);assert.match(html,/Fascia 15:00/);assert.match(html,/Gioca: <b>Singola o doppia<\/b>/);
  assert.match(html,/DEBOLE · non giocata/);assert.match(html,/Alternative: Debole 1 FT/);
  assert.equal((html.match(/mx-means-summary/g)||[]).length,1);
  assert.match(html,/Attesi λ Campo PT/);
  const noBet=api.sessionBoard({v7:{...view.v7,decision_paths:{session:{level:'NO_BET',
   no_bet_reason:'NO BET: nessuna relazione provata',selections:[],alternatives:[]}}}},
   {fixture:{status_short:'NS'}});
- assert.match(noBet,/<b>NO BET<\/b>/);
+ assert.match(noBet,/<b>NO BET<\/b>/);assert.match(noBet,/Gioca: <b>Non giocare<\/b>/);
+ // Striscia sessione: prossima fascia, migliore per fascia, combinazioni
+ // solo Gold/Platinum di partite diverse; deboli e terminate escluse.
+ const mk=(time,kickoff,match,level,label,odd,probability)=>({fixture:{time,kickoff,match,status_short:'NS'},
+  multimarket:{matrix:{v7:{decision_paths:{session:{level,selections:[{label,odd,probability,level}]}}}}}});
+ const strip=api.sessionStrip([
+  mk('15:00','2026-12-20T15:00:00+01:00','A – B','GOLD','Over 1,5 PT',2,.5),
+  mk('15:30','2026-12-20T15:30:00+01:00','C – D','GOLD','GG PT',4,.3),
+  mk('18:00','2026-12-20T18:00:00+01:00','E – F','PLATINUM','Over 2,5 FT',2.5,.4),
+  mk('20:45','2026-12-20T20:45:00+01:00','G – H','GOLD','1 FT',1.8,.55),
+  mk('21:00','2026-12-20T21:00:00+01:00','I – L','NO_BET','Over 1,5 PT',2,.5),
+ ],Date.parse('2026-12-20T14:00:00+01:00'));
+ assert.match(strip,/Prossima fascia 15:00/);
+ assert.match(strip,/data-combo="singola"/);assert.match(strip,/data-combo="doppia"/);
+ assert.match(strip,/data-combo="multipla"/);
+ assert.match(strip,/Quota <b>9,00<\/b> · Probabilità <b>11%<\/b>/); // 2*2.5*1.8, .5*.4*.55
+ assert.doesNotMatch(strip,/I – L/);
+ assert.equal(api.sessionStrip([],Date.now()),'');
 }
 const auditNow=Date.parse('2026-12-14T12:00:00Z');
 const pairedQuote={odd:2,first_odd:2.1,bookmaker:'Book QA',bookmaker_id:'book-a',
