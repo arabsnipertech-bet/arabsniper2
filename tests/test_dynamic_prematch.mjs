@@ -93,6 +93,12 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  assert.equal(r.level,'NO_BET');assert.ok(r.discarded_counts['aggio sopra 10,5%']);
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{margin_pct:9})],{});
  assert.equal(r.level,'NO_BET');assert.ok(r.discarded_counts['aggio sopra 8%']);
+ // Eligible combo stays visible as alternative, never cut by the slice.
+ r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),cand(overSt,'Over 1,5 ST',2,.47),
+  cand(gg,'GG PT',4.5,.2),cand(ggSt,'GG ST',3.25,.29),
+  cand(res2,'2 FT',3.5,.25),cand(res1,'1 FT',2.2,.44),
+  cand(combo,'Over 0,5 PT + Over 0,5 ST',1.9,.47,{margin_pct:10})],{});
+ assert.ok(r.alternatives.some(x=>x.label==='Over 0,5 PT + Over 0,5 ST'));
  // Price+movement is ONE relation: GOLD, never PLATINUM alone.
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:.6,margin_pct:4})],{});
  assert.equal(r.level,'GOLD');assert.deepEqual(r.selections[0].relations,['prezzo_movimento']);

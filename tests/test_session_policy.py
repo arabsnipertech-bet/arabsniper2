@@ -144,6 +144,24 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'NO_BET')
         self.assertIn('aggio sopra 8%', r['discarded_counts'])
 
+    def test_combo_05_alternative_never_cut(self):
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                 'line': .5, 'extra': .5}
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
+                     cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                     cand(GGPT, 'GG PT', 4.5, .2),
+                     cand(ggst, 'GG ST', 3.25, .29),
+                     cand(RES2, '2 FT', 3.5, .25),
+                     cand(res1, '1 FT', 2.2, .44),
+                     cand(combo, 'Over 0,5 PT + Over 0,5 ST', 1.9, .47,
+                          margin_pct=10.0)], {})
+        labels = [a['label'] for a in r['alternatives']]
+        self.assertIn('Over 0,5 PT + Over 0,5 ST', labels)
+        self.assertEqual(r['alternatives'][-1]['level'], 'OSSERVAZIONE')
+
     def test_no_bet_only_without_sensible_quote(self):
         r = S.judge([], {})
         self.assertEqual(r['level'], 'NO_BET')

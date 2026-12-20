@@ -103,6 +103,12 @@ export function judgeSession(candidates,context={}){
  alternatives.sort((a,b)=>(a.relations.length?0:1)-(b.relations.length?0:1)||
   a.group-b.group||b.fair-a.fair);
  const alts=alternatives.slice(0,3);
+ for(const c of byGroup[4]){
+  if(!(c.spec.kind==='halves_total'&&c.spec.side==='over'&&c.spec.line===.5&&c.spec.extra===.5)||chosen.has(c))continue;
+  if(!alts.includes(c)){
+   const rest=selections.filter(x=>x.group!==4);
+   if(sessionCoherent([...rest.map(x=>x.spec),c.spec]))alts.push(c);}
+  break;}
  let weakSeen=0;
  for(const c of alts){if(c.relations.length)continue;weakSeen++;
   if(weakSeen===1){c.level='STUDIO';c.reason='Alternativa Studio: nessuna relazione provata';}
