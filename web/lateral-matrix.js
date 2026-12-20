@@ -1894,9 +1894,19 @@
  function matchMeansBlock(means={},signal={},lambda=null){
   return '<section class="mx-match-means" aria-label="Medie e lettura partita">'+meansSummary(means)+expectedLambdaLine(lambda)+matchTags(means,signal)+'</section>';
  }
- // Sessione giornaliera card: few writings. Three coherent selections
- // with real (fair) probability, odd, Gold/Platinum/Debole and a short
- // reason; alternatives below; motivated NO BET; means+lambda once.
+ // Sessione giornaliera, lettura immediata: fascia oraria, livello,
+ // come giocare, poi selezioni con probabilita e quota grandi.
+ // Poche scritte: motivo brevissimo, alternative sotto, medie una volta.
+ const sessionTime=iso=>{const t=Date.parse(iso);return Number.isFinite(t)?
+  new Date(t).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Rome'}):'';};
+ const sessionPlayHint=session=>{
+  const best=(session.selections||[]).find(x=>x.level==='PLATINUM')||
+   (session.selections||[]).find(x=>x.level==='GOLD');
+  if(!best)return 'Non giocare';
+  const p=best.probability??best.fair;
+  if(best.level==='PLATINUM'||p>=.45)return 'Singola';
+  if(p>=.35)return 'Singola o doppia';
+  return 'Doppia / multipla';};
  function sessionBoard(view,match){
   const v=view.v7||{}, session=v.decision_paths?.session;
   if(!session||!Array.isArray(session.selections))return null;
@@ -1905,13 +1915,20 @@
   const lambda=expectedLambda(v);
   const pct=p=>Number.isFinite(p)?num(p*100,0)+'%':'—';
   const levelLabel=l=>l==='PLATINUM'?'★ PLATINUM':l==='GOLD'?'● GOLD':'DEBOLE · non giocata';
+  const ko=match?.fixture?.time||sessionTime(match?.fixture?.kickoff||v.kickoff);
+  const head='<div class="mx-session-head" data-session-head>'+
+   (ko?'<span class="mx-session-band">Fascia '+esc(ko)+'</span>':'')+
+   '<span class="mx-session-badge" data-level="'+esc(session.level||'NO_BET')+'">'+
+   esc(session.level==='NO_BET'?'NO BET':levelLabel(session.level))+'</span>'+
+   '<span class="mx-session-play">Gioca: <b>'+esc(sessionPlayHint(session))+'</b></span></div>';
   const card=s=>{
    const spec=triadMarketSpec(s);
    return '<li data-session-selection data-level="'+esc(s.level||'DEBOLE')+'">'+
-    '<div class="mx-triad-market"><b>'+esc(s.label||'')+'</b><strong>'+num(s.odd,2)+'</strong></div>'+
+    '<div class="mx-session-prob"><b>'+pct(s.probability??s.fair)+'</b><small>probabilità</small></div>'+
+    '<div class="mx-session-main"><b class="mx-session-label">'+esc(s.label||'')+'</b>'+
     '<small class="mx-session-level">'+esc(levelLabel(s.level))+'</small>'+
-    '<p class="mx-session-prob">Probabilità reale <b>'+pct(s.probability??s.fair)+'</b></p>'+
-    '<p class="mx-choice-reason">'+esc(s.reason||'')+'</p>'+
+    '<p class="mx-choice-reason">'+esc(s.reason||'')+'</p></div>'+
+    '<div class="mx-session-odd"><b>'+num(s.odd,2)+'</b><small>quota</small></div>'+
     (match&&spec?triadOutcomeSlot(match,spec,false):'')+'</li>';};
   const noBet=session.level==='NO_BET'&&!inactive?
    '<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(String(session.no_bet_reason||'Nessuna relazione provata').replace(/^NO BET:\\s*/,''))+'</p>':'';
@@ -1922,10 +1939,51 @@
   const signal=session.selections.find(s=>s.level!=='DEBOLE')||session.selections[0]||{};
   return matchMeansBlock(means,{movement_pp:signal.movement_pp,probability:signal.probability,
    fair:signal.fair,tags:(signal.relations||[]).includes('pt_volatilita')?['PT Volatilità']:[]},lambda)+
-   noBet+'<ul class="mx-ranked-board mx-session-board" data-scan="'+esc(v.captured_at||'')+
+   head+noBet+'<ul class="mx-ranked-board mx-session-board" data-scan="'+esc(v.captured_at||'')+
    '" data-means="'+esc(JSON.stringify(means))+'" data-lambda="'+esc(JSON.stringify(lambda))+
    '" data-ko="'+esc(v.kickoff||'')+'" data-session-level="'+esc(session.level||'NO_BET')+
    '" aria-label="Selezioni sessione">'+session.selections.map(card).join('')+'</ul>'+alts;
+ }
+ // Struttura sessione dentro le selezioni: prossima fascia e migliore
+ // per fascia, singola/doppia/multipla costruibili solo da Gold/Platinum
+ // di partite diverse. Probabilita e quota combinate = prodotto.
+ function sessionStrip(matches,now=Date.now()){
+  const rank=l=>l==='PLATINUM'?2:l==='GOLD'?1:0;
+  const legs=[];
+  for(const m of matches||[]){
+   if(phase(m,now)!=='upcoming')continue;
+   const session=m.multimarket?.matrix?.v7?.decision_paths?.session;
+   const best=(session?.selections||[]).filter(x=>rank(x.level)>0)
+    .sort((a,b)=>rank(b.level)-rank(a.level)||(b.probability??b.fair)-(a.probability??a.fair))[0];
+   if(!best)continue;
+   const ko=Date.parse(m.fixture?.kickoff);
+   legs.push({ko,time:m.fixture?.time||sessionTime(m.fixture?.kickoff),
+    band:sessionTime(m.fixture?.kickoff).slice(0,2)+':00',
+    match:m.fixture?.match||((m.fixture?.home||'')+' – '+(m.fixture?.away||'')),
+    label:best.label,odd:best.odd,probability:best.probability??best.fair,level:best.level});}
+  if(!legs.length)return '';
+  legs.sort((a,b)=>a.ko-b.ko);
+  const byBand=new Map();
+  for(const leg of legs){const cur=byBand.get(leg.band);
+   if(!cur||rank(leg.level)>rank(cur.level)||
+    (rank(leg.level)===rank(cur.level)&&leg.probability>cur.probability))byBand.set(leg.band,leg);}
+  const bands=[...byBand.values()].sort((a,b)=>a.ko-b.ko);
+  const pct=p=>num(p*100,0)+'%';
+  const legLine=l=>'<li><span>'+esc(l.time)+'</span><b>'+esc(l.label)+'</b>'+
+   '<small>'+esc(l.match)+'</small><strong>'+num(l.odd,2)+' · '+pct(l.probability)+'</strong></li>';
+  const combo=(title,items)=>{
+   if(!items.length)return '';
+   const odd=items.reduce((n,l)=>n*l.odd,1),prob=items.reduce((n,l)=>n*l.probability,1);
+   return '<div class="mx-session-combo" data-combo="'+esc(title.toLowerCase())+'"><h4>'+title+
+    '</h4><ul>'+items.map(legLine).join('')+'</ul><p>Quota <b>'+num(odd,2)+
+    '</b> · Probabilità <b>'+pct(prob)+'</b></p></div>';};
+  const next=bands[0];
+  return '<section class="mx-session-strip" data-session-strip aria-label="Sessione giornaliera">'+
+   '<div class="mx-session-strip-head"><span>SESSIONE</span><b>Prossima fascia '+esc(next.band)+
+   '</b><small>'+esc(next.time)+' · '+esc(next.match)+' · '+esc(next.label)+' '+
+   num(next.odd,2)+' · '+pct(next.probability)+' · '+esc(next.level)+'</small></div>'+
+   '<div class="mx-session-combos">'+combo('Singola',bands.slice(0,1))+
+   combo('Doppia',bands.slice(0,2))+combo('Multipla',bands.slice(0,3))+'</div></section>';
  }
  function rankedBoard(view,match){
   const session=sessionBoard(view,match);if(session)return session;
@@ -2402,6 +2460,7 @@
    '<label class="mx-search">Cerca<input type="search" data-mx-filter="search" value="'+esc(state.search)+'" placeholder="Squadra o campionato"></label></div>'+
    (qualifications?.help()||'')+'</details>'+
    '<div class="mx-results" aria-live="polite"><p class="mx-results-count">'+matches.length+' di '+all.length+' partite · '+esc(CATEGORIES[state.category])+'</p>'+
+   sessionStrip(matches)+
    (matches.length?activeMatches.map(m=>card(m,services)).join(''):'<div class="mx-empty">Nessuna partita con questi filtri. <button type="button" data-mx-reset>Mostra tutto il palinsesto</button></div>')+
    (inactiveMatches.length?'<details class="mx-reading-help mx-inactive"><summary>Rinviate, annullate o sospese · '+inactiveMatches.length+'</summary>'+inactiveMatches.map(m=>card(m,services)).join('')+'</details>':'')+'</div>'+
    '<p class="mx-caption">'+(p.history_view?'Archivio di ieri: analisi, quote e categorie prematch conservate. Si aggiornano solo i risultati disponibili; le partite senza risultato restano in attesa.':'Ogni Fast ricalcola le analisi prepartita. Gli aggiornamenti del fornitore possono essere meno frequenti; la data delle quote è sempre indicata. Le partite iniziate conservano la previsione prepartita, con punteggio live separato.')+'</p></section>';
@@ -2484,7 +2543,7 @@
   h.onchange=e=>{const fid=e.target.dataset?.mxInlineInstrument;if(fid!==undefined){inlineInstruments.set(fid,e.target.value||null);const m=(payload.matches||[]).find(x=>String(x.fixture?.fixture_id)===fid);if(m){e.target.closest('.mx-cockpit').outerHTML=cockpit(m,helpers,true);[...h.querySelectorAll('[data-mx-inline-instrument]')].find(x=>x.dataset.mxInlineInstrument===fid)?.focus();}return;}const key=e.target.dataset?.mxFilter;if(key&&key in state){state[key]=e.target.value;render(payload,host,helpers);}};
   updateModal();
  }
- const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,meanValues,meansCoherent,meansSummary,matchTags,matchMeansBlock,expectedLambda,expectedLambdaLine,sessionBoard,esc};
+ const api={regulationScore,triadOutcome,triadSettlement,publishedView,triadPanel,v7Panel,displayOci,proposalData,compactProposal,compactQuotes,card,operatorFair,observedMeans,goalPanels,studyDefaultRow,historyProposal,cockpitTier,cockpit,instrument,poissonEstimate,studyObservation,monitoringRows,PLATINUM,PLATINUM_POLICY,platinumSignals,flowSignalValid,halfTimeText,MARKET_SIGNAL,marketSignals,comboText,comboTone,comboReasons,extraGoalText,missingQuote,v61Valid,minOdd,MODEL,POLICY,SCOPE,state,render,rowsOf,matchingRows,selectMatches,phase,marketOrigin,marketRow,bestOpportunity,movementSignal,quoteCell,quoteBoard,opportunityPanel,timingContext,scopePayload,goalMarket,maxOdd,minProbability,firstHalfEvidence,coreMarket,sectionRows,simulatorMarkets,simulatorItems,alternativesForRole,quoteAudit,freshnessMarkup,triadCandidateAudit,triadPriceAudit,meanValues,meansCoherent,meansSummary,matchTags,matchMeansBlock,expectedLambda,expectedLambdaLine,sessionBoard,sessionStrip,sessionPlayHint,esc};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.ArabMatrix=api;
 })(typeof window!=='undefined'?window:globalThis);
