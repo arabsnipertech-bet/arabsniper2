@@ -112,3 +112,45 @@ every count, no obligatory time band. V2: every sensible quote gets a proposal (
   Blu/Studio/Osservazione are never counted as played; ROI in the
   export is descriptive only, the product is judged on the played
   single/double/multiple of the session.
+
+## Shadow evidence regulation (21/12/2026, after Blu/combo analysis)
+
+Clean regulation, recording only. **No Gold promotion** and **no visible
+selection changes**: levels, relations, group priority, Blu/Studio/
+Osservazione and the automatic Singola/Doppia/Multipla are exactly as
+above; the combo Over 0,5 PT + Over 0,5 ST stays the reserved alternative
+it already was. Visible policy stays `SESSIONE_GIORNALIERA_20261220_V2`;
+the shadow block is versioned `SHADOW_EVIDENZA_20261221_V1`
+(`session.shadow`, parity Fast Python / proximity Worker).
+
+- **Shadow A — fair order, relation tie-break 2pp.** Same groups,
+  coherence and group-5 rule as the visible pick, but inside a group the
+  highest fair probability orders first and a proven relation only breaks
+  the tie within 2pp (adjusted fair = fair + 2pp with a relation,
+  relation first on an exact tie). Recorded per match with
+  `differs_from_visible`, so A vs visible isolates the ordering alone:
+  today a relation far below the best fair still takes the visible slot.
+- **Shadow B — combo fair ≥ 48%, odd ≤ 1.95.** The Over 0,5 PT + Over
+  0,5 ST combo inside those bounds is recorded as its own prospective
+  arm, with the visible slot it already occupies (`selection` or
+  `alternative`). Outside either bound there is no B arm. B promotes
+  nothing: a relation-free combo stays Blu/Studio/Osservazione visible.
+- **Prospective tags `prezzo_movimento` / `pt_volatilita`.** Every
+  recorded candidate carries `tags`; a tag survives a contrary-movement
+  veto (relations empty, level Blu) so tag evidence settles separately
+  from the level it did or did not earn.
+- **`favorita_vulnerabile` by unique fixtures.** The relation fires on
+  correlated slots of one match, so the prospective summary counts it
+  once per fixture (`session/relation/favorita_vulnerabile/partite_uniche`,
+  first visible entry) beside the slot counts; the noon board counts
+  `favorita_vulnerabile_fixtures` the same way.
+
+Settlement: `auditor/triad_studies.py` settles shadow A/B beside the
+visible selections/alternatives (`session/shadow_a`, `session/shadow_b`,
+tag labels `session/<slot>/tag/<id>`), once per fixture. Noon counts add
+shadow A selections/differs, shadow B fixtures/visible-alternative, tag
+counts and shadow versions. Promotion of any arm/tag/relation still
+needs settled prospective cases separating winners from losers in both
+halves; until then nothing here feeds back into selection.
+Homepage/Stripe/auth/production token untouched. Rollback: revert this PR
+(shadow recording disappears, visible judge identical).
