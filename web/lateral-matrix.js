@@ -1137,7 +1137,41 @@
   const {kind,period,side,line,extra}=spec;
   const ht=halftimeScore(m,f);
   if(kind==='halves_total'&&line===.5&&extra===.5&&COMPLETED_HALF.has(status)&&ht?.[0]===0&&ht[1]===0)return 'lost';
-  if(!FINISHED_SCORE.has(status)&&(period!=='ht'||!COMPLETED_HALF.has(status)))return 'pending';
+  if(!FINISHED_SCORE.has(status)){
+   // Live, already decided by the current score: goals only grow, so an
+   // Over/GG threshold reached is VINTA and an Under/GG-No already broken
+   // is PERSA before the period ends. Undecided stays pending; a VAR
+   // correction flips the badge back on the next live refresh.
+   const liveGoals=[l.goals?.home,l.goals?.away];
+   const cur=validPair(liveGoals)?liveGoals:null;
+   const firstHalfDone=COMPLETED_HALF.has(status);
+   const htCur=ht||(!firstHalfDone?cur:null);
+   const shCur=firstHalfDone&&cur&&ht&&cur.every((n,i)=>n>=ht[i])?cur.map((n,i)=>n-ht[i]):null;
+   const goalsNow=period==='ht'?htCur:period==='sh'?shCur:cur;
+   const tot=p=>p[0]+p[1], bothNow=p=>p[0]>0&&p[1]>0;
+   if(kind==='total'&&goalsNow&&Number.isFinite(line)){
+    if(side==='over'&&tot(goalsNow)>line)return 'won';
+    if(side==='under'&&tot(goalsNow)>line)return 'lost';
+   }
+   if(kind==='btts'&&goalsNow&&bothNow(goalsNow))return side==='yes'?'won':'lost';
+   if(kind==='halves_total'&&htCur){
+    if(firstHalfDone&&!(tot(htCur)>line))return 'lost';
+    if(tot(htCur)>line&&shCur&&tot(shCur)>extra)return 'won';
+   }
+   if(kind==='pt_ft_total'&&htCur){
+    if(firstHalfDone&&!(tot(htCur)>line))return 'lost';
+    if(cur&&tot(htCur)>line&&tot(cur)>extra)return 'won';
+   }
+   if(kind==='pt_btts_ft_total'&&htCur){
+    if(firstHalfDone&&!bothNow(htCur))return 'lost';
+    if(cur&&bothNow(htCur)&&tot(cur)>line)return 'won';
+   }
+   if(kind==='both_halves'&&htCur){
+    if(firstHalfDone&&!bothNow(htCur))return 'lost';
+    if(bothNow(htCur)&&shCur&&bothNow(shCur))return 'won';
+   }
+   if(period!=='ht'||!COMPLETED_HALF.has(status))return 'pending';
+  }
   const half=ht&&(!ft||ht.every((n,i)=>n<=ft[i]))?ht:null;
   const second=half&&ft?ft.map((n,i)=>n-half[i]):null;
   const goals=period==='ht'?half:period==='sh'?second:ft;
@@ -1175,8 +1209,10 @@
   const outcome=triadSettlement(m,spec);
   if(outcome==='pending'&&!pending&&Date.parse(m?.fixture?.kickoff)>Date.now())return '';
   const [label,accessible]=TRIAD_RESULT[outcome];
-  if(outcome==='pending'||outcome==='unverifiable')return '<small role="status">'+label+'</small>';
-  return '<span class="mx-triad-outcome mx-triad-'+outcome+'" role="status" aria-label="'+accessible+'">'+label+'</span>';
+  if(outcome==='pending'||outcome==='unverifiable')
+   return '<small class="mx-outcome-pending" role="status" data-outcome="'+outcome+'">'+label+'</small>';
+  return '<span class="mx-triad-outcome mx-triad-'+outcome+'" role="status" data-outcome="'+outcome+
+   '" aria-label="'+accessible+'">'+label+'</span>';
  }
  function triadOutcomeSlot(match,spec,pending=false){
   if(!spec)return '';
@@ -1916,16 +1952,24 @@
   const pct=p=>Number.isFinite(p)?num(p*100,0)+'%':'—';
   const levelLabel=l=>l==='PLATINUM'?'★ PLATINUM':l==='GOLD'?'● GOLD':
    l==='STUDIO'?'◇ STUDIO':l==='OSSERVAZIONE'?'○ OSSERVAZIONE':'◆ BLU · da valutare';
+  const outcomeOf=s=>{const spec=triadMarketSpec(s);
+   return match&&spec?triadSettlement(match,spec):'pending';};
+  const wonN=session.selections.filter(s=>outcomeOf(s)==='won').length;
+  const lostN=session.selections.filter(s=>outcomeOf(s)==='lost').length;
+  const summary='<span class="mx-session-summary" data-session-summary'+((wonN||lostN)?
+   ' role="status" aria-label="Esito selezioni: '+wonN+' vinte, '+lostN+' perse">':' hidden>')+
+   (wonN?'<b class="mx-summary-won">✓ '+wonN+' VINT'+(wonN===1?'A':'E')+'</b>':'')+
+   (lostN?'<b class="mx-summary-lost">✕ '+lostN+' PERS'+(lostN===1?'A':'E')+'</b>':'')+'</span>';
   const ko=match?.fixture?.time||sessionTime(match?.fixture?.kickoff||v.kickoff);
   const head='<div class="mx-session-head" data-session-head>'+
    (ko?'<span class="mx-session-band">Fascia '+esc(ko)+'</span>':'')+
    '<span class="mx-session-badge" data-level="'+esc(session.level||'NO_BET')+'">'+
    esc(session.level==='NO_BET'?'NO BET':levelLabel(session.level))+'</span>'+
    '<span class="mx-session-play">'+(session.level==='BLU'?'Valuta: ':'Gioca: ')+
-   '<b>'+esc(sessionPlayHint(session))+'</b></span></div>';
+   '<b>'+esc(sessionPlayHint(session))+'</b></span>'+summary+'</div>';
   const card=s=>{
    const spec=triadMarketSpec(s);
-   return '<li data-session-selection data-level="'+esc(s.level||'BLU')+'">'+
+   return '<li data-session-selection data-level="'+esc(s.level||'BLU')+'" data-outcome="'+outcomeOf(s)+'">'+
     '<div class="mx-session-prob"><b>'+pct(s.probability??s.fair)+'</b><small>probabilità</small></div>'+
     '<div class="mx-session-main"><b class="mx-session-label">'+esc(s.label||'')+'</b>'+
     '<small class="mx-session-level">'+esc(levelLabel(s.level))+'</small>'+
@@ -1934,11 +1978,15 @@
     (match&&spec?triadOutcomeSlot(match,spec,false):'')+'</li>';};
   const noBet=session.level==='NO_BET'&&!inactive?
    '<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(String(session.no_bet_reason||'Nessuna quota binaria sensata').replace(/^NO BET:\\s*/,''))+'</p>':'';
+  const altLevel=a=>a.level==='PLATINUM'?'Platinum':a.level==='GOLD'?'Gold':
+   a.level==='STUDIO'?'Studio':a.level==='OSSERVAZIONE'?'Osservazione':'Blu';
   const alts=session.alternatives?.length?
-   '<p class="mx-session-alts"><small>Alternative: '+esc(session.alternatives.map(a=>
-    (a.level==='PLATINUM'?'Platinum ':a.level==='GOLD'?'Gold ':
-     a.level==='STUDIO'?'Studio ':a.level==='OSSERVAZIONE'?'Osservazione ':'Blu ')+a.label+' '+num(a.odd,2)+
-    ' · '+pct(a.probability??a.fair)).join(' · '))+'</small></p>':'';
+   '<div class="mx-session-alts"><small>Alternative</small><ul class="mx-session-alt-list" aria-label="Alternative">'+
+   session.alternatives.map(a=>{const spec=triadMarketSpec(a);
+    return '<li data-session-alternative data-level="'+esc(a.level||'BLU')+'" data-outcome="'+outcomeOf(a)+'">'+
+     '<span class="mx-alt-level">'+altLevel(a)+'</span><b>'+esc(a.label||'')+'</b>'+
+     '<span class="mx-alt-odd">'+num(a.odd,2)+' · '+pct(a.probability??a.fair)+'</span>'+
+     (match&&spec?triadOutcomeSlot(match,spec,false):'')+'</li>';}).join('')+'</ul></div>':'';
   const signal=session.selections.find(s=>['GOLD','PLATINUM'].includes(s.level))||session.selections[0]||{};
   return matchMeansBlock(means,{movement_pp:signal.movement_pp,probability:signal.probability,
    fair:signal.fair,tags:(signal.relations||[]).includes('pt_volatilita')?['PT Volatilità']:[]},lambda)+
@@ -2431,7 +2479,22 @@
     const spec=JSON.parse(slot.dataset.mxTriadResult);
     const badge=triadOutcomeBadge(match,spec,slot.hasAttribute('data-mx-triad-pending'));
     if(slot.innerHTML!==badge)slot.innerHTML=badge;
+    const item=slot.closest?.('[data-session-selection],[data-session-alternative]');
+    if(item)item.dataset.outcome=triadSettlement(match,spec);
    });
+   const summaryEl=container.querySelector('[data-session-summary]');
+   if(summaryEl){
+    const items=[...container.querySelectorAll('[data-session-selection]')];
+    const won=items.filter(i=>i.dataset.outcome==='won').length;
+    const lost=items.filter(i=>i.dataset.outcome==='lost').length;
+    summaryEl.hidden=!(won||lost);
+    if(won||lost){
+     summaryEl.setAttribute('role','status');
+     summaryEl.setAttribute('aria-label','Esito selezioni: '+won+' vinte, '+lost+' perse');
+     summaryEl.innerHTML=(won?'<b class="mx-summary-won">✓ '+won+' VINT'+(won===1?'A':'E')+'</b>':'')+
+      (lost?'<b class="mx-summary-lost">✕ '+lost+' PERS'+(lost===1?'A':'E')+'</b>':'');
+    }
+   }
   };
   host.querySelectorAll('.mx-card[data-live-fixture]').forEach(card=>update(card,matches.get(card.dataset.liveFixture)));
   if(dialog)update(dialog,matches.get(modalFixtureId));

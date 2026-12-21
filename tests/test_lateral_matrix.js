@@ -18,7 +18,7 @@ const api=require('../web/lateral-matrix.js');
  const html=api.sessionBoard(view,{fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
  assert.match(html,/mx-session-board/);assert.match(html,/● GOLD/);
  assert.match(html,/mx-session-prob"><b>40%<\/b>/);assert.match(html,/Fascia 15:00/);assert.match(html,/Gioca: <b>Singola o doppia<\/b>/);
- assert.match(html,/◆ BLU · da valutare/);assert.match(html,/Alternative: Studio 1 FT/);
+ assert.match(html,/◆ BLU · da valutare/);assert.match(html,/data-session-alternative data-level="STUDIO"/);assert.match(html,/>Studio<\/span><b>1 FT<\/b>/);
  assert.equal((html.match(/mx-means-summary/g)||[]).length,1);
  assert.match(html,/Attesi λ Campo PT/);
  const noBet=api.sessionBoard({v7:{...view.v7,decision_paths:{session:{level:'NO_BET',
@@ -35,7 +35,7 @@ const api=require('../web/lateral-matrix.js');
    '{"kind":"result","period":"ft","side":"2"}')]}}}},
   {fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
  assert.match(blu,/data-level="BLU"/);assert.match(blu,/Valuta: <b>Da valutare \(Blu\)<\/b>/);
- assert.match(blu,/Alternative: Studio GG PT/);assert.match(blu,/Osservazione 2 FT/);
+ assert.match(blu,/>Studio<\/span><b>GG PT<\/b>/);assert.match(blu,/>Osservazione<\/span><b>2 FT<\/b>/);
  assert.doesNotMatch(blu,/NO BET/);
  // Striscia sessione: prossima fascia, migliore per fascia, combinazioni
  // solo Gold/Platinum di partite diverse; deboli e terminate escluse.
@@ -55,6 +55,33 @@ const api=require('../web/lateral-matrix.js');
  assert.match(strip,/Quota <b>9,00<\/b> · Probabilità <b>11%<\/b>/); // 2*2.5*1.8, .5*.4*.55
  assert.doesNotMatch(strip,/I – L/);assert.doesNotMatch(strip,/M – N/); // Blu mai promossa
  assert.equal(api.sessionStrip([],Date.now()),'');
+ // VINTA/PERSA ben visibili: terminate, live gia decise, alternative, riepilogo card.
+ const done=api.sessionBoard(view,{fixture:{status_short:'FT',kickoff:view.v7.kickoff,
+  result:{status:'FT',home_ht:1,away_ht:1,home_ft:2,away_ft:1},
+  live:{status:'FT',goals:{home:2,away:1},halftime:{home:1,away:1},fulltime:{home:2,away:1}}}});
+ assert.match(done,/data-session-selection data-level="GOLD" data-outcome="won"/);
+ assert.match(done,/mx-triad-outcome mx-triad-won" role="status" data-outcome="won" aria-label="Proposta vinta">✓ VINTA<\/span>/);
+ assert.match(done,/data-session-selection data-level="BLU" data-outcome="lost"/); // GG ST: solo casa segna nel 2T
+ assert.match(done,/mx-triad-lost" role="status" data-outcome="lost" aria-label="Proposta persa">✕ PERSA<\/span>/);
+ assert.match(done,/data-session-alternative data-level="STUDIO" data-outcome="won"/); // 1 FT
+ assert.match(done,/mx-summary-won">✓ 1 VINTA<\/b>/);assert.match(done,/mx-summary-lost">✕ 1 PERSA<\/b>/);
+ assert.match(done,/aria-label="Esito selezioni: 1 vinte, 1 perse"/);
+ // Live: Over 1,5 PT gia vinto al 30' (2-0), GG PT gia vinto, Under gia perso, combo 0-0 PT persa.
+ const live1={fixture:{status_short:'1H',live:{status:'1H',goals:{home:2,away:0}}}};
+ assert.equal(api.triadSettlement(live1,{kind:'total',period:'ht',side:'over',line:1.5}),'won');
+ assert.equal(api.triadSettlement(live1,{kind:'total',period:'ht',side:'under',line:1.5}),'lost');
+ assert.equal(api.triadSettlement(live1,{kind:'btts',period:'ht',side:'yes'}),'pending');
+ const live2={fixture:{status_short:'1H',live:{status:'1H',goals:{home:1,away:1}}}};
+ assert.equal(api.triadSettlement(live2,{kind:'btts',period:'ht',side:'yes'}),'won');
+ assert.equal(api.triadSettlement(live2,{kind:'btts',period:'ft',side:'no'}),'lost');
+ assert.equal(api.triadSettlement(live2,{kind:'result',period:'ft',side:'1'}),'pending');
+ const live3={fixture:{status_short:'2H',live:{status:'2H',goals:{home:2,away:0},halftime:{home:0,away:0}}}};
+ assert.equal(api.triadSettlement(live3,{kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5}),'lost');
+ assert.equal(api.triadSettlement(live3,{kind:'total',period:'ft',side:'over',line:1.5}),'won');
+ assert.equal(api.triadSettlement(live3,{kind:'total',period:'sh',side:'over',line:.5}),'won');
+ const live4={fixture:{status_short:'2H',live:{status:'2H',goals:{home:2,away:1},halftime:{home:1,away:0}}}};
+ assert.equal(api.triadSettlement(live4,{kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5}),'won');
+ assert.equal(api.triadSettlement(live4,{kind:'both_halves',period:'ft',side:'both'}),'lost'); // PT 1-0: GG PT impossibile
 }
 const auditNow=Date.parse('2026-12-14T12:00:00Z');
 const pairedQuote={odd:2,first_odd:2.1,bookmaker:'Book QA',bookmaker_id:'book-a',

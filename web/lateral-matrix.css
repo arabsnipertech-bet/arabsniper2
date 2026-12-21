@@ -626,3 +626,43 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
  .mx-session-odd b{font-size:1.3rem}
  .mx-session-play{margin-left:0}
 }
+
+/* VINTA verde / PERSA rossa: ben visibili su card, selezioni e alternative,
+   terminate e live (esito gia deciso dal punteggio attuale). Colori pieni
+   con testo chiaro: contrasto alto su tema scuro e chiaro; il testo
+   VINTA/PERSA con ✓/✕ resta leggibile anche senza colore. */
+.mx-triad-outcome{font-size:.82rem;font-weight:900;letter-spacing:.06em;padding:.38rem .7rem;border:2px solid;border-radius:8px;line-height:1.15}
+.mx-triad-won,.mx-ranked-pane .mx-triad-won,.mx-triad .mx-triad-won{color:#dcfce7;background:#166534;border-color:#22c55e}
+.mx-triad-lost,.mx-ranked-pane .mx-triad-lost,.mx-triad .mx-triad-lost{color:#fee2e2;background:#991b1b;border-color:#ef4444}
+.mx-triad-void{color:#e2e8f0;background:#334155;border-color:#94a3b8}
+.mx-triad-half_won{color:#dcfce7;background:#365314;border-color:#84cc16}
+.mx-triad-half_lost{color:#fee2e2;background:#7c2d12;border-color:#f97316}
+.mx-outcome-pending{color:#cbd5e1;font-size:.72rem;font-weight:700}
+body.gold-light .mx-outcome-pending{color:#475569}
+.mx-session-board>li>.mx-triad-result{grid-column:1/-1;justify-self:start}
+.mx-session-board>li[data-outcome=won]{outline:3px solid #22c55e;outline-offset:-3px;background:rgba(22,101,52,.28)}
+.mx-session-board>li[data-outcome=lost]{outline:3px solid #ef4444;outline-offset:-3px;background:rgba(153,27,27,.28)}
+.mx-session-summary{display:inline-flex;flex-wrap:wrap;gap:.4rem;margin-left:auto}
+.mx-session-summary[hidden]{display:none}
+.mx-session-summary b{font-size:.85rem;font-weight:900;letter-spacing:.05em;padding:.32rem .65rem;border:2px solid;border-radius:999px;line-height:1.15}
+.mx-summary-won{color:#dcfce7;background:#166534;border-color:#22c55e}
+.mx-summary-lost{color:#fee2e2;background:#991b1b;border-color:#ef4444}
+.mx-card:has([data-session-selection][data-outcome=won]):not(:has([data-session-selection][data-outcome=lost])){box-shadow:inset 6px 0 0 #22c55e}
+.mx-card:has([data-session-selection][data-outcome=lost]):not(:has([data-session-selection][data-outcome=won])){box-shadow:inset 6px 0 0 #ef4444}
+.mx-session-alts{margin:.55rem 0 0}
+.mx-session-alts>small{font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+body.gold-light .mx-session-alts>small{color:#475569}
+.mx-session-alt-list{list-style:none;margin:.35rem 0 0;padding:0;display:grid;gap:.4rem}
+.mx-session-alt-list>li{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .6rem;padding:.5rem .65rem;border:1px solid rgba(100,116,139,.55);border-radius:.6rem}
+.mx-session-alt-list>li[data-outcome=won]{outline:2px solid #22c55e;outline-offset:-2px;background:rgba(22,101,52,.28)}
+.mx-session-alt-list>li[data-outcome=lost]{outline:2px solid #ef4444;outline-offset:-2px;background:rgba(153,27,27,.28)}
+.mx-alt-level{font-size:.68rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#cbd5e1}
+body.gold-light .mx-alt-level{color:#334155}
+.mx-alt-odd{font-variant-numeric:tabular-nums;color:#cbd5e1}
+body.gold-light .mx-alt-odd{color:#334155}
+.mx-session-alt-list .mx-triad-result{margin-left:auto}
+@media(forced-colors:active){
+ .mx-triad-outcome,.mx-session-summary b{forced-color-adjust:none}
+ .mx-session-board>li[data-outcome=won],.mx-session-alt-list>li[data-outcome=won]{outline:3px solid Highlight}
+ .mx-session-board>li[data-outcome=lost],.mx-session-alt-list>li[data-outcome=lost]{outline:3px dashed Highlight}
+}

@@ -286,3 +286,41 @@ class ProspectiveExportRecordingOnly(unittest.TestCase):
                                  '2026-12-12T14:00:00+01:00')
         self.assertIsNone(outside[0]['odd'])
         self.assertEqual(outside[0]['reason'], 'no_observation_in_window')
+
+
+class ProspectiveExportSessionEvidence(unittest.TestCase):
+    def test_session_levels_relations_combo_settled_once_per_fixture(self):
+        over15 = json.dumps({'kind': 'total', 'period': 'ht', 'side': 'over', 'line': 1.5})
+        gg_ft = json.dumps({'kind': 'btts', 'period': 'ft', 'side': 'yes'})
+        combo = json.dumps({'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                            'line': .5, 'extra': .5})
+        record = publication('993', '2026-12-12T11:00:00+01:00',
+                             '2026-12-12T11:01:00+01:00', {}, {})
+        snapshot = record[2]['multimarket']['matrix']['v7']
+        snapshot['decision_paths'] = {'session': {
+            'policy': 'SESSIONE_GIORNALIERA_20261220_V2', 'level': 'GOLD',
+            'selections': [
+                {'market_id': over15, 'label': 'Over 1,5 PT', 'odd': 2.4, 'fair': .4,
+                 'level': 'GOLD', 'relations': ['prezzo_movimento'], 'group': 1},
+                {'market_id': gg_ft, 'label': 'GG FT', 'odd': 2.0, 'fair': .5,
+                 'level': 'BLU', 'relations': [], 'group': 5}],
+            'alternatives': [
+                {'market_id': combo, 'label': 'Over 0,5 PT + Over 0,5 ST', 'odd': 2.2,
+                 'fair': .45, 'level': 'STUDIO', 'relations': [], 'group': 4}],
+            'discarded_counts': {'quota fuori fascia': 3}}}
+        snapshot['sha256'] = fingerprint({k: v for k, v in snapshot.items() if k != 'sha256'})
+        archive = {'fixtures': {'993': {'result': {'status': 'FT', 'home_ht': 1,
+                   'away_ht': 1, 'home_ft': 2, 'away_ft': 1}}}}
+        with TemporaryDirectory() as folder:
+            manifest = write_prospective_export(Path(folder), date(2026, 12, 12),
+                                                Ledger([record]), archive, 'commit')
+        summary = manifest['session_studies']
+        # 3 role rows, one fixture: counted once.
+        self.assertEqual(summary['session/selection']['slots'], 2)
+        self.assertEqual(summary['session/selection']['fixtures'], 1)
+        self.assertEqual(summary['session/selection/level/GOLD']['won'], 1)   # Over 1,5 PT, PT 1-1
+        self.assertEqual(summary['session/selection/level/BLU']['won'], 1)    # GG FT 2-1
+        self.assertEqual(summary['session/selection/relation/prezzo_movimento']['settled'], 1)
+        self.assertEqual(summary['session/selection/relations/0']['slots'], 1)
+        self.assertEqual(summary['session/alternative/combo_05']['won'], 1)
+        self.assertEqual(summary['session/alternative/level/STUDIO']['slots'], 1)
