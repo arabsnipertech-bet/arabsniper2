@@ -84,3 +84,31 @@ every count, no obligatory time band. V2: every sensible quote gets a proposal (
 - Noon board counts BLU matches/selections and Studio/Osservazione
   alternatives for prospective measurement.
 - Rollback: revert this PR (back to V1 motivated NO BET).
+
+## VINTA / PERSA visibility + relation evidence (21/12/2026)
+
+- Gold card: every session selection and alternative shows ✓ VINTA
+  (green) or ✕ PERSA (red) as a large high-contrast badge, the selection
+  row is outlined in the same colour, and the card header summarises
+  "✓ n VINTE / ✕ n PERSE". Alternatives are list rows with their own
+  badge (previously plain text with no outcome). The session badge
+  previously had no green/red at all: the colour rules were scoped to
+  the old Triad/ranked panes only.
+- Live: an outcome already decided by the current score shows at once
+  (Over/GG threshold reached = VINTA; Under/GG-No already broken, or a
+  combo first half failed = PERSA). Undecided stays "Esito in attesa";
+  a VAR correction flips the badge back on the next live refresh.
+  Loading bar and Terminate/Live/Da iniziare are unchanged.
+- Evidence preparation, recording only: the prospective export now
+  settles the frozen session selections/alternatives once per fixture
+  (`auditor/triad_studies.py: session_studies/session_summaries`,
+  manifest key `session_studies`), aggregated by slot, level
+  (PLATINUM/GOLD/BLU/STUDIO/OSSERVAZIONE), each relation
+  (`favorita_vulnerabile`, `pt_volatilita`, `prezzo_movimento`),
+  relation count and combo/combo-0,5. This changes no selection.
+- No promotion without data: relations/levels/combo stay exactly as
+  defined above until settled prospective cases, split in two halves,
+  show a relation separating winners from losers inside its odds band.
+  Blu/Studio/Osservazione are never counted as played; ROI in the
+  export is descriptive only, the product is judged on the played
+  single/double/multiple of the session.

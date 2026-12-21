@@ -10,7 +10,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from gold_half_study import summarize_half
-from triad_studies import settlement, studies, summaries
+from triad_studies import session_studies, session_summaries, settlement, studies, summaries
 from v7_ranked import POLICY as RANKED_POLICY
 
 from audit_storage import atomic_bytes
@@ -273,6 +273,7 @@ def build_records(ledger, v7_archive, day, commit_sha=None, *, kickoff_exclusion
         triad = snapshot.get('triad') or {}
         selected_ids = {role: (pick or {}).get('market_id') for role, pick in triad.items()}
         analysis = studies(snapshot, result)
+        session_evidence = session_studies(snapshot, result)
         market_rows = snapshot.get('markets') or {}
         ordered = snapshot.get('ranked_policy') == RANKED_POLICY
         for role, legacy in TRIAD_MARKETS.items():
@@ -343,7 +344,7 @@ def build_records(ledger, v7_archive, day, commit_sha=None, *, kickoff_exclusion
                 'candidate_count': len(candidates), 'comparable_count': comparable,
                 'fixture_updated_at': fixture.get('fixture_updated_at'), 'scan_attempted_at': fixture.get('scan_attempted_at'),
                 'preserved_reason': fixture.get('preserved_reason'), 'publication_at': source_record.get('captured_at'),
-                'studies': analysis[role], 'unused_field_signals': snapshot.get('unused_field_signals'),
+                'studies': analysis[role], 'session': session_evidence, 'unused_field_signals': snapshot.get('unused_field_signals'),
                 'field_signal_at': snapshot.get('statistics_at'), 'field_signal_source': snapshot.get('statistics_basis'),
                 'home_price_group': snapshot.get('home_price_group'), 'replacement': pick.get('replacement'),
                 'segment': segment(snapshot, selected, role),
@@ -391,6 +392,7 @@ def write_prospective_export(root, day, ledger, v7_archive, commit_sha=None):
         'schema_version': 1, 'path': path.relative_to(root).as_posix(),
         'sha256': hashlib.sha256(raw).hexdigest(), 'row_count': len(rows),
         'dedupe_key': ['fixture_id', 'role'], 'studies': summaries(rows),
+        'session_studies': session_summaries(rows),
         'excluded_kickoffs': [{'fixture_id':fid,'scheduled_kickoff':ko,'reason':reason} for fid,ko,reason in sorted(exclusions)],
         'prospective_policy': RANKED_POLICY, 'first_half_study': summarize_half(rows, day),
         'snapshot_policy': 'latest_validated_publication_snapshot_before_kickoff',

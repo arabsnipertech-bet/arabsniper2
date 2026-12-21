@@ -131,3 +131,100 @@ def summaries(rows):
         a['roi_pct'] = 100*a['net_units']/a['settled'] if a['settled'] else None
         a['coverage_pct'] = 100*a['bets']/a['slots'] if a['slots'] else None
     return dict(acc)
+
+
+# --- Sessione giornaliera evidence (recording only, 21/12/2026) ---
+# Gold/Platinum/Blu levels and their relations are settled prospectively
+# here so a promotion can one day be judged on settled cases. Nothing in
+# this section feeds back into selection: no relation, level or combo is
+# promoted, demoted or re-weighted from these numbers automatically.
+SESSION_LEVELS = ('PLATINUM', 'GOLD', 'BLU', 'STUDIO', 'OSSERVAZIONE')
+SESSION_RELATIONS = ('favorita_vulnerabile', 'pt_volatilita', 'prezzo_movimento')
+
+
+def _session_entry(pick, result, slot):
+    spec = {}
+    try:
+        spec = json.loads(pick.get('market_id') or '{}')
+    except (TypeError, ValueError):
+        spec = {}
+    relations = [r for r in (pick.get('relations') or []) if r in SESSION_RELATIONS]
+    return {
+        'slot': slot,
+        'level': pick.get('level') if pick.get('level') in SESSION_LEVELS else 'BLU',
+        'relations': relations,
+        'relation_count': len(set(relations)),
+        'group': pick.get('group'),
+        'combo': spec.get('kind') in JOINT_KINDS,
+        'combo_05': (spec.get('kind') == 'halves_total' and spec.get('line') == .5
+                     and spec.get('extra') == .5),
+        'label': pick.get('label'),
+        'fair': pick.get('fair') if finite(pick.get('fair')) else None,
+        'outcome': settlement(pick, result),
+    }
+
+
+def session_studies(snapshot, result):
+    """Settle the frozen session selections/alternatives of one fixture."""
+    session = ((snapshot.get('decision_paths') or {}).get('session') or {})
+    if not isinstance(session, dict) or not session:
+        return None
+    return {
+        'policy': session.get('policy'),
+        'level': session.get('level'),
+        'selections': [_session_entry(p, result, 'selection')
+                       for p in session.get('selections') or [] if isinstance(p, dict)],
+        'alternatives': [_session_entry(p, result, 'alternative')
+                         for p in session.get('alternatives') or [] if isinstance(p, dict)],
+        'discarded_counts': session.get('discarded_counts') or {},
+    }
+
+
+def session_summaries(rows):
+    """Aggregate settled session evidence, once per fixture.
+
+    Labels: session/<slot>, session/<slot>/level/<LEVEL>,
+    session/<slot>/relation/<id>, session/<slot>/relations/<n>,
+    session/<slot>/combo, session/<slot>/combo_05. Each carries slots,
+    settled, won/lost, fixtures and roi_pct (descriptive only: the session
+    product is judged on the played single/double/multiple, and unplayed
+    Blu/Studio/Osservazione stay out of any promotion count).
+    """
+    acc = defaultdict(lambda: dict(slots=0, settled=0, won=0, lost=0, void=0,
+                                   pending=0, net_units=0.))
+    fixtures = defaultdict(set)
+    seen = set()
+
+    def add(label, fixture_id, entry):
+        fixtures[label].add(fixture_id)
+        a = acc[label]
+        a['slots'] += 1
+        outcome = entry['outcome']
+        if outcome['status'] in a:
+            a[outcome['status']] += 1
+        if outcome['net_units'] is not None:
+            a['settled'] += 1
+            a['net_units'] += outcome['net_units']
+
+    for row in rows:
+        fixture_id = row.get('fixture_id')
+        session = row.get('session')
+        if not session or fixture_id in seen:
+            continue
+        seen.add(fixture_id)
+        for entry in session['selections'] + session['alternatives']:
+            slot = entry['slot']
+            labels = [f'session/{slot}', f"session/{slot}/level/{entry['level']}",
+                      f"session/{slot}/relations/{entry['relation_count']}"]
+            labels += [f'session/{slot}/relation/{r}' for r in entry['relations']]
+            if entry['combo']:
+                labels.append(f'session/{slot}/combo')
+            if entry['combo_05']:
+                labels.append(f'session/{slot}/combo_05')
+            for label in labels:
+                add(label, fixture_id, entry)
+    for label, a in acc.items():
+        a['fixtures'] = len(fixtures[label])
+        a['roi_pct'] = 100 * a['net_units'] / a['settled'] if a['settled'] else None
+        a['hit_pct'] = 100 * a['won'] / a['settled'] if a['settled'] else None
+    return dict(acc)
