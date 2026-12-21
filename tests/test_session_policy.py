@@ -174,6 +174,76 @@ class SessionPolicy(unittest.TestCase):
         self.assertFalse(S.coherent([OVER15PT, under05pt]))
         self.assertTrue(S.coherent([OVER15PT, GGPT, RES2]))
 
+    def test_shadow_a_fair_first_relation_tiebreak_2pp(self):
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        # Relation 7pp below the best fair: visible keeps Gold first,
+        # shadow A records the higher-fair Blu. Visible unchanged.
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                     cand(OVER15PT, 'Over 1,5 PT', 2.4, .40,
+                          movement_pp=.6, margin_pct=4.0)], {})
+        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
+        self.assertEqual(r['level'], 'GOLD')
+        shadow = r['shadow']
+        self.assertTrue(shadow['recording_only'])
+        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261221_V1')
+        self.assertEqual(shadow['shadow_a']['selections'][0]['label'],
+                         'Over 1,5 ST')
+        self.assertEqual(shadow['shadow_a']['selections'][0]['level'], 'BLU')
+        self.assertTrue(shadow['shadow_a']['differs_from_visible'])
+        # Relation within 2pp (and exactly at 2pp): tie-break keeps it.
+        for fair in (.455, .45):
+            r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                         cand(OVER15PT, 'Over 1,5 PT', 2.4, fair,
+                              movement_pp=.6, margin_pct=4.0)], {})
+            self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
+                             'Over 1,5 PT')
+            self.assertFalse(r['shadow']['shadow_a']['differs_from_visible'])
+
+    def test_shadow_b_combo_thresholds_visible_alternative_unchanged(self):
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                 'line': .5, 'extra': .5}
+        base = [cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
+                cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                cand(GGPT, 'GG PT', 4.5, .2),
+                cand(ggst, 'GG ST', 3.25, .29),
+                cand(RES2, '2 FT', 3.5, .25),
+                cand(res1, '1 FT', 2.2, .44)]
+        # Boundary fair 48% / odd 1.95: recorded, still only alternative.
+        r = S.judge(base + [cand(combo, 'Over 0,5 PT + Over 0,5 ST', 1.95, .48,
+                                 margin_pct=10.0)], {})
+        self.assertEqual(r['shadow']['shadow_b']['selection']['label'],
+                         'Over 0,5 PT + Over 0,5 ST')
+        self.assertEqual(r['shadow']['shadow_b']['selection']['level'], 'BLU')
+        self.assertEqual(r['shadow']['shadow_b']['visible_slot'], 'alternative')
+        self.assertNotIn('Over 0,5 PT + Over 0,5 ST',
+                         [x['label'] for x in r['selections']])
+        self.assertIn('Over 0,5 PT + Over 0,5 ST',
+                      [x['label'] for x in r['alternatives']])
+        self.assertEqual(r['level'], 'BLU')  # no Gold promotion from B
+        # Just outside either threshold: no shadow B arm.
+        for odd, fair in ((1.95, .479), (1.96, .48)):
+            r = S.judge(base + [cand(combo, 'Over 0,5 PT + Over 0,5 ST',
+                                     odd, fair, margin_pct=10.0)], {})
+            self.assertIsNone(r['shadow']['shadow_b']['selection'])
+            self.assertIsNone(r['shadow']['shadow_b']['visible_slot'])
+
+    def test_prospective_tags_survive_veto_without_promotion(self):
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4,
+                          movement_pp=.6, margin_pct=4.0)], {})
+        self.assertEqual(r['selections'][0]['tags'], ['prezzo_movimento'])
+        self.assertEqual(r['shadow']['tags'], ['prezzo_movimento'])
+        # PT volatility vetoed by contrary movement: tag recorded,
+        # relations empty, level stays BLU.
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4, movement_pp=-1.5)],
+                    {'pt_volatility': PT})
+        self.assertEqual(r['selections'][0]['tags'], ['pt_volatilita'])
+        self.assertEqual(r['selections'][0]['relations'], [])
+        self.assertEqual(r['level'], 'BLU')
+        self.assertEqual(r['shadow']['tags'], ['pt_volatilita'])
+
     def test_probability_is_fair(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)], {})
         self.assertEqual(r['selections'][0]['probability'], .4)

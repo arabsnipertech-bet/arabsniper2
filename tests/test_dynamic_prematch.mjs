@@ -129,6 +129,34 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   cand(over,'Over 1,5 PT',1.5,.63)],{});
  assert.equal(r.level,'NO_BET');assert.equal(r.selections.length,0);
  assert.ok(r.discarded_counts['quota fuori fascia 1,70–5,00']);
+ // Shadow evidence parity: A fair-first/2pp tie-break, B combo
+ // fair>=48% odd<=1.95, tags prospective. Visible unchanged, no promotion.
+ r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),
+  cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:.6,margin_pct:4})],{});
+ assert.equal(r.selections[0].label,'Over 1,5 PT');assert.equal(r.level,'GOLD');
+ assert.equal(r.shadow.recording_only,true);
+ assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261221_V1');
+ assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
+ assert.equal(r.shadow.shadow_a.differs_from_visible,true);
+ assert.deepEqual(r.selections[0].tags,['prezzo_movimento']);
+ r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),
+  cand(over,'Over 1,5 PT',2.4,.45,{movement_pp:.6,margin_pct:4})],{});
+ assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 PT');
+ assert.equal(r.shadow.shadow_a.differs_from_visible,false);
+ r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),cand(overSt,'Over 1,5 ST',2,.47),
+  cand(gg,'GG PT',4.5,.2),cand(ggSt,'GG ST',3.25,.29),
+  cand(res2,'2 FT',3.5,.25),cand(res1,'1 FT',2.2,.44),
+  cand(combo,'Over 0,5 PT + Over 0,5 ST',1.95,.48,{margin_pct:10})],{});
+ assert.equal(r.shadow.shadow_b.selection.label,'Over 0,5 PT + Over 0,5 ST');
+ assert.equal(r.shadow.shadow_b.visible_slot,'alternative');
+ assert.ok(!r.selections.some(x=>x.label==='Over 0,5 PT + Over 0,5 ST'));
+ assert.equal(r.level,'BLU');
+ r=judgeSession([cand(combo,'Over 0,5 PT + Over 0,5 ST',1.96,.48,{margin_pct:10})],{});
+ assert.equal(r.shadow.shadow_b.selection,null);
+ r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:-1.5})],
+  {pt_volatility:pt});
+ assert.deepEqual(r.selections[0].tags,['pt_volatilita']);
+ assert.deepEqual(r.selections[0].relations,[]);assert.equal(r.level,'BLU');
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);

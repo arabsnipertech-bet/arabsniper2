@@ -125,6 +125,14 @@ class NoonBuilder(unittest.TestCase):
                                                        'blu_selections': 0, 'alternatives': 0,
                                                        'studio_alternatives': 0,
                                                        'osservazione_alternatives': 0,
+                                                       'shadow_a_selections': 0,
+                                                       'shadow_a_differs': 0,
+                                                       'shadow_b_fixtures': 0,
+                                                       'shadow_b_visible_alternative': 0,
+                                                       'shadow_versions': {},
+                                                       'tags': {'prezzo_movimento': 0,
+                                                                'pt_volatilita': 0},
+                                                       'favorita_vulnerabile_fixtures': 0,
                                                        'missing': 1, 'policies': {}, 'markets': {}}})
         json.dumps(board, allow_nan=False)  # board must stay serialisable
 

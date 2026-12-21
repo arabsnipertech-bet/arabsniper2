@@ -324,3 +324,55 @@ class ProspectiveExportSessionEvidence(unittest.TestCase):
         self.assertEqual(summary['session/selection/relations/0']['slots'], 1)
         self.assertEqual(summary['session/alternative/combo_05']['won'], 1)
         self.assertEqual(summary['session/alternative/level/STUDIO']['slots'], 1)
+
+
+    def test_shadow_arms_tags_and_favorita_unique_fixtures(self):
+        over15 = json.dumps({'kind': 'total', 'period': 'ht', 'side': 'over', 'line': 1.5})
+        gg_pt = json.dumps({'kind': 'btts', 'period': 'ht', 'side': 'yes'})
+        over15_st = json.dumps({'kind': 'total', 'period': 'sh', 'side': 'over', 'line': .5})
+        combo = json.dumps({'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                            'line': .5, 'extra': .5})
+        fav = {'level': 'GOLD', 'relations': ['favorita_vulnerabile'], 'tags': []}
+        record = publication('994', '2026-12-12T11:00:00+01:00',
+                             '2026-12-12T11:01:00+01:00', {}, {})
+        snapshot = record[2]['multimarket']['matrix']['v7']
+        snapshot['decision_paths'] = {'session': {
+            'policy': 'SESSIONE_GIORNALIERA_20261220_V2', 'level': 'GOLD',
+            'selections': [
+                {'market_id': over15, 'label': 'Over 1,5 PT', 'odd': 2.4,
+                 'fair': .4, 'group': 1, **fav},
+                {'market_id': gg_pt, 'label': 'GG PT', 'odd': 4.0,
+                 'fair': .24, 'group': 2, **fav}],
+            'alternatives': [
+                {'market_id': gg_pt, 'label': 'GG PT', 'odd': 4.0, 'fair': .24,
+                 'group': 2, **fav, 'level': 'GOLD'}],
+            'shadow': {
+                'version': 'SHADOW_EVIDENZA_20261221_V1', 'recording_only': True,
+                'shadow_a': {'differs_from_visible': True, 'selections': [
+                    {'market_id': over15_st, 'label': 'Over 0,5 ST', 'odd': 2.0,
+                     'fair': .47, 'group': 1, 'level': 'BLU', 'relations': [],
+                     'tags': ['pt_volatilita']}]},
+                'shadow_b': {'visible_slot': 'alternative', 'selection': {
+                    'market_id': combo, 'label': 'Over 0,5 PT + Over 0,5 ST',
+                    'odd': 1.95, 'fair': .48, 'group': 4, 'level': 'BLU',
+                    'relations': [], 'tags': []}},
+                'tags': ['pt_volatilita']},
+            'discarded_counts': {}}}
+        snapshot['sha256'] = fingerprint({k: v for k, v in snapshot.items() if k != 'sha256'})
+        archive = {'fixtures': {'994': {'result': {'status': 'FT', 'home_ht': 1,
+                   'away_ht': 1, 'home_ft': 2, 'away_ft': 1}}}}
+        with TemporaryDirectory() as folder:
+            manifest = write_prospective_export(Path(folder), date(2026, 12, 12),
+                                                Ledger([record]), archive, 'commit')
+        summary = manifest['session_studies']
+        # Favorita on 3 correlated slots of one match: unique count is 1.
+        unique = summary['session/relation/favorita_vulnerabile/partite_uniche']
+        self.assertEqual((unique['slots'], unique['fixtures'], unique['won']), (1, 1, 1))
+        self.assertEqual(
+            summary['session/selection/relation/favorita_vulnerabile']['slots'], 2)
+        # Shadow arms settle separately; visible selection slots unchanged.
+        self.assertEqual(summary['session/selection']['slots'], 2)
+        self.assertEqual(summary['session/shadow_a']['won'], 1)   # Over 0,5 ST, ST 1-0
+        self.assertEqual(summary['session/shadow_a/tag/pt_volatilita']['settled'], 1)
+        self.assertEqual(summary['session/shadow_b/combo_05']['won'], 1)
+        self.assertEqual(summary['session/shadow_b/level/BLU']['slots'], 1)

@@ -140,6 +140,9 @@ def summaries(rows):
 # promoted, demoted or re-weighted from these numbers automatically.
 SESSION_LEVELS = ('PLATINUM', 'GOLD', 'BLU', 'STUDIO', 'OSSERVAZIONE')
 SESSION_RELATIONS = ('favorita_vulnerabile', 'pt_volatilita', 'prezzo_movimento')
+# Prospective tags settle on their own, even when a veto kept the level
+# Blu: tag evidence is not promotion evidence until two halves settle.
+SESSION_TAGS = ('prezzo_movimento', 'pt_volatilita')
 
 
 def _session_entry(pick, result, slot):
@@ -149,10 +152,12 @@ def _session_entry(pick, result, slot):
     except (TypeError, ValueError):
         spec = {}
     relations = [r for r in (pick.get('relations') or []) if r in SESSION_RELATIONS]
+    tags = [t for t in (pick.get('tags') or relations) if t in SESSION_TAGS]
     return {
         'slot': slot,
         'level': pick.get('level') if pick.get('level') in SESSION_LEVELS else 'BLU',
         'relations': relations,
+        'tags': tags,
         'relation_count': len(set(relations)),
         'group': pick.get('group'),
         'combo': spec.get('kind') in JOINT_KINDS,
@@ -169,6 +174,9 @@ def session_studies(snapshot, result):
     session = ((snapshot.get('decision_paths') or {}).get('session') or {})
     if not isinstance(session, dict) or not session:
         return None
+    shadow = session.get('shadow') if isinstance(session.get('shadow'), dict) else {}
+    shadow_a = shadow.get('shadow_a') if isinstance(shadow.get('shadow_a'), dict) else {}
+    shadow_b = shadow.get('shadow_b') if isinstance(shadow.get('shadow_b'), dict) else {}
     return {
         'policy': session.get('policy'),
         'level': session.get('level'),
@@ -176,6 +184,16 @@ def session_studies(snapshot, result):
                        for p in session.get('selections') or [] if isinstance(p, dict)],
         'alternatives': [_session_entry(p, result, 'alternative')
                          for p in session.get('alternatives') or [] if isinstance(p, dict)],
+        # Shadow arms settle beside the visible ones, never instead of
+        # them: A fair-first/relation tie-break 2pp, B combo fair>=48%
+        # odd<=1.95. Recording only, no Gold promotion from either arm.
+        'shadow_version': shadow.get('version'),
+        'shadow_a': [_session_entry(p, result, 'shadow_a')
+                     for p in shadow_a.get('selections') or [] if isinstance(p, dict)],
+        'shadow_a_differs': shadow_a.get('differs_from_visible'),
+        'shadow_b': ([_session_entry(shadow_b['selection'], result, 'shadow_b')]
+                     if isinstance(shadow_b.get('selection'), dict) else []),
+        'shadow_b_visible_slot': shadow_b.get('visible_slot'),
         'discarded_counts': session.get('discarded_counts') or {},
     }
 
@@ -183,9 +201,13 @@ def session_studies(snapshot, result):
 def session_summaries(rows):
     """Aggregate settled session evidence, once per fixture.
 
-    Labels: session/<slot>, session/<slot>/level/<LEVEL>,
-    session/<slot>/relation/<id>, session/<slot>/relations/<n>,
-    session/<slot>/combo, session/<slot>/combo_05. Each carries slots,
+    Labels: session/<slot> (selection/alternative/shadow_a/shadow_b),
+    session/<slot>/level/<LEVEL>, session/<slot>/relation/<id>,
+    session/<slot>/tag/<id>, session/<slot>/relations/<n>,
+    session/<slot>/combo, session/<slot>/combo_05, plus
+    session/relation/favorita_vulnerabile/partite_uniche counted once
+    per fixture (the relation fires on correlated slots of one match,
+    so slot counts alone would fake proof). Each carries slots,
     settled, won/lost, fixtures and roi_pct (descriptive only: the session
     product is judged on the played single/double/multiple, and unplayed
     Blu/Studio/Osservazione stay out of any promotion count).
@@ -212,17 +234,28 @@ def session_summaries(rows):
         if not session or fixture_id in seen:
             continue
         seen.add(fixture_id)
-        for entry in session['selections'] + session['alternatives']:
+        entries = (session['selections'] + session['alternatives']
+                   + session.get('shadow_a', []) + session.get('shadow_b', []))
+        for entry in entries:
             slot = entry['slot']
             labels = [f'session/{slot}', f"session/{slot}/level/{entry['level']}",
                       f"session/{slot}/relations/{entry['relation_count']}"]
             labels += [f'session/{slot}/relation/{r}' for r in entry['relations']]
+            labels += [f'session/{slot}/tag/{t}' for t in entry.get('tags') or []]
             if entry['combo']:
                 labels.append(f'session/{slot}/combo')
             if entry['combo_05']:
                 labels.append(f'session/{slot}/combo_05')
             for label in labels:
                 add(label, fixture_id, entry)
+        # Favorita vulnerabile: one count per unique fixture, first
+        # visible entry carrying it (selection before alternative;
+        # shadow only when nothing visible carries it).
+        favorita = next((e for e in entries
+                         if 'favorita_vulnerabile' in e['relations']), None)
+        if favorita is not None:
+            add('session/relation/favorita_vulnerabile/partite_uniche',
+                fixture_id, favorita)
     for label, a in acc.items():
         a['fixtures'] = len(fixtures[label])
         a['roi_pct'] = 100 * a['net_units'] / a['settled'] if a['settled'] else None

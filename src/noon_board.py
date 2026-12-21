@@ -183,6 +183,13 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
                           'platinum_selections': 0, 'blu_selections': 0,
                           'alternatives': 0, 'studio_alternatives': 0,
                           'osservazione_alternatives': 0,
+                          # Shadow evidence 21/12/2026, recording only.
+                          'shadow_a_selections': 0, 'shadow_a_differs': 0,
+                          'shadow_b_fixtures': 0,
+                          'shadow_b_visible_alternative': 0,
+                          'shadow_versions': {},
+                          'tags': {'prezzo_movimento': 0, 'pt_volatilita': 0},
+                          'favorita_vulnerabile_fixtures': 0,
                           'missing': 0, 'policies': {}, 'markets': {}}}
     for day in days or []:
         day = day if isinstance(day, dict) else {}
@@ -234,6 +241,36 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
                 if isinstance(policy, str) and policy:
                     policies = counts['session']['policies']
                     policies[policy] = policies.get(policy, 0) + 1
+                # Shadow/tag evidence counts: recording only, they never
+                # change a visible level or selection above.
+                shadow = session.get('shadow') if isinstance(
+                    session.get('shadow'), dict) else {}
+                version = shadow.get('version')
+                if isinstance(version, str) and version:
+                    versions = counts['session']['shadow_versions']
+                    versions[version] = versions.get(version, 0) + 1
+                shadow_a = shadow.get('shadow_a') or {}
+                counts['session']['shadow_a_selections'] += len(
+                    shadow_a.get('selections') or [])
+                counts['session']['shadow_a_differs'] += bool(
+                    shadow_a.get('differs_from_visible'))
+                shadow_b = shadow.get('shadow_b') or {}
+                if isinstance(shadow_b.get('selection'), dict):
+                    counts['session']['shadow_b_fixtures'] += 1
+                    counts['session']['shadow_b_visible_alternative'] += (
+                        shadow_b.get('visible_slot') == 'alternative')
+                visible = [e for e in (session.get('selections') or [])
+                           + (session.get('alternatives') or [])
+                           if isinstance(e, dict)]
+                for entry in visible:
+                    for tag in entry.get('tags') or []:
+                        if tag in counts['session']['tags']:
+                            counts['session']['tags'][tag] += 1
+                # Favorita vulnerabile counts unique fixtures, not the
+                # correlated slots of one match.
+                counts['session']['favorita_vulnerabile_fixtures'] += any(
+                    'favorita_vulnerabile' in (e.get('relations') or [])
+                    for e in visible)
             else:
                 counts['session']['missing'] += 1
         board_days.append({'date': day.get('date'), 'fixtures': fixtures})

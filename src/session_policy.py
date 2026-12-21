@@ -32,6 +32,20 @@ relations. Relations are defined in advance and only these three exist:
 Generic statistics, Campo above fair, convergence and OCI never promote:
 history showed they do not discriminate. Campo is recorded for audit only.
 
+Evidence regulation 21/12/2026 (recording only, NO Gold promotion, visible
+selections unchanged; the combo stays the alternative it already was):
+- shadow A: same groups/coherence, but inside a group fair probability
+  orders first and a proven relation only breaks the tie within 2pp
+  (relation candidate wins only if its fair is at most 2pp below the best);
+- shadow B: the Over 0,5 PT + Over 0,5 ST combo with fair >= 48% and
+  odd <= 1.95, recorded as its own prospective arm;
+- prospective tags prezzo_movimento / pt_volatilita on every recorded
+  candidate, kept even when a contrary movement vetoes promotion, so the
+  tag evidence settles separately from the level it did or did not earn.
+Shadow/tags never feed back into level, promoted or the automatic
+single/double/multiple. Promotion needs settled prospective cases in two
+halves first (auditor/triad_studies.py).
+
 Only binary markets can be selected: for Asian/handicap/DNB contracts the
 same-book fair is not a pure win probability (push/half settlement), so it
 is not comparable in a session multiple. They are recorded as discarded.
@@ -43,6 +57,11 @@ from itertools import product
 from math import isfinite
 
 POLICY = 'SESSIONE_GIORNALIERA_20261220_V2'
+SHADOW_VERSION = 'SHADOW_EVIDENZA_20261221_V1'
+SHADOW_A_RELATION_TIE_PP = 2.0
+SHADOW_B_COMBO_FAIR_MIN = 0.48
+SHADOW_B_COMBO_ODD_MAX = 1.95
+EVIDENCE_TAGS = ('prezzo_movimento', 'pt_volatilita')
 ODD_MIN, ODD_MAX = 1.70, 5.00
 MARGIN_MAX_PCT = 8.0
 # Only Over 0,5 PT + Over 0,5 ST (halves_total .5/.5) gets the wider cap:
@@ -160,11 +179,14 @@ def relations(candidate, context):
             and finite(margin) and margin <= 6.5
             and finite(fair) and finite(odd) and fair * odd >= 0.94):
         found.append('prezzo_movimento')
+    # Prospective evidence tags survive a veto: the tag is recorded and
+    # settled on its own, it just earns no promotion here.
+    tags = [r for r in found if r in EVIDENCE_TAGS]
     # A strong contrary movement vetoes every promotion: the market is
     # moving against the pick right now, whatever the context says.
     if finite(movement) and movement <= MOVEMENT_VETO_PP:
-        return [], True
-    return found, False
+        return [], True, tags
+    return found, False, tags
 
 
 def _level(relation_ids):
@@ -187,7 +209,7 @@ def margin_cap(spec):
 def _public(candidate):
     return {key: candidate.get(key) for key in (
         'market_id', 'label', 'group', 'group_label', 'odd', 'fair', 'probability',
-        'campo', 'margin_pct', 'movement_pp', 'level', 'relations', 'reason')}
+        'campo', 'margin_pct', 'movement_pp', 'level', 'relations', 'tags', 'reason')}
 
 
 def judge(candidates, context=None):
@@ -204,6 +226,7 @@ def judge(candidates, context=None):
             continue
         candidate = dict(raw)
         spec = candidate['spec']
+        candidate['tags'] = []
         candidate['group'] = group_of(spec)
         candidate['group_label'] = GROUP_LABELS[candidate['group']]
         odd, fair = candidate.get('odd'), candidate.get('fair')
@@ -220,7 +243,8 @@ def judge(candidates, context=None):
         if reason:
             discarded.append({**candidate, 'discard_reason': reason})
             continue
-        relation_ids, vetoed = relations(candidate, context)
+        relation_ids, vetoed, tags = relations(candidate, context)
+        candidate['tags'] = tags
         candidate['relations'] = relation_ids
         candidate['level'] = _level(relation_ids)
         candidate['probability'] = fair
@@ -237,36 +261,47 @@ def judge(candidates, context=None):
         return (0 if candidate['relations'] else 1, -candidate['fair'],
                 candidate['odd'], str(candidate.get('market_id')))
 
+    def pick(by_group, sink=None):
+        # Groups 1-4 in priority order, one coherent candidate each.
+        # Other markets: with a relation they replace a Blu slot (never a
+        # Gold/Platinum one); without a relation they still fill an empty
+        # slot as Blu, so a sensible quote always yields a proposal.
+        # sink=None (shadow) records no discards: shadow never pollutes
+        # the visible discarded counts.
+        picked = []
+        for group in (1, 2, 3, 4):
+            if len(picked) >= 3:
+                break
+            for candidate in by_group[group]:
+                if coherent([c['spec'] for c in picked] + [candidate['spec']]):
+                    picked.append(candidate)
+                    break
+                if sink is not None:
+                    sink.append({**candidate,
+                                 'discard_reason': 'incoerente con le selezioni'})
+        for candidate in by_group[5]:
+            if len(picked) >= 3 and not candidate['relations']:
+                break
+            weak = [c for c in picked if not c['relations']]
+            if len(picked) < 3:
+                if coherent([c['spec'] for c in picked] + [candidate['spec']]):
+                    picked.append(candidate)
+                    break
+            elif weak:
+                target = weak[-1]
+                rest = [c for c in picked if c is not target]
+                if coherent([c['spec'] for c in rest] + [candidate['spec']]):
+                    picked[picked.index(target)] = candidate
+                    if sink is not None:
+                        sink.append({**target, 'discard_reason':
+                                     'Blu, sostituita da Altre con relazione'})
+                    break
+        picked.sort(key=lambda c: c['group'])
+        return picked
+
     by_group = {group: sorted((c for c in eligible if c['group'] == group), key=rank)
                 for group in (1, 2, 3, 4, 5)}
-    selections = []
-    for group in (1, 2, 3, 4):
-        if len(selections) >= 3:
-            break
-        for candidate in by_group[group]:
-            if coherent([c['spec'] for c in selections] + [candidate['spec']]):
-                selections.append(candidate)
-                break
-            discarded.append({**candidate, 'discard_reason': 'incoerente con le selezioni'})
-    # Other markets: with a relation they replace a Blu slot (never a
-    # Gold/Platinum one); without a relation they still fill an empty
-    # slot as Blu, so a sensible quote always yields a proposal.
-    for candidate in by_group[5]:
-        if len(selections) >= 3 and not candidate['relations']:
-            break
-        weak = [c for c in selections if not c['relations']]
-        if len(selections) < 3:
-            if coherent([c['spec'] for c in selections] + [candidate['spec']]):
-                selections.append(candidate)
-                break
-        elif weak:
-            target = weak[-1]
-            rest = [c for c in selections if c is not target]
-            if coherent([c['spec'] for c in rest] + [candidate['spec']]):
-                selections[selections.index(target)] = candidate
-                discarded.append({**target, 'discard_reason': 'Blu, sostituita da Altre con relazione'})
-                break
-    selections.sort(key=lambda c: c['group'])
+    selections = pick(by_group, discarded)
 
     chosen_ids = {id(c) for c in selections}
     alternatives = []
@@ -326,8 +361,57 @@ def judge(candidates, context=None):
     if level == 'NO_BET':
         no_bet_reason = ('NO BET: nessuna quota binaria sensata in fascia 1,70–5,00 '
                          'con fair verificabile e aggio in soglia')
+    # --- Shadow evidence (recording only, 21/12/2026) ---
+    # A: fair orders first inside a group; a proven relation is only a
+    # 2pp tie-break (adjusted fair = fair + 2pp with a relation, relation
+    # first on an exact tie). Same groups/coherence/group-5 rule as the
+    # visible pick, so A vs visible isolates the ordering alone.
+    def shadow_a_rank(candidate):
+        adjusted = candidate['fair'] + (SHADOW_A_RELATION_TIE_PP / 100
+                                         if candidate['relations'] else 0)
+        return (-adjusted, 0 if candidate['relations'] else 1,
+                -candidate['fair'], candidate['odd'],
+                str(candidate.get('market_id')))
+
+    shadow_by_group = {group: sorted((c for c in eligible if c['group'] == group),
+                                     key=shadow_a_rank)
+                       for group in (1, 2, 3, 4, 5)}
+    shadow_a = pick(shadow_by_group)
+    # B: combo Over 0,5 PT + Over 0,5 ST, fair >= 48% and odd <= 1.95.
+    # It stays exactly where the visible judge put it (selection or the
+    # reserved alternative); B only records the subset prospectively.
+    shadow_b = next((c for c in sorted(
+        (c for c in eligible if is_combo_05(c['spec'])
+         and c['fair'] >= SHADOW_B_COMBO_FAIR_MIN
+         and c['odd'] <= SHADOW_B_COMBO_ODD_MAX),
+        key=lambda c: (-c['fair'], c['odd'], str(c.get('market_id'))))), None)
+
+    def shadow_public(candidate):
+        # Level recomputed from relations: a visible STUDIO/OSSERVAZIONE
+        # alternative keeps its own level in the shadow record.
+        return {**_public(candidate), 'level': _level(candidate['relations'])}
+
+    shadow = {
+        'version': SHADOW_VERSION,
+        'recording_only': True,
+        'shadow_a': {
+            'rule': 'ordine fair, relazione spareggio entro 2pp',
+            'selections': [shadow_public(c) for c in shadow_a],
+            'differs_from_visible': ([c.get('market_id') for c in shadow_a]
+                                     != [c.get('market_id') for c in selections]),
+        },
+        'shadow_b': {
+            'rule': 'combo Over 0,5 PT + Over 0,5 ST fair>=48% quota<=1,95',
+            'selection': shadow_public(shadow_b) if shadow_b else None,
+            'visible_slot': ('selection' if any(c is shadow_b for c in selections)
+                             else 'alternative'
+                             if any(c is shadow_b for c in alternatives) else None),
+        },
+        'tags': sorted({tag for c in eligible for tag in c.get('tags') or []}),
+    }
     return {
         'policy': POLICY,
+        'shadow': shadow,
         'level': level,
         'promoted': level in ('GOLD', 'PLATINUM'),
         'selections': [_public(c) for c in selections],
