@@ -93,6 +93,33 @@ def wake_auditor(api, now=None, dry_run=False):
     return dict(result, action='dispatched', dispatched=True)
 
 
+def night_retry(token, now, dry_run=False, api=None):
+    """Second Night attempt in the useful window (22/12/2026 coverage fix).
+
+    This backup already runs every 20 minutes 00:00-05:40 Rome on an
+    existing schedule and holds actions:write; the Night backup workflow
+    itself cannot gain new schedules from the GitHub App (no workflows
+    permission). wake_night is idempotent: it dispatches only when no
+    Night is active and none succeeded today, inside 02:00-06:00. A
+    failed Night therefore gets another attempt the same night instead
+    of waiting for the delayed native schedule. Never fails the Auditor
+    backup: the next 20-minute check retries.
+    """
+    now = now.astimezone(ROME)
+    if not 2 <= now.hour < 6:
+        return {'action': 'outside_night_window', 'dispatched': False}
+    try:
+        if api is None:
+            from night_backup_dispatch import GitHub as NightGitHub, wake_night
+            api = NightGitHub(token)
+        else:
+            from night_backup_dispatch import wake_night
+        return wake_night(api, now=now, dry_run=dry_run)
+    except Exception as error:
+        return {'action': 'night_wake_failed', 'error': type(error).__name__,
+                'dispatched': False}
+
+
 def main():
     if os.getenv('GITHUB_REPOSITORY') != REPOSITORY or os.getenv('GITHUB_REF') != 'refs/heads/main':
         raise RuntimeError('Auditor backup may run only on production main')
@@ -104,6 +131,8 @@ def main():
         # These errors happen on reads after the client's bounded retries.
         result = {'action': 'github_listing_unavailable', 'observed_at': now.isoformat(),
                   'dry_run': dry_run, 'football_calls': 0, 'dispatched': False}
+    night = night_retry(os.getenv('GITHUB_TOKEN'), now, dry_run=dry_run)
+    print(json.dumps({'night_backup': night}, sort_keys=True))
     print(json.dumps(result, sort_keys=True))
     if os.getenv('GITHUB_STEP_SUMMARY'):
         with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as out:

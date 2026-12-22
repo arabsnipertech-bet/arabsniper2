@@ -385,7 +385,7 @@ def write_manifest(s3, bucket, index):
     # Pointer last: a failed upload leaves the previous checkpoint recoverable.
     s3.put_object(Bucket=bucket, Key='state/current.json', Body=manifest, ContentType='application/json')
 
-def restore_subset(storage, bucket, root, index, paths, *, fast_restore=False):
+def restore_subset(storage, bucket, root, index, paths, *, fast_restore=False, worker_count=None):
     """Download only named pointers and their verified content-addressed chunks."""
     def download(path, raw=None):
         info = index[path]
@@ -429,16 +429,23 @@ def restore_subset(storage, bucket, root, index, paths, *, fast_restore=False):
 
             def grouped(item):
                 digest, aliases = item
-                try:
-                    raw = read_checkpoint_object(storage, bucket, 'state/objects/'+digest)
-                    return [part for path in aliases for part in download(path, raw)]
-                except Exception as error:
-                    # Safe path/type only: never SDK messages, headers or keys.
-                    print(f'Fast restore object failed: {aliases[0]} ({type(error).__name__})', flush=True)
-                    raise
+                # One transient R2 read must not kill the whole Night restore
+                # (22/12/2026: restore failed before the scan, no retry).
+                # Objects are immutable and checksum-verified on every try.
+                for attempt in range(1, 4):
+                    try:
+                        raw = read_checkpoint_object(storage, bucket, 'state/objects/'+digest)
+                        return [part for path in aliases for part in download(path, raw)]
+                    except Exception as error:
+                        # Safe path/type only: never SDK messages, headers or keys.
+                        print(f'Fast restore object failed: {aliases[0]} '
+                              f'({type(error).__name__}) attempt {attempt}/3', flush=True)
+                        if attempt == 3:
+                            raise
+                        sleep(attempt)
 
             parts = set()
-            workers = 24 if os.getenv('ARAB_FAST_TWO_DAYS') == '1' else 8
+            workers = worker_count or (24 if os.getenv('ARAB_FAST_TWO_DAYS') == '1' else 8)
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 remaining = iter(groups.items())
                 tasks = {pool.submit(grouped, item) for _, item in zip(range(workers), remaining)}
@@ -468,7 +475,7 @@ def restore_subset(storage, bucket, root, index, paths, *, fast_restore=False):
         batch(chunks, 'chunks')
         return
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=worker_count or 8) as pool:
         chunks = {part for parts in pool.map(download, sorted(set(paths))) for part in parts}
         for _ in pool.map(download, sorted(chunks)):
             pass
@@ -546,16 +553,21 @@ def restore_fast(storage, bucket, root, *, night=False):
             r'data/arab_quote_price_history_\d{8}(?:_[0-9a-f])?\.json', path)}
     if not all('data/'+name in paths for name in GOLD):
         raise ValueError('Private Fast checkpoint is missing Gold feeds')
+    # Night restores the most and had the fewest workers (8 vs Fast 24):
+    # 32 minutes on 21/12, failed on 22/12. Same parallelism as Fast.
+    workers = 24 if night or os.getenv('ARAB_FAST_TWO_DAYS') == '1' else 8
     with TemporaryDirectory(prefix='.gold-fast-', dir=root) as directory:
         staging = Path(directory)
-        restore_subset(storage, bucket, staging, index, paths, fast_restore=True)
+        restore_subset(storage, bucket, staging, index, paths, fast_restore=True,
+                       worker_count=workers)
         if night or os.getenv('ARAB_FAST_TWO_DAYS') == '1':
             from quote_history import PREFIX as PRICE_PREFIX, INDEX as PRICE_INDEX
             mapping = read_store(staging/'data'/PRICE_INDEX, {}).get('fixtures', {})
             fixture_ids = {str(m.get('fixture', {}).get('fixture_id')) for name in (GOLD_DAYS if night else GOLD_DAYS[:2])
                            for m in read_store(staging/'data'/name, {}).get('matches', [])}
             partitions = {'data/'+PRICE_PREFIX+mapping[fid]+'.json' for fid in fixture_ids if fid in mapping}
-            restore_subset(storage, bucket, staging, index, partitions, fast_restore=True)
+            restore_subset(storage, bucket, staging, index, partitions, fast_restore=True,
+                           worker_count=workers)
             atomic_bytes(staging/'.gold-fast-sources.json',json.dumps(index).encode())
         for path in staging.rglob('*'):
             if path.is_file():
@@ -565,6 +577,63 @@ def restore_fast(storage, bucket, root, *, night=False):
                     os.replace(path, target)
     print(f'Fast checkpoint inputs restored: {len(paths)} pointers; archive and existing journals retained in R2', flush=True)
 
+
+
+def night_already_complete(storage, bucket, root, *, materialize=False):
+    """Light already-done check: marker + three day boards only.
+
+    The full Night restore (whole prematch archive) used to run before the
+    guard, wasting ~27 minutes on duplicate runs and failing the run before
+    the guard could skip it. This reads only the completion marker and the
+    three day payloads it certifies; anything missing means not complete.
+    """
+    from night_scan_guard import MARKER, completed_today
+    index = previous_manifest(storage, bucket)
+    paths = {MARKER, *('data/'+name for name in GOLD_DAYS)}
+    if not paths <= index.keys():
+        return False
+    with TemporaryDirectory(prefix='.gold-night-guard-', dir=root) as directory:
+        staging = Path(directory)
+        restore_subset(storage, bucket, staging, index, paths, fast_restore=True)
+        done = completed_today(staging)
+        if done and materialize:
+            # Leave marker + day boards in the checkout so the workflow's
+            # own guard step also skips the duplicate scan.
+            for path in staging.rglob('*'):
+                if path.is_file():
+                    target = Path(root) / path.relative_to(staging)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(path, target)
+        return done
+
+
+def restore_night(storage, bucket, root):
+    """Night restore with light already-done guard and one whole retry.
+
+    The workflow cannot be edited by the GitHub App (no workflows
+    permission), so the guard/retry live here: a duplicate run restores
+    only marker + day boards and the guard step skips the scan; a failed
+    restore is retried once before the run is lost (22/12/2026).
+    """
+    if os.getenv('ARAB_FORCE_NIGHT') != 'true':
+        try:
+            if night_already_complete(storage, bucket, root, materialize=True):
+                print('Night Scan already completed for this Rome date; '
+                      'heavy restore skipped', flush=True)
+                return 'already_complete'
+        except Exception as error:
+            print(f'Night light guard unavailable ({type(error).__name__}); '
+                  'full restore continues', flush=True)
+    for attempt in (1, 2):
+        try:
+            restore_fast(storage, bucket, root, night=True)
+            return 'restored'
+        except Exception as error:
+            print(f'Night restore attempt {attempt}/2 failed '
+                  f'({type(error).__name__})', flush=True)
+            if attempt == 2:
+                raise
+            sleep(20)
 
 def restore(s3,bucket,root,manifest_sha=None):
     root=Path(root)
@@ -650,7 +719,7 @@ if __name__=='__main__':
     import argparse
     from datetime import date
     parser=argparse.ArgumentParser()
-    parser.add_argument('command',choices=('publish','restore','publish-fast','restore-fast','restore-night','restore-v7-priority','checkpoint',
+    parser.add_argument('command',choices=('publish','restore','publish-fast','restore-fast','restore-night','night-guard','restore-v7-priority','checkpoint',
                                            'checkpoint-day','checkpoint-results'))
     parser.add_argument('--date',type=date.fromisoformat)
     parser.add_argument('--legacy',action='store_true')
@@ -660,10 +729,18 @@ if __name__=='__main__':
         parser.error('--date is required for dated priority operations')
     if args.manifest_sha and args.command!='restore':parser.error('--manifest-sha applies only to restore')
     try:
-        storage,bucket,root=client(fast_restore=args.command in ('restore-fast','restore-night')),os.environ['R2_BUCKET'],Path(__file__).resolve().parents[1]
+        storage,bucket,root=client(fast_restore=args.command in ('restore-fast','restore-night','night-guard')),os.environ['R2_BUCKET'],Path(__file__).resolve().parents[1]
         if args.command=='checkpoint':publish(storage,bucket,root,checkpoint_only=True)
         elif args.command=='publish-fast':publish(storage,bucket,root,selected_paths=FAST_DATA)
-        elif args.command in ('restore-fast','restore-night'):restore_fast(storage,bucket,root,night=args.command=='restore-night')
+        elif args.command=='restore-night':restore_night(storage,bucket,root)
+        elif args.command=='restore-fast':restore_fast(storage,bucket,root)
+        elif args.command=='night-guard':
+            done=os.getenv('ARAB_FORCE_NIGHT')!='true' and night_already_complete(storage,bucket,root)
+            print('Night Scan already completed for this Rome date; heavy restore skipped' if done
+                  else 'Night Scan required',flush=True)
+            if os.getenv('GITHUB_OUTPUT'):
+                with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+                    out.write(f"run={'false' if done else 'true'}\n")
         elif args.command=='checkpoint-day':checkpoint_day(storage,bucket,root,args.date,legacy=args.legacy)
         elif args.command=='checkpoint-results':checkpoint_results(storage,bucket,root,args.date)
         elif args.command=='restore-v7-priority':restore_v7_priority(storage,bucket,root,args.date)

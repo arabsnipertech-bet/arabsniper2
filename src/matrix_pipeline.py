@@ -9,7 +9,8 @@ from multimarket_model import stamp
 from opportunity_policy import POLICY_ID, goal_market, numeric
 from platinum_policy import POLICY_ID as PLATINUM_POLICY_ID
 from gold_competitions import (SCOPE_ID, profile as whitelist_profile, fixture_allowed,
-                               fixture_profile, enforce_day, output_allowed)
+                               fixture_profile, enforce_day, output_allowed,
+                               merge_excluded_sample, provider_excluded_entry)
 
 LEGACY = {'over25_ft': specification('total', 'ft', 'over', 2.5),
           'over15_ht': specification('total', 'ht', 'over', 1.5),
@@ -155,11 +156,20 @@ def complete_day(ns, client, day, as_of):
         seen.add(fid)
     day['matches'].sort(key=lambda m: ((m.get('fixture') or {}).get('kickoff') or '', str((m.get('fixture') or {}).get('fixture_id'))))
     drop_reasons, status_counts = Counter(), Counter()
+    provider_excluded = []
     for r in rows:
         decision = fixture_profile(r)
         status_counts[str(((r.get('fixture') or {}).get('status') or {}).get('short') or 'unknown')] += 1
         if not decision['allowed']:
             drop_reasons[decision['reason']] += 1
+            provider_excluded.append(provider_excluded_entry(r, decision))
+    if response is not None:
+        # Per-fixture reason for real matches outside the board (bounded
+        # sample in gold_scope; Greece/Super Cups stay closed, only labelled).
+        scope = day.setdefault('gold_scope', {})
+        scope['excluded_sample'] = merge_excluded_sample(
+            scope.get('excluded_sample'), provider_excluded)
+        scope['excluded_provider_fixtures'] = len(provider_excluded)
     day['universal_coverage'] = {'available_fixture_ids': len({str(r.get('fixture', {}).get('id')) for r in rows if fixture_allowed(r)}) if response is not None else None,
         'provider_fixture_rows': len(rows) if response is not None else None,
         'displayed_fixtures': len(day['matches']),
