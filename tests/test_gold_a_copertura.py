@@ -176,3 +176,83 @@ class NightRestoreResilience(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NightRetryRoutes(unittest.TestCase):
+    def test_restore_night_skips_heavy_restore_when_already_complete(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            source, target = Path(a), Path(b)
+            data = source / 'data'
+            data.mkdir()
+            today = guard.window(guard.datetime.now(guard.TZ))
+            for i, date in enumerate(today, 1):
+                (data / f'arab_quote_day{i}.json').write_text(json.dumps(
+                    {'date': date, 'matches': [],
+                     'updated_at': f'{today[0]}T03:00:00+01:00',
+                     'refresh_status': 'ok'}))
+            for name in gs.GOLD[3:]:
+                (data / name).write_text('{}')
+            (data / 'arab_quote_extra_archive.json').write_text('{"big":true}')
+            guard.record_completion(source, f'{today[0]}T02:20:00+01:00',
+                                    f'{today[0]}T03:00:00+01:00')
+            store = Store(source)
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(gs.restore_night(store, 'test', target),
+                                 'already_complete')
+            # Marker materialized for the workflow guard; archive not restored.
+            self.assertTrue((target / guard.MARKER).exists())
+            self.assertTrue(guard.completed_today(target))
+            self.assertFalse((target / 'data/arab_quote_extra_archive.json').exists())
+
+    def test_restore_night_retries_whole_restore_once(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            source, target = Path(a), Path(b)
+            feeds(source)
+            store = Store(source)
+            calls = {'n': 0}
+            real = gs.restore_fast
+
+            def flaky(storage, bucket, root, night=False):
+                calls['n'] += 1
+                if calls['n'] == 1:
+                    raise ConnectionError('transient')
+                return real(storage, bucket, root, night=night)
+
+            with redirect_stdout(io.StringIO()), \
+                    patch.object(gs, 'restore_fast', flaky), \
+                    patch.object(gs, 'sleep', lambda s: None):
+                self.assertEqual(gs.restore_night(store, 'test', target), 'restored')
+            self.assertEqual(calls['n'], 2)
+
+    def test_night_retry_window_and_idempotent_dispatch(self):
+        import auditor_backup_dispatch as backup
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        rome = ZoneInfo('Europe/Rome')
+
+        class Api:
+            def __init__(self, active=False, success=False):
+                self.active, self.success, self.dispatched = active, success, 0
+
+            def runs(self, status):
+                if status == 'success':
+                    return [{'head_branch': 'main', 'status': 'completed',
+                             'conclusion': 'success',
+                             'run_started_at': '2026-12-26T01:20:00+00:00',
+                             'updated_at': '2026-12-26T02:00:00+00:00'}] if self.success else []
+                return [{'id': 7}] if self.active else []
+
+            def dispatch(self):
+                self.dispatched += 1
+
+        night = datetime(2026, 12, 26, 3, 20, tzinfo=rome)
+        api = Api()
+        self.assertEqual(backup.night_retry('t', night, api=api)['action'], 'dispatched')
+        self.assertEqual(api.dispatched, 1)
+        self.assertEqual(backup.night_retry('t', night, api=Api(active=True))['action'],
+                         'already_active')
+        self.assertEqual(backup.night_retry('t', night, api=Api(success=True))['action'],
+                         'already_completed')
+        day = datetime(2026, 12, 26, 12, 0, tzinfo=rome)
+        self.assertEqual(backup.night_retry('t', day, api=Api())['action'],
+                         'outside_night_window')

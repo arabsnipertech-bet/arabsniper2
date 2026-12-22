@@ -579,7 +579,7 @@ def restore_fast(storage, bucket, root, *, night=False):
 
 
 
-def night_already_complete(storage, bucket, root):
+def night_already_complete(storage, bucket, root, *, materialize=False):
     """Light already-done check: marker + three day boards only.
 
     The full Night restore (whole prematch archive) used to run before the
@@ -595,7 +595,45 @@ def night_already_complete(storage, bucket, root):
     with TemporaryDirectory(prefix='.gold-night-guard-', dir=root) as directory:
         staging = Path(directory)
         restore_subset(storage, bucket, staging, index, paths, fast_restore=True)
-        return completed_today(staging)
+        done = completed_today(staging)
+        if done and materialize:
+            # Leave marker + day boards in the checkout so the workflow's
+            # own guard step also skips the duplicate scan.
+            for path in staging.rglob('*'):
+                if path.is_file():
+                    target = Path(root) / path.relative_to(staging)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(path, target)
+        return done
+
+
+def restore_night(storage, bucket, root):
+    """Night restore with light already-done guard and one whole retry.
+
+    The workflow cannot be edited by the GitHub App (no workflows
+    permission), so the guard/retry live here: a duplicate run restores
+    only marker + day boards and the guard step skips the scan; a failed
+    restore is retried once before the run is lost (22/12/2026).
+    """
+    if os.getenv('ARAB_FORCE_NIGHT') != 'true':
+        try:
+            if night_already_complete(storage, bucket, root, materialize=True):
+                print('Night Scan already completed for this Rome date; '
+                      'heavy restore skipped', flush=True)
+                return 'already_complete'
+        except Exception as error:
+            print(f'Night light guard unavailable ({type(error).__name__}); '
+                  'full restore continues', flush=True)
+    for attempt in (1, 2):
+        try:
+            restore_fast(storage, bucket, root, night=True)
+            return 'restored'
+        except Exception as error:
+            print(f'Night restore attempt {attempt}/2 failed '
+                  f'({type(error).__name__})', flush=True)
+            if attempt == 2:
+                raise
+            sleep(20)
 
 def restore(s3,bucket,root,manifest_sha=None):
     root=Path(root)
@@ -694,7 +732,8 @@ if __name__=='__main__':
         storage,bucket,root=client(fast_restore=args.command in ('restore-fast','restore-night','night-guard')),os.environ['R2_BUCKET'],Path(__file__).resolve().parents[1]
         if args.command=='checkpoint':publish(storage,bucket,root,checkpoint_only=True)
         elif args.command=='publish-fast':publish(storage,bucket,root,selected_paths=FAST_DATA)
-        elif args.command in ('restore-fast','restore-night'):restore_fast(storage,bucket,root,night=args.command=='restore-night')
+        elif args.command=='restore-night':restore_night(storage,bucket,root)
+        elif args.command=='restore-fast':restore_fast(storage,bucket,root)
         elif args.command=='night-guard':
             done=os.getenv('ARAB_FORCE_NIGHT')!='true' and night_already_complete(storage,bucket,root)
             print('Night Scan already completed for this Rome date; heavy restore skipped' if done
