@@ -356,6 +356,12 @@ class ProspectiveExportSessionEvidence(unittest.TestCase):
                     'market_id': combo, 'label': 'Over 0,5 PT + Over 0,5 ST',
                     'odd': 1.95, 'fair': .48, 'group': 4, 'level': 'BLU',
                     'relations': [], 'tags': []}},
+                'shadow_old': {'level': 'GOLD', 'selections': [
+                    {'market_id': over15, 'label': 'Over 1,5 PT', 'odd': 2.4,
+                     'fair': .4, 'group': 1, 'level': 'GOLD',
+                     'relations': ['prezzo_movimento'],
+                     'tags': ['prezzo_movimento']}],
+                    'alternatives': []},
                 'tags': ['pt_volatilita']},
             'discarded_counts': {}}}
         snapshot['sha256'] = fingerprint({k: v for k, v in snapshot.items() if k != 'sha256'})
@@ -376,3 +382,8 @@ class ProspectiveExportSessionEvidence(unittest.TestCase):
         self.assertEqual(summary['session/shadow_a/tag/pt_volatilita']['settled'], 1)
         self.assertEqual(summary['session/shadow_b/combo_05']['won'], 1)
         self.assertEqual(summary['session/shadow_b/level/BLU']['slots'], 1)
+        # Old rule settled in shadow only (22/12 B), visible unchanged.
+        self.assertEqual(
+            summary['session/shadow_old_selection/level/GOLD']['won'], 1)
+        self.assertEqual(
+            summary['session/shadow_old_selection/relation/prezzo_movimento']['settled'], 1)

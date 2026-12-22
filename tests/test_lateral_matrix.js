@@ -37,8 +37,8 @@ const api=require('../web/lateral-matrix.js');
  assert.match(blu,/data-level="BLU"/);assert.match(blu,/Valuta: <b>Da valutare \(Blu\)<\/b>/);
  assert.match(blu,/>Studio<\/span><b>GG PT<\/b>/);assert.match(blu,/>Osservazione<\/span><b>2 FT<\/b>/);
  assert.doesNotMatch(blu,/NO BET/);
- // Striscia sessione: prossima fascia, migliore per fascia, combinazioni
- // solo Gold/Platinum di partite diverse; deboli e terminate escluse.
+ // Striscia sessione C 22/12: piu probabile per fascia con etichetta
+ // vera (anche Blu), automatica separata solo Gold/Platinum.
  const mk=(time,kickoff,match,level,label,odd,probability)=>({fixture:{time,kickoff,match,status_short:'NS'},
   multimarket:{matrix:{v7:{decision_paths:{session:{level,selections:[{label,odd,probability,level}]}}}}}});
  const strip=api.sessionStrip([
@@ -47,13 +47,28 @@ const api=require('../web/lateral-matrix.js');
   mk('18:00','2026-12-20T18:00:00+01:00','E – F','PLATINUM','Over 2,5 FT',2.5,.4),
   mk('20:45','2026-12-20T20:45:00+01:00','G – H','GOLD','1 FT',1.8,.55),
   mk('21:00','2026-12-20T21:00:00+01:00','I – L','NO_BET','Over 1,5 PT',2,.5),
-  mk('12:30','2026-12-20T12:30:00+01:00','M – N','BLU','Over 1,5 PT',2,.6),
+  mk('15:45','2026-12-20T15:45:00+01:00','M – N','BLU','Over 1,5 PT',2,.6),
  ],Date.parse('2026-12-20T14:00:00+01:00'));
- assert.match(strip,/Prossima fascia 15:00/);
+ assert.match(strip,/Prossima fascia 15:00/); // Blu piu probabile 15:00, etichetta vera
+ assert.match(strip,/Più probabile per fascia/);
+ assert.match(strip,/data-most-probable data-level="BLU"/);
+ assert.match(strip,/M – N/);assert.match(strip,/>Blu<\/span>/);
+ assert.match(strip,/Automatica Gold\/Platinum/);
  assert.match(strip,/data-combo="singola"/);assert.match(strip,/data-combo="doppia"/);
  assert.match(strip,/data-combo="multipla"/);
  assert.match(strip,/Quota <b>9,00<\/b> · Probabilità <b>11%<\/b>/); // 2*2.5*1.8, .5*.4*.55
- assert.doesNotMatch(strip,/I – L/);assert.doesNotMatch(strip,/M – N/); // Blu mai promossa
+ assert.doesNotMatch(strip,/I – L/); // NO_BET senza selezioni esclusa
+ // Blu nella piu probabile, mai nelle combinazioni automatiche.
+ const combos=strip.slice(strip.indexOf('Automatica Gold/Platinum'));
+ assert.doesNotMatch(combos,/M – N/);assert.doesNotMatch(combos,/data-level="BLU"/);
+ // Solo Blu: striscia presente, automatica dichiarata non costruita.
+ const bluStrip=api.sessionStrip([
+  mk('16:00','2026-12-22T16:00:00+01:00','S – K','BLU','Under 2,5 FT',1.88,.505),
+ ],Date.parse('2026-12-22T07:00:00+01:00'));
+ assert.match(bluStrip,/data-most-probable data-level="BLU"/);
+ assert.match(bluStrip,/Under 2,5 FT/);assert.match(bluStrip,/51% · 1,88/);
+ assert.match(bluStrip,/Nessuna scelta Gold\/Platinum/);
+ assert.doesNotMatch(bluStrip,/data-combo=/);
  assert.equal(api.sessionStrip([],Date.now()),'');
  // VINTA/PERSA ben visibili: terminate, live gia decise, alternative, riepilogo card.
  const done=api.sessionBoard(view,{fixture:{status_short:'FT',kickoff:view.v7.kickoff,

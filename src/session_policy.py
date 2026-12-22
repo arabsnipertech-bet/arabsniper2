@@ -18,7 +18,7 @@ candidate carrying a proven relation is preferred inside its group so the
 relation is never hidden behind a slightly higher weak fair.
 
 GOLD = one specific proven relation, PLATINUM = two or more independent
-relations. Relations are defined in advance and only these three exist:
+relations. Relations are defined in advance and only these two promote:
 - favorita_vulnerabile: home favourite 1.35-1.70 dropping strongly
   (1X2 fair +1.0pp or more) while conceding / with a vulnerable defence
   and an away side able to score (the documented steam niche), for goal
@@ -26,9 +26,17 @@ relations. Relations are defined in advance and only these three exist:
 - pt_volatilita: both teams scoreless in their last PT match(es) with a
   prolific PT peak history, statistical lambda PT floor and a good price.
   Historic study: 42 cases, 50.0% at 2.54, ROI +27.3% (18/12/2026).
-- prezzo_movimento: coherent price and movement as ONE market relation
-  (verified fair movement >= +0.5pp, low margin, no reversal). Price and
-  movement are never counted as two relations.
+- prezzo_movimento: coherent price and movement. Since 22/12/2026
+  (Bruno, Boxing Day B) it is SUPPORT only, never a promoting relation:
+  history did not show it separating winners from losers inside its odds
+  band, yet it dominated Gold (60/84 Gold/Platinum selections 20/12).
+  Alone it stays BLU (STUDIO/OSSERVAZIONE as an alternative, by
+  position); beside one true relation the choice is GOLD, never
+  PLATINUM from price+movement. It remains a visible secondary reason,
+  a prospective tag, and the ordering preference it already was, so the
+  visible choices do not change: only the labels get honest. The old
+  rule (price+movement promotes) is recorded in shadow for the Boxing
+  Day comparison and is never shown as Gold.
 Generic statistics, Campo above fair, convergence and OCI never promote:
 history showed they do not discriminate. Campo is recorded for audit only.
 
@@ -56,8 +64,8 @@ This module is the single judge: Fast (Python) and the proximity Worker
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20261220_V2'
-SHADOW_VERSION = 'SHADOW_EVIDENZA_20261221_V1'
+POLICY = 'SESSIONE_GIORNALIERA_20261222_V3'
+SHADOW_VERSION = 'SHADOW_EVIDENZA_20261222_V2'
 SHADOW_A_RELATION_TIE_PP = 2.0
 SHADOW_B_COMBO_FAIR_MIN = 0.48
 SHADOW_B_COMBO_ODD_MAX = 1.95
@@ -151,7 +159,14 @@ def _goal_market(spec):
 
 
 def relations(candidate, context):
-    """Proven specific relations only. Market counts once, never twice."""
+    """True promoting relations, plus price+movement as support only.
+
+    Returns (relations, vetoed, tags, support, old_relations): relations
+    promote (favorita_vulnerabile / pt_volatilita); support holds
+    prezzo_movimento when present and never promotes alone or as the
+    second Platinum relation; old_relations is the pre-22/12 set,
+    recorded in shadow only.
+    """
     spec = candidate['spec']
     odd, fair = candidate.get('odd'), candidate.get('fair')
     margin, movement = candidate.get('margin_pct'), candidate.get('movement_pp')
@@ -171,22 +186,24 @@ def relations(candidate, context):
             and pt.get('both_drought') and (pt.get('peak_teams') or 0) >= 1
             and finite(margin) and margin <= 7.0):
         found.append('pt_volatilita')
-    # Coherent price + movement: one single market relation. Margin
-    # <= 6.5% (fair*odd >= ~0.94) keeps PT/GG markets reachable while
-    # still discriminating against high-margin books.
+    # Coherent price + movement: SUPPORT only since 22/12/2026 (B).
+    # Margin <= 6.5% (fair*odd >= ~0.94) keeps PT/GG markets reachable
+    # while still discriminating against high-margin books.
+    support = []
     if (finite(movement) and movement >= MOVEMENT_MIN_PP
             and not candidate.get('reversal')
             and finite(margin) and margin <= 6.5
             and finite(fair) and finite(odd) and fair * odd >= 0.94):
-        found.append('prezzo_movimento')
+        support.append('prezzo_movimento')
     # Prospective evidence tags survive a veto: the tag is recorded and
     # settled on its own, it just earns no promotion here.
-    tags = [r for r in found if r in EVIDENCE_TAGS]
+    tags = [r for r in found + support if r in EVIDENCE_TAGS]
+    old_relations = found + support
     # A strong contrary movement vetoes every promotion: the market is
     # moving against the pick right now, whatever the context says.
     if finite(movement) and movement <= MOVEMENT_VETO_PP:
-        return [], True, tags
-    return found, False, tags
+        return [], True, tags, [], []
+    return found, False, tags, support, old_relations
 
 
 def _level(relation_ids):
@@ -209,7 +226,8 @@ def margin_cap(spec):
 def _public(candidate):
     return {key: candidate.get(key) for key in (
         'market_id', 'label', 'group', 'group_label', 'odd', 'fair', 'probability',
-        'campo', 'margin_pct', 'movement_pp', 'level', 'relations', 'tags', 'reason')}
+        'campo', 'margin_pct', 'movement_pp', 'level', 'relations',
+        'support', 'tags', 'reason')}
 
 
 def judge(candidates, context=None):
@@ -227,6 +245,10 @@ def judge(candidates, context=None):
         candidate = dict(raw)
         spec = candidate['spec']
         candidate['tags'] = []
+        candidate['support'] = []
+        candidate['relations'] = []
+        candidate['old_relations'] = []
+        candidate['preference'] = False
         candidate['group'] = group_of(spec)
         candidate['group_label'] = GROUP_LABELS[candidate['group']]
         odd, fair = candidate.get('odd'), candidate.get('fair')
@@ -243,22 +265,33 @@ def judge(candidates, context=None):
         if reason:
             discarded.append({**candidate, 'discard_reason': reason})
             continue
-        relation_ids, vetoed, tags = relations(candidate, context)
+        relation_ids, vetoed, tags, support, old_ids = relations(candidate, context)
         candidate['tags'] = tags
         candidate['relations'] = relation_ids
+        candidate['support'] = support
+        candidate['old_relations'] = old_ids
+        # Ordering preference is unchanged from the old rule (true
+        # relation or price+movement support first inside a group), so
+        # B cleans labels without hiding or swapping visible choices.
+        candidate['preference'] = bool(old_ids)
         candidate['level'] = _level(relation_ids)
         candidate['probability'] = fair
         if vetoed:
             candidate['reason'] = 'Movimento contrario forte · proposta Blu'
         elif relation_ids:
-            candidate['reason'] = ' + '.join(RELATION_LABELS[r] for r in relation_ids)
+            candidate['reason'] = ' + '.join(
+                [RELATION_LABELS[r] for r in relation_ids]
+                + ['supporto: ' + RELATION_LABELS[r].lower() for r in support])
+        elif support:
+            candidate['reason'] = ('Proposta Blu: ' + RELATION_LABELS[support[0]].lower()
+                                   + ' (supporto, non Gold)')
         else:
             candidate['reason'] = 'Proposta Blu: nessuna relazione provata'
         eligible.append(candidate)
 
     def rank(candidate):
-        # Inside a group: proven relation first, then highest fair.
-        return (0 if candidate['relations'] else 1, -candidate['fair'],
+        # Inside a group: relation/support preference first, then fair.
+        return (0 if candidate['preference'] else 1, -candidate['fair'],
                 candidate['odd'], str(candidate.get('market_id')))
 
     def pick(by_group, sink=None):
@@ -280,9 +313,9 @@ def judge(candidates, context=None):
                     sink.append({**candidate,
                                  'discard_reason': 'incoerente con le selezioni'})
         for candidate in by_group[5]:
-            if len(picked) >= 3 and not candidate['relations']:
+            if len(picked) >= 3 and not candidate['preference']:
                 break
-            weak = [c for c in picked if not c['relations']]
+            weak = [c for c in picked if not c['preference']]
             if len(picked) < 3:
                 if coherent([c['spec'] for c in picked] + [candidate['spec']]):
                     picked.append(candidate)
@@ -313,7 +346,7 @@ def judge(candidates, context=None):
             if coherent([c['spec'] for c in rest] + [candidate['spec']]):
                 alternatives.append(candidate)
                 break
-    alternatives.sort(key=lambda c: (0 if c['relations'] else 1, c['group'], -c['fair']))
+    alternatives.sort(key=lambda c: (0 if c['preference'] else 1, c['group'], -c['fair']))
     alternatives = alternatives[:3]
     # The Over 0,5 PT + Over 0,5 ST combo is a named proposal: when it is
     # eligible and coherent it stays visible as an alternative instead of
@@ -327,19 +360,23 @@ def judge(candidates, context=None):
         if coherent([c['spec'] for c in rest] + [candidate['spec']]):
             alternatives.append(candidate)
         break
-    # Alternatives without a proven relation: first STUDIO, then
-    # OSSERVAZIONE. With a relation they keep GOLD/PLATINUM.
+    # Alternatives without a true relation: first STUDIO, then
+    # OSSERVAZIONE (price+movement support alone lands here, by
+    # position). With a true relation they keep GOLD/PLATINUM.
     weak_seen = 0
     for candidate in alternatives:
         if candidate['relations']:
             continue
         weak_seen += 1
+        support_note = (' · supporto prezzo e movimento, non Gold'
+                        if candidate['support'] else
+                        ': nessuna relazione provata')
         if weak_seen == 1:
             candidate['level'] = 'STUDIO'
-            candidate['reason'] = 'Alternativa Studio: nessuna relazione provata'
+            candidate['reason'] = 'Alternativa Studio' + support_note
         else:
             candidate['level'] = 'OSSERVAZIONE'
-            candidate['reason'] = 'Alternativa in osservazione: nessuna relazione provata'
+            candidate['reason'] = 'Alternativa in osservazione' + support_note
 
     for group in (1, 2, 3, 4, 5):
         for candidate in by_group[group]:
@@ -368,8 +405,8 @@ def judge(candidates, context=None):
     # visible pick, so A vs visible isolates the ordering alone.
     def shadow_a_rank(candidate):
         adjusted = candidate['fair'] + (SHADOW_A_RELATION_TIE_PP / 100
-                                         if candidate['relations'] else 0)
-        return (-adjusted, 0 if candidate['relations'] else 1,
+                                         if candidate['preference'] else 0)
+        return (-adjusted, 0 if candidate['preference'] else 1,
                 -candidate['fair'], candidate['odd'],
                 str(candidate.get('market_id')))
 
@@ -391,6 +428,37 @@ def judge(candidates, context=None):
         # alternative keeps its own level in the shadow record.
         return {**_public(candidate), 'level': _level(candidate['relations'])}
 
+    # Old rule in shadow (22/12/2026 B): price+movement promoted to
+    # Gold, and to Platinum beside one true relation. Same visible
+    # choices (ordering preference unchanged), old labels recorded for
+    # the Boxing Day comparison; never shown as Gold.
+    def old_public(candidate, old_level):
+        return {**_public(candidate), 'level': old_level,
+                'relations': list(candidate['old_relations'])}
+    old_weak_seen = 0
+    old_alternatives = []
+    for candidate in alternatives:
+        if candidate['old_relations']:
+            old_alternatives.append(
+                old_public(candidate, _level(candidate['old_relations'])))
+        else:
+            old_weak_seen += 1
+            old_alternatives.append(old_public(
+                candidate, 'STUDIO' if old_weak_seen == 1 else 'OSSERVAZIONE'))
+    old_levels = [_level(c['old_relations']) for c in selections]
+    old_match_level = ('PLATINUM' if 'PLATINUM' in old_levels
+                       else 'GOLD' if 'GOLD' in old_levels
+                       else 'BLU' if selections else 'NO_BET')
+    shadow_old = {
+        'rule': 'vecchia regola: prezzo+movimento promuove Gold/Platinum',
+        'level': old_match_level,
+        'selections': [old_public(c, _level(c['old_relations']))
+                       for c in selections],
+        'alternatives': old_alternatives,
+        'differs_from_visible': (
+            [c.get('market_id') for c in selections]
+            != [c.get('market_id') for c in selections]),
+    }
     shadow = {
         'version': SHADOW_VERSION,
         'recording_only': True,
@@ -408,6 +476,7 @@ def judge(candidates, context=None):
                              if any(c is shadow_b for c in alternatives) else None),
         },
         'tags': sorted({tag for c in eligible for tag in c.get('tags') or []}),
+        'shadow_old': shadow_old,
     }
     return {
         'policy': POLICY,

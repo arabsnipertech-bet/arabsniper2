@@ -1995,46 +1995,70 @@
    '" data-ko="'+esc(v.kickoff||'')+'" data-session-level="'+esc(session.level||'NO_BET')+
    '" aria-label="Selezioni sessione">'+session.selections.map(card).join('')+'</ul>'+alts;
  }
- // Struttura sessione dentro le selezioni: prossima fascia e migliore
- // per fascia, singola/doppia/multipla costruibili solo da Gold/Platinum
+ // Striscia sessione (C, 22/12/2026): piu probabile per fascia oraria
+ // con etichetta vera Platinum/Gold/Blu (anche Blu, mai chiamata Gold),
+ // poi Singola/Doppia/Multipla automatica separata e solo Gold/Platinum
  // di partite diverse. Probabilita e quota combinate = prodotto.
  function sessionStrip(matches,now=Date.now()){
   const rank=l=>l==='PLATINUM'?2:l==='GOLD'?1:0;
-  const legs=[];
+  const levelName=l=>l==='PLATINUM'?'Platinum':l==='GOLD'?'Gold':'Blu';
+  const mostLegs=[],autoLegs=[];
   for(const m of matches||[]){
    if(phase(m,now)!=='upcoming')continue;
    const session=m.multimarket?.matrix?.v7?.decision_paths?.session;
-   const best=(session?.selections||[]).filter(x=>rank(x.level)>0)
-    .sort((a,b)=>rank(b.level)-rank(a.level)||(b.probability??b.fair)-(a.probability??a.fair))[0];
-   if(!best)continue;
+   const sels=(session?.selections||[]).filter(x=>['PLATINUM','GOLD','BLU'].includes(x.level)&&Number.isFinite(x.probability??x.fair));
+   if(!sels.length)continue;
    const ko=Date.parse(m.fixture?.kickoff);
-   legs.push({ko,time:m.fixture?.time||sessionTime(m.fixture?.kickoff),
+   const base={ko,time:m.fixture?.time||sessionTime(m.fixture?.kickoff),
     band:sessionTime(m.fixture?.kickoff).slice(0,2)+':00',
-    match:m.fixture?.match||((m.fixture?.home||'')+' – '+(m.fixture?.away||'')),
-    label:best.label,odd:best.odd,probability:best.probability??best.fair,level:best.level});}
-  if(!legs.length)return '';
-  legs.sort((a,b)=>a.ko-b.ko);
-  const byBand=new Map();
-  for(const leg of legs){const cur=byBand.get(leg.band);
-   if(!cur||rank(leg.level)>rank(cur.level)||
-    (rank(leg.level)===rank(cur.level)&&leg.probability>cur.probability))byBand.set(leg.band,leg);}
-  const bands=[...byBand.values()].sort((a,b)=>a.ko-b.ko);
+    match:m.fixture?.match||((m.fixture?.home||'')+' – '+(m.fixture?.away||''))};
+   const prob=x=>x.probability??x.fair;
+   const most=[...sels].sort((a,b)=>prob(b)-prob(a)||rank(b.level)-rank(a.level))[0];
+   mostLegs.push({...base,label:most.label,odd:most.odd,
+    probability:prob(most),level:most.level});
+   const best=sels.filter(x=>rank(x.level)>0)
+    .sort((a,b)=>rank(b.level)-rank(a.level)||prob(b)-prob(a))[0];
+   if(best)autoLegs.push({...base,label:best.label,odd:best.odd,
+    probability:prob(best),level:best.level});}
+  if(!mostLegs.length)return '';
+  const byBand=(legs,better)=>{const map=new Map();
+   for(const leg of [...legs].sort((a,b)=>a.ko-b.ko)){const cur=map.get(leg.band);
+    if(!cur||better(leg,cur))map.set(leg.band,leg);}
+   return [...map.values()].sort((a,b)=>a.ko-b.ko);};
+  const mostBands=byBand(mostLegs,(leg,cur)=>leg.probability>cur.probability||
+   (leg.probability===cur.probability&&rank(leg.level)>rank(cur.level)));
+  const autoBands=byBand(autoLegs,(leg,cur)=>rank(leg.level)>rank(cur.level)||
+   (rank(leg.level)===rank(cur.level)&&leg.probability>cur.probability));
   const pct=p=>num(p*100,0)+'%';
-  const legLine=l=>'<li><span>'+esc(l.time)+'</span><b>'+esc(l.label)+'</b>'+
-   '<small>'+esc(l.match)+'</small><strong>'+num(l.odd,2)+' · '+pct(l.probability)+'</strong></li>';
+  const legLine=l=>'<li data-session-leg data-level="'+esc(l.level)+'"><span>'+
+   esc(l.time)+'</span><b>'+esc(l.label)+'</b><small>'+esc(l.match)+
+   '</small><strong>'+num(l.odd,2)+' · '+pct(l.probability)+'</strong></li>';
+  const mostLine=l=>'<li data-most-probable data-level="'+esc(l.level)+'">'+
+   '<span class="mx-most-band">'+esc(l.band)+'</span>'+
+   '<span class="mx-most-level" data-level="'+esc(l.level)+'">'+
+   esc(levelName(l.level))+'</span><b>'+esc(l.label)+'</b>'+
+   '<small>'+esc(l.time)+' · '+esc(l.match)+'</small>'+
+   '<strong>'+pct(l.probability)+' · '+num(l.odd,2)+'</strong></li>';
   const combo=(title,items)=>{
    if(!items.length)return '';
    const odd=items.reduce((n,l)=>n*l.odd,1),prob=items.reduce((n,l)=>n*l.probability,1);
    return '<div class="mx-session-combo" data-combo="'+esc(title.toLowerCase())+'"><h4>'+title+
     '</h4><ul>'+items.map(legLine).join('')+'</ul><p>Quota <b>'+num(odd,2)+
     '</b> · Probabilità <b>'+pct(prob)+'</b></p></div>';};
-  const next=bands[0];
+  const next=mostBands[0];
+  const auto=autoBands.length?
+   '<div class="mx-session-combos">'+combo('Singola',autoBands.slice(0,1))+
+   combo('Doppia',autoBands.slice(0,2))+combo('Multipla',autoBands.slice(0,3))+'</div>':
+   '<p class="mx-session-auto-none">Nessuna scelta Gold/Platinum: '+
+   'automatica non costruita.</p>';
   return '<section class="mx-session-strip" data-session-strip aria-label="Sessione giornaliera">'+
    '<div class="mx-session-strip-head"><span>SESSIONE</span><b>Prossima fascia '+esc(next.band)+
    '</b><small>'+esc(next.time)+' · '+esc(next.match)+' · '+esc(next.label)+' '+
-   num(next.odd,2)+' · '+pct(next.probability)+' · '+esc(next.level)+'</small></div>'+
-   '<div class="mx-session-combos">'+combo('Singola',bands.slice(0,1))+
-   combo('Doppia',bands.slice(0,2))+combo('Multipla',bands.slice(0,3))+'</div></section>';
+   num(next.odd,2)+' · '+pct(next.probability)+' · '+esc(levelName(next.level))+'</small></div>'+
+   '<div class="mx-session-most"><h4>Più probabile per fascia</h4><ul>'+
+   mostBands.map(mostLine).join('')+'</ul></div>'+
+   '<div class="mx-session-auto"><h4>Automatica Gold/Platinum</h4>'+auto+
+   '</div></section>';
  }
  function rankedBoard(view,match){
   const session=sessionBoard(view,match);if(session)return session;

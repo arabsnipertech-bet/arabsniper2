@@ -587,6 +587,19 @@ body.cockpit[data-gold-ui] .mx-compact-triad .mx-studio-reserve{grid-column:1/-1
 .mx-session-strip-head span{font-size:.68rem;font-weight:800;letter-spacing:.14em;color:#f3d27a}
 .mx-session-strip-head b{font-size:1.25rem}
 .mx-session-strip-head small{color:#cbd5e1}
+.mx-session-most,.mx-session-auto{margin-top:.7rem}
+.mx-session-most>h4,.mx-session-auto>h4{margin:0 0 .45rem;font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;color:#f3d27a}
+.mx-session-most ul{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
+.mx-session-most li{display:grid;grid-template-columns:auto auto 1fr auto;gap:.15rem .55rem;align-items:baseline;padding:.45rem .6rem;border:1px solid rgba(148,163,184,.35);border-radius:.6rem;background:rgba(2,6,23,.35)}
+.mx-session-most li small{grid-column:3;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx-session-most li strong{font-variant-numeric:tabular-nums}
+.mx-most-band{font-weight:800}
+.mx-most-level{font-weight:900;letter-spacing:.04em}
+.mx-most-level[data-level=GOLD]{color:#f3d27a}
+.mx-most-level[data-level=PLATINUM]{color:#f8fafc}
+.mx-most-level[data-level=BLU]{color:#93c5fd}
+.mx-session-auto{border-top:1px dashed rgba(213,165,57,.45);padding-top:.7rem}
+.mx-session-auto-none{margin:0;color:#cbd5e1}
 .mx-session-combos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.65rem;margin-top:.7rem}
 .mx-session-combo{padding:.7rem .8rem;border:1px solid rgba(148,163,184,.35);border-radius:.75rem;background:rgba(2,6,23,.45)}
 .mx-session-combo h4{margin:0 0 .45rem;font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;color:#f3d27a}
