@@ -178,7 +178,7 @@ CUPS = {
     'scotland': ('FA Cup', 'Scottish Cup', 'League Cup'), 'serbia': ('Cup',),
     'slovakia': ('Cup',), 'spain': ('Copa del Rey', 'Super Cup'),
     'sweden': ('Svenska Cupen',), 'switzerland': ('Schweizer Cup',),
-    'turkey': ('Cup', 'Super Cup'), 'ukraine': ('Cup', 'Super Cup'),
+    'turkey': ('Cup', 'Super Cup', 'Türkiye Kupası', 'Turkiye Kupasi'), 'ukraine': ('Cup', 'Super Cup'),
     'china': ('FA Cup', 'Super Cup'), 'japan': ('Emperor Cup', "Emperor's Cup", 'Emperors Cup', 'J-League Cup', 'Super Cup'),
     'belgium': ('Cup', 'Belgian Cup', 'Super Cup'), 'hungary': ('Magyar Kupa', 'Cup'),
     'israel': ('State Cup', 'Toto Cup', 'Super Cup'), 'qatar': ('Emir Cup', 'Qatar Cup', 'QSL Cup'),
@@ -193,7 +193,7 @@ ALLOWED_CUPS = {
     'germany': ('DFB Pokal',), 'spain': ('Copa del Rey',),
     'france': ('Coupe de France',), 'netherlands': ('KNVB Beker',),
     'portugal': ('Taca de Portugal',), 'scotland': ('FA Cup', 'Scottish Cup', 'League Cup'),
-    'belgium': ('Cup', 'Belgian Cup'), 'turkey': ('Cup',),
+    'belgium': ('Cup', 'Belgian Cup'), 'turkey': ('Cup', 'Türkiye Kupası', 'Turkiye Kupasi'),
     'romania': ('Cupa Romaniei',),
     'japan': ('Emperor Cup', "Emperor's Cup", 'Emperors Cup', 'J-League Cup'),
 }
@@ -327,20 +327,90 @@ def excluded_known_meta(meta):
     return bool(meta.get('country') and meta.get('league') and not output_allowed({'fixture': meta}))
 
 
+# Clear per-fixture exclusion reasons (22/12/2026 coverage fix A): the board
+# only kept aggregate counts, so a real match outside Gold had no readable
+# explanation. Greece and Super Cups stay closed; they are only labelled.
+EXCLUDED_SAMPLE_LIMIT = 60
+REASON_LABELS = {
+    'competition_not_whitelisted': 'Competizione non nella lista Gold (non aperta)',
+    'excluded_lower_division': 'Divisione inferiore chiusa per scelta di copertura',
+    'friendly': 'Amichevole esclusa',
+    'youth_reserve_or_nonlisted_senior_category': 'Giovanili, riserve o categoria non senior esclusa',
+    'youth_or_reserve_fixture': 'Squadra giovanile o riserva esclusa',
+}
+
+
+def reason_label(country, league, reason):
+    name, place = norm(league), norm(country)
+    if 'super cup' in name or 'supercoppa' in name or 'supercupa' in name:
+        return 'Supercoppa chiusa per scelta di copertura (non aperta)'
+    if place == 'greece':
+        return 'Grecia non nella lista competizioni Gold (non aperta)'
+    return REASON_LABELS.get(reason, 'Esclusa dalla lista competizioni Gold')
+
+
+def excluded_entry(fixture_id, kickoff, home, away, country, league, reason):
+    return {'fixture_id': str(fixture_id) if fixture_id is not None else None,
+            'kickoff': kickoff, 'home': home, 'away': away,
+            'country': country, 'league': league, 'reason': reason,
+            'reason_label': reason_label(country, league, reason)}
+
+
+def provider_excluded_entry(raw, decision):
+    fixture, league, teams = raw.get('fixture') or {}, raw.get('league') or {}, raw.get('teams') or {}
+    return excluded_entry(fixture.get('id'), fixture.get('date'),
+                          (teams.get('home') or {}).get('name'),
+                          (teams.get('away') or {}).get('name'),
+                          league.get('country'), league.get('name'),
+                          decision['reason'])
+
+
+def merge_excluded_sample(previous, entries):
+    """Bounded, deduplicated sample; senior exclusions first, then kickoff."""
+    seen, merged = set(), []
+    for entry in list(previous or []) + list(entries or []):
+        if not isinstance(entry, dict):
+            continue
+        key = (entry.get('fixture_id'), entry.get('reason'))
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(entry)
+    weak = ('friendly', 'youth_reserve_or_nonlisted_senior_category',
+            'youth_or_reserve_fixture')
+    merged.sort(key=lambda e: (e.get('reason') in weak, e.get('kickoff') or '',
+                               str(e.get('fixture_id'))))
+    return merged[:EXCLUDED_SAMPLE_LIMIT]
+
+
+
 def enforce_day(day):
-    kept, removed = [], Counter()
+    kept, removed, sample = [], Counter(), []
     previous = day.get('gold_scope') or {}
     for item in day.get('matches', []):
         decision = output_profile(item)
         if output_allowed(item):
             item['gold_scope'] = decision
             kept.append(item)
-        else: removed[decision['reason']] += 1
+        else:
+            removed[decision['reason']] += 1
+            meta = item.get('fixture') or {}
+            sample.append(excluded_entry(meta.get('fixture_id'), meta.get('kickoff'),
+                meta.get('home'), meta.get('away'), meta.get('country'),
+                meta.get('league'), decision['reason']))
     day['matches'] = kept
     if previous.get('policy_id') == SCOPE_ID:
         removed.update(previous.get('exclusion_reasons') or {})
+        sample = merge_excluded_sample(previous.get('excluded_sample'), sample)
+    else:
+        sample = merge_excluded_sample([], sample)
     day['gold_scope'] = {'policy_id': SCOPE_ID, 'allowed_fixtures': len(kept),
         'excluded_fixtures': sum(removed.values()), 'exclusion_reasons': dict(removed),
+        'excluded_sample': sample,
+        'excluded_sample_limit': EXCLUDED_SAMPLE_LIMIT,
+        **({'excluded_provider_fixtures': previous['excluded_provider_fixtures']}
+           if previous.get('policy_id') == SCOPE_ID
+           and isinstance(previous.get('excluded_provider_fixtures'), int) else {}),
         'romania_allowed': True, 'scope': 'selected_senior_divisions_cups_and_official_national_teams'}
     coverage = day.setdefault('universal_coverage', {})
     if coverage.get('competition_policy') != SCOPE_ID:
