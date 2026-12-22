@@ -27,18 +27,41 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(len(r['selections']), 3)
         self.assertTrue(all(s['level'] == 'BLU' for s in r['selections']))
 
-    def test_price_movement_is_one_relation_gold(self):
+    def test_price_movement_alone_is_blu_support_not_gold(self):
+        # B 22/12/2026: price+movement alone never promotes; it stays a
+        # visible support/tag and the old Gold label is shadow only.
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4,
                           movement_pp=.6, margin_pct=4.0)], {})
-        self.assertEqual(r['level'], 'GOLD')
-        self.assertEqual(r['selections'][0]['relations'], ['prezzo_movimento'])
+        self.assertEqual(r['level'], 'BLU')
+        self.assertFalse(r['promoted'])
+        self.assertEqual(r['selections'][0]['level'], 'BLU')
+        self.assertEqual(r['selections'][0]['relations'], [])
+        self.assertEqual(r['selections'][0]['support'], ['prezzo_movimento'])
+        self.assertIn('supporto, non Gold', r['selections'][0]['reason'])
+        old = r['shadow']['shadow_old']
+        self.assertEqual(old['level'], 'GOLD')
+        self.assertEqual(old['selections'][0]['level'], 'GOLD')
+        self.assertEqual(old['selections'][0]['relations'],
+                         ['prezzo_movimento'])
+        self.assertFalse(old['differs_from_visible'])
 
-    def test_two_independent_relations_platinum(self):
+    def test_price_movement_beside_one_true_relation_is_gold_not_platinum(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4,
                           movement_pp=.6, margin_pct=4.0)],
                     {'pt_volatility': PT})
+        self.assertEqual(r['level'], 'GOLD')
+        self.assertEqual(r['selections'][0]['relations'], ['pt_volatilita'])
+        self.assertEqual(r['selections'][0]['support'], ['prezzo_movimento'])
+        # Old rule would have called it Platinum: shadow only.
+        self.assertEqual(r['shadow']['shadow_old']['level'], 'PLATINUM')
+
+    def test_two_true_independent_relations_platinum(self):
+        ctx = {'pt_volatility': PT, 'fav_vulnerable': True,
+               'favorite_movement_pp': 1.4}
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)], ctx)
         self.assertEqual(r['level'], 'PLATINUM')
-        self.assertEqual(len(r['selections'][0]['relations']), 2)
+        self.assertEqual(sorted(r['selections'][0]['relations']),
+                         ['favorita_vulnerabile', 'pt_volatilita'])
 
     def test_contrary_movement_vetoes(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4, movement_pp=-1.5)],
@@ -74,8 +97,10 @@ class SessionPolicy(unittest.TestCase):
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .4,
                           movement_pp=.6, margin_pct=4.0)], {})
+        # Preference unchanged: the support candidate still takes the
+        # slot (choices not hidden/swapped), now labelled Blu.
         self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
-        self.assertEqual(r['level'], 'GOLD')
+        self.assertEqual(r['level'], 'BLU')
 
     def test_group5_only_above_weak(self):
         under = {'kind': 'total', 'period': 'ft', 'side': 'under', 'line': 2.5}
@@ -84,7 +109,7 @@ class SessionPolicy(unittest.TestCase):
                      cand(RES2, '2 FT', 3.5, .25),
                      cand(under, 'Under 2,5 FT', 2.5, .38,
                           movement_pp=.8, margin_pct=4.0)], {})
-        self.assertEqual(r['level'], 'GOLD')
+        self.assertEqual(r['level'], 'BLU')  # support alone, not Gold
         self.assertIn('Under 2,5 FT', [s['label'] for s in r['selections']])
         # Group-5 without relation still fills an empty slot as Blu:
         # a sensible binary quote always yields a proposal.
@@ -113,8 +138,8 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'BLU')
         self.assertEqual([a['level'] for a in r['alternatives']],
                          ['STUDIO', 'OSSERVAZIONE', 'OSSERVAZIONE'])
-        # Alternative with a relation keeps GOLD and sorts first; the
-        # first weak alternative after it is still STUDIO.
+        # Alternative with support only: Studio by position (first weak
+        # alternative), never Gold; old rule Gold in shadow.
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
                      cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(GGPT, 'GG PT', 4.0, .24,
@@ -122,8 +147,11 @@ class SessionPolicy(unittest.TestCase):
                      cand(ggst, 'GG ST', 3.25, .29,
                           movement_pp=.6, margin_pct=4.0),
                      cand(RES2, '2 FT', 3.5, .25)], {})
-        self.assertEqual(r['alternatives'][0]['level'], 'GOLD')
-        self.assertEqual(r['alternatives'][1]['level'], 'STUDIO')
+        self.assertEqual(r['alternatives'][0]['level'], 'STUDIO')
+        self.assertEqual(r['alternatives'][0]['support'], ['prezzo_movimento'])
+        self.assertEqual(r['alternatives'][1]['level'], 'OSSERVAZIONE')
+        self.assertEqual(
+            r['shadow']['shadow_old']['alternatives'][0]['level'], 'GOLD')
 
     def test_combo_05_margin_cap_10_5_only(self):
         combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
@@ -176,16 +204,16 @@ class SessionPolicy(unittest.TestCase):
 
     def test_shadow_a_fair_first_relation_tiebreak_2pp(self):
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
-        # Relation 7pp below the best fair: visible keeps Gold first,
-        # shadow A records the higher-fair Blu. Visible unchanged.
+        # Support 7pp below the best fair: visible preference keeps it
+        # first (Blu), shadow A records the higher-fair Blu.
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .40,
                           movement_pp=.6, margin_pct=4.0)], {})
         self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
-        self.assertEqual(r['level'], 'GOLD')
+        self.assertEqual(r['level'], 'BLU')
         shadow = r['shadow']
         self.assertTrue(shadow['recording_only'])
-        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261221_V1')
+        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261222_V2')
         self.assertEqual(shadow['shadow_a']['selections'][0]['label'],
                          'Over 1,5 ST')
         self.assertEqual(shadow['shadow_a']['selections'][0]['level'], 'BLU')

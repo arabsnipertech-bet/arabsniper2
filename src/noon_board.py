@@ -187,6 +187,13 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
                           'shadow_a_selections': 0, 'shadow_a_differs': 0,
                           'shadow_b_fixtures': 0,
                           'shadow_b_visible_alternative': 0,
+                          # Old rule in shadow (22/12 B): price+movement
+                          # promoted; counted here, never shown Gold.
+                          'shadow_old_gold_selections': 0,
+                          'shadow_old_platinum_selections': 0,
+                          'shadow_old_blu_selections': 0,
+                          'shadow_old_gold_alternatives': 0,
+                          'shadow_old_platinum_alternatives': 0,
                           'shadow_versions': {},
                           'tags': {'prezzo_movimento': 0, 'pt_volatilita': 0},
                           'favorita_vulnerabile_fixtures': 0,
@@ -254,6 +261,19 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
                     shadow_a.get('selections') or [])
                 counts['session']['shadow_a_differs'] += bool(
                     shadow_a.get('differs_from_visible'))
+                shadow_old = shadow.get('shadow_old') or {}
+                for entry in shadow_old.get('selections') or []:
+                    if isinstance(entry, dict):
+                        key = ('shadow_old_' + str(entry.get('level', '')).lower()
+                               + '_selections')
+                        if key in counts['session']:
+                            counts['session'][key] += 1
+                for entry in shadow_old.get('alternatives') or []:
+                    if isinstance(entry, dict):
+                        key = ('shadow_old_' + str(entry.get('level', '')).lower()
+                               + '_alternatives')
+                        if key in counts['session']:
+                            counts['session'][key] += 1
                 shadow_b = shadow.get('shadow_b') or {}
                 if isinstance(shadow_b.get('selection'), dict):
                     counts['session']['shadow_b_fixtures'] += 1

@@ -99,13 +99,22 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   cand(res2,'2 FT',3.5,.25),cand(res1,'1 FT',2.2,.44),
   cand(combo,'Over 0,5 PT + Over 0,5 ST',1.9,.47,{margin_pct:10})],{});
  assert.ok(r.alternatives.some(x=>x.label==='Over 0,5 PT + Over 0,5 ST'));
- // Price+movement is ONE relation: GOLD, never PLATINUM alone.
+ // B 22/12: price+movement alone is Blu support, never Gold; old
+ // Gold label recorded in shadow_old only.
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:.6,margin_pct:4})],{});
- assert.equal(r.level,'GOLD');assert.deepEqual(r.selections[0].relations,['prezzo_movimento']);
- // PT volatility + price/movement: two independent relations -> PLATINUM.
+ assert.equal(r.level,'BLU');assert.deepEqual(r.selections[0].relations,[]);
+ assert.deepEqual(r.selections[0].support,['prezzo_movimento']);
+ assert.equal(r.shadow.shadow_old.level,'GOLD');
+ assert.deepEqual(r.shadow.shadow_old.selections[0].relations,['prezzo_movimento']);
+ // PT volatility + price/movement support: GOLD, never PLATINUM.
  const pt={both_drought:true,peak_teams:2,lambda_pt:.8};
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:.6,margin_pct:4})],
   {pt_volatility:pt});
+ assert.equal(r.level,'GOLD');assert.deepEqual(r.selections[0].relations,['pt_volatilita']);
+ assert.equal(r.shadow.shadow_old.level,'PLATINUM');
+ // Two true relations (favorita + PT volatilita): PLATINUM.
+ r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4)],
+  {pt_volatility:pt,fav_vulnerable:true,favorite_movement_pp:1.4});
  assert.equal(r.level,'PLATINUM');assert.equal(r.selections[0].relations.length,2);
  // Strong contrary movement vetoes promotion.
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:-1.5})],{pt_volatility:pt});
@@ -115,12 +124,12 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  r=judgeSession([cand(gg,'GG PT',4.5,.2),cand(res2,'2 FT',3.5,.25)],ctx);
  assert.equal(r.selections[0].level,'GOLD');
  assert.equal(r.selections.find(x=>x.label==='2 FT').level,'BLU');
- // Group 5 (Under FT) with a relation replaces a Blu slot; without a
- // relation it still fills an empty slot as Blu.
+ // Group 5 (Under FT) with support replaces a weak slot (preference
+ // unchanged, label Blu); without support it fills an empty slot.
  const under={kind:'total',period:'ft',side:'under',line:2.5};
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),cand(gg,'GG PT',4.5,.2),
   cand(res2,'2 FT',3.5,.25),cand(under,'Under 2,5 FT',2.5,.38,{movement_pp:.8,margin_pct:4})],{});
- assert.equal(r.level,'GOLD');
+ assert.equal(r.level,'BLU');
  assert.ok(r.selections.some(x=>x.label==='Under 2,5 FT'));
  r=judgeSession([cand(under,'Under 2,5 FT',2.5,.38)],{});
  assert.equal(r.level,'BLU');assert.equal(r.selections[0].label,'Under 2,5 FT');
@@ -133,9 +142,9 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // fair>=48% odd<=1.95, tags prospective. Visible unchanged, no promotion.
  r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),
   cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:.6,margin_pct:4})],{});
- assert.equal(r.selections[0].label,'Over 1,5 PT');assert.equal(r.level,'GOLD');
+ assert.equal(r.selections[0].label,'Over 1,5 PT');assert.equal(r.level,'BLU');
  assert.equal(r.shadow.recording_only,true);
- assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261221_V1');
+ assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261222_V2');
  assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
  assert.equal(r.shadow.shadow_a.differs_from_visible,true);
  assert.deepEqual(r.selections[0].tags,['prezzo_movimento']);
@@ -160,7 +169,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);
- assert.equal(s.level,'PLATINUM');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261220_V2');
+ assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261222_V3');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};

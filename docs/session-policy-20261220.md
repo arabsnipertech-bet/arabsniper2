@@ -1,6 +1,6 @@
 # Sessione giornaliera — design Bruno 20/12/2026
 
-Policy: `SESSIONE_GIORNALIERA_20261220_V2` (V1 same day, superseded below) (`src/session_policy.py`, parity in
+Policy: `SESSIONE_GIORNALIERA_20261222_V3` (V2 20/12, superseded below) (`src/session_policy.py`, parity in
 `workers/live-scores/proximity.mjs`). Single visible judge for Fast and the
 proximity Worker; parity is covered by `tests/test_session_policy.py` and
 `tests/test_dynamic_prematch.mjs`.
@@ -154,3 +154,50 @@ needs settled prospective cases separating winners from losers in both
 halves; until then nothing here feeds back into selection.
 Homepage/Stripe/auth/production token untouched. Rollback: revert this PR
 (shadow recording disappears, visible judge identical).
+
+
+## B + C — Boxing Day clean-up (Bruno, 22/12/2026)
+
+Approved light clean-up before Boxing Day. Combo Over 0,5 PT + Over
+0,5 ST unchanged (alternative/shadow B, fair ≥ 48%, odd ≤ 1,95).
+Homepage, Stripe, auth, production Telegram token and Facebook
+untouched. Rollback: revert this PR.
+
+- **B — price+movement no longer promotes.** `prezzo_movimento` alone
+  is support only: BLU as a main selection, STUDIO/OSSERVAZIONE as an
+  alternative by position, with a short visible reason ("supporto, non
+  Gold"). GOLD needs at least one true specific relation
+  (`favorita_vulnerabile` or `pt_volatilita`); PLATINUM needs both
+  true independent relations. Price+movement beside one true relation
+  is GOLD, never PLATINUM, and stays a secondary reason/tag.
+  History: the relation did not separate winners from losers in its
+  odds band, yet carried 60/84 Gold/Platinum selections on 20/12 and
+  12/18 on 21/12. Simulation on the noon boards, labels only:
+  20/12 Gold/Platinum selections 84 → 28 (56 downgraded to Blu),
+  matches 55 Gold/Platinum → 15 Gold / 0 Platinum; 21/12 selections
+  18 → 8 (10 downgraded), matches 9 → 4 Gold / 0 Platinum. Zero
+  Gold/Platinum selections carry price+movement alone after B.
+- **Visible choices do not change.** The ordering preference inside a
+  group (true relation or price+movement support first), group-5
+  replacement, alternative order and shadow A tie-break keep the old
+  preference, so B hides and swaps nothing: it only makes labels
+  honest. Removing the preference would swap in higher-fair Blu
+  choices; that is a different change and was not approved.
+- **Old rule in shadow.** `shadow.shadow_old` (shadow version
+  `SHADOW_EVIDENZA_20261222_V2`) records the same selections/
+  alternatives with the old labels (price+movement promoted to Gold,
+  Platinum beside one true relation) for the Boxing Day comparison.
+  It is never shown as Gold. Noon counts add `shadow_old_*`
+  selections/alternatives; the auditor settles
+  `session/shadow_old_selection` and `session/shadow_old_alternative`
+  beside the visible slots. Visible policy is
+  `SESSIONE_GIORNALIERA_20261222_V3`, parity Fast Python / proximity
+  Worker.
+- **C — session strip.** The strip shows the most probable main
+  selection per kickoff hour band with its true label
+  Platinum/Gold/Blu, even when Blu, never calling it Gold. Below it,
+  clearly separate, "Automatica Gold/Platinum" keeps
+  Singola/Doppia/Multipla built only from Gold/Platinum across bands;
+  with no Gold/Platinum it says the automatic combination is not
+  built. Clear page, few writings, loading bar and
+  Terminate/Live/Da iniziare, won green / lost red unchanged.

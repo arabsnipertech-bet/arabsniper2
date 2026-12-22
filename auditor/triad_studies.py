@@ -177,6 +177,7 @@ def session_studies(snapshot, result):
     shadow = session.get('shadow') if isinstance(session.get('shadow'), dict) else {}
     shadow_a = shadow.get('shadow_a') if isinstance(shadow.get('shadow_a'), dict) else {}
     shadow_b = shadow.get('shadow_b') if isinstance(shadow.get('shadow_b'), dict) else {}
+    shadow_old = shadow.get('shadow_old') if isinstance(shadow.get('shadow_old'), dict) else {}
     return {
         'policy': session.get('policy'),
         'level': session.get('level'),
@@ -194,6 +195,15 @@ def session_studies(snapshot, result):
         'shadow_b': ([_session_entry(shadow_b['selection'], result, 'shadow_b')]
                      if isinstance(shadow_b.get('selection'), dict) else []),
         'shadow_b_visible_slot': shadow_b.get('visible_slot'),
+        # Old rule (22/12 B): price+movement promoted. Settled in
+        # shadow for the Boxing Day comparison, never shown as Gold.
+        'shadow_old_level': shadow_old.get('level'),
+        'shadow_old_selections': [_session_entry(p, result, 'shadow_old_selection')
+                                  for p in shadow_old.get('selections') or []
+                                  if isinstance(p, dict)],
+        'shadow_old_alternatives': [_session_entry(p, result, 'shadow_old_alternative')
+                                    for p in shadow_old.get('alternatives') or []
+                                    if isinstance(p, dict)],
         'discarded_counts': session.get('discarded_counts') or {},
     }
 
@@ -201,7 +211,8 @@ def session_studies(snapshot, result):
 def session_summaries(rows):
     """Aggregate settled session evidence, once per fixture.
 
-    Labels: session/<slot> (selection/alternative/shadow_a/shadow_b),
+    Labels: session/<slot> (selection/alternative/shadow_a/shadow_b/
+    shadow_old_selection/shadow_old_alternative),
     session/<slot>/level/<LEVEL>, session/<slot>/relation/<id>,
     session/<slot>/tag/<id>, session/<slot>/relations/<n>,
     session/<slot>/combo, session/<slot>/combo_05, plus
@@ -235,7 +246,9 @@ def session_summaries(rows):
             continue
         seen.add(fixture_id)
         entries = (session['selections'] + session['alternatives']
-                   + session.get('shadow_a', []) + session.get('shadow_b', []))
+                   + session.get('shadow_a', []) + session.get('shadow_b', [])
+                   + session.get('shadow_old_selections', [])
+                   + session.get('shadow_old_alternatives', []))
         for entry in entries:
             slot = entry['slot']
             labels = [f'session/{slot}', f"session/{slot}/level/{entry['level']}",
