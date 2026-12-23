@@ -1,1 +1,11 @@
-{"date":"2026-12-23","action":"publish_gold_information","authorized_by":"Bruno Pirolo via ChatGPT","campaign":"gold-evergreen"}
+{
+  "date": "2026-12-23",
+  "action": "publish_gold_information",
+  "authorized_by": "Bruno Pirolo via ChatGPT",
+  "campaign": "gold-evergreen",
+  "retry": {
+    "of_run": 51324546916,
+    "authorized_by": "Bruno Pirolo via ChatGPT",
+    "reason": "Owner requested one retry after confirmed pre-send failure"
+  }
+}
