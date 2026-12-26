@@ -308,15 +308,15 @@ class DailyRecoveryTests(unittest.TestCase):
                        'sha256': {path: hashlib.sha256((root / path).read_bytes()).hexdigest()
                                   for path in sorted(paths)}}
             write_store(root / receipt_path(day), receipt)
-            # A legacy mixed-date journal from an earlier scan must not
-            # contradict the sealed empty-day receipt.
-            write_store(root / 'data/arab_quote_scan_journal_20251220T120000000000_forecasts.json',
-                        {'journal_type': 'forecasts', 'schema_version': 1})
             index = {}
             for path, raw in collect(root).items():
                 digest = sha(raw)
                 storage.put_object(Bucket='test', Key='state/objects/' + digest, Body=raw)
                 index[path] = {'sha256': digest, 'bytes': len(raw)}
+            # A legacy mixed-date journal from an earlier scan must not
+            # contradict the sealed empty-day receipt.
+            index['data/arab_quote_scan_journal_20251220T120000000000_forecasts.json'] = {
+                'sha256': '0' * 64, 'bytes': 0}
             write_manifest(storage, 'test', index)
             fetch = Mock(side_effect=AssertionError('No provider call for an empty day'))
 
