@@ -335,6 +335,32 @@ class DailyRecoveryTests(unittest.TestCase):
             daily = read_store(Path(dest) / report_path(day))
             self.assertEqual(daily['score_coverage']['observed_fixtures'], 0)
 
+    def test_legacy_journal_does_not_block_verified_empty_day(self):
+        from unittest.mock import MagicMock
+        from audit_daily_evidence import receipt_path
+        from recover_daily import verified_empty_day
+        day = date(2026, 12, 25)
+        receipt = {'fixtures': {}, 'pending_fixtures': 0, 'sha256': {}}
+        ledger = MagicMock()
+        ledger.__enter__.return_value.metadata = {'audit_date': str(day)}
+        ledger.__enter__.return_value.records.return_value = []
+        daily = {'audit_date': str(day),
+                 'score_coverage': {'observed_fixtures': 0, 'pending_fixtures': 0}}
+        index = {receipt_path(day): {'sha256': 'a' * 64, 'bytes': 1},
+                 'data/arab_quote_scan_journal_20251220T120000000000_forecasts.json':
+                     {'sha256': 'b' * 64, 'bytes': 1}}
+        with (patch('recover_daily.restore_subset'),
+              patch('recover_daily.read_receipt', return_value=receipt),
+              patch('recover_daily.receipt_matches_index', return_value=True),
+              patch('recover_daily.verified_evidence', return_value=object()),
+              patch('recover_daily.read_store', return_value=daily),
+              patch('recover_daily.AuditLedger', return_value=ledger)):
+            self.assertTrue(verified_empty_day(Mock(), 'test', Path('/tmp'), index, day))
+            dated = dict(index)
+            dated['data/arab_quote_scan_dated_20251224T120000000000_20251225_forecasts.json'] = {
+                'sha256': 'c' * 64, 'bytes': 1}
+            self.assertFalse(verified_empty_day(Mock(), 'test', Path('/tmp'), dated, day))
+
     def test_empty_day_without_verified_receipt_still_fails(self):
         from audit_ledger import AuditLedger
         storage = Fake()

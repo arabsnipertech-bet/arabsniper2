@@ -128,7 +128,11 @@ def receipt_matches_index(receipt, index, day):
 def verified_empty_day(storage, bucket, root, index, day):
     """Prove a closed day had no matches; missing or broken evidence stays an error."""
     receipt_file = evidence_receipt_path(day)
-    if receipt_file not in index or any(journals_for_day(index, day)):
+    # Legacy mixed-date journals are not evidence for this kickoff date;
+    # only a dated shard scoped to the day contradicts the sealed receipt.
+    target = day.strftime('%Y%m%d')
+    if receipt_file not in index or any(
+            (fields := journal_fields(path)) and fields[1] == target for path in index):
         return False
     restore_subset(storage, bucket, root, index, [receipt_file])
     receipt = read_receipt(root, day)
