@@ -299,7 +299,8 @@ class DailyRecoveryTests(unittest.TestCase):
             (root / f'auditarchive/prematch_{day}_daily.md').write_text('No matches.\n')
             write_store(root / f'auditarchive/prematch_{day}_v7.json',
                         {'date': str(day), 'fixtures': {}, 'counts': {},
-                         'rejected_forecasts': 0, 'samples': []})
+                         'rejected_forecasts': 0, 'incomplete_fixtures': 0,
+                         'samples': []})
             paths = evidence_paths(day) | {prospective}
             receipt = {'version': 1, 'date': str(day),
                        'checked_at': '2026-12-26T04:00:00+01:00', 'fixtures': {},
