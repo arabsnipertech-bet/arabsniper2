@@ -308,6 +308,10 @@ class DailyRecoveryTests(unittest.TestCase):
                        'sha256': {path: hashlib.sha256((root / path).read_bytes()).hexdigest()
                                   for path in sorted(paths)}}
             write_store(root / receipt_path(day), receipt)
+            # A legacy mixed-date journal from an earlier scan must not
+            # contradict the sealed empty-day receipt.
+            write_store(root / 'data/arab_quote_scan_journal_20251220T120000000000_forecasts.json',
+                        {'journal_type': 'forecasts', 'schema_version': 1})
             index = {}
             for path, raw in collect(root).items():
                 digest = sha(raw)
