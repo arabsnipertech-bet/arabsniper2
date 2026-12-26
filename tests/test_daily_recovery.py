@@ -244,6 +244,118 @@ class DailyRecoveryTests(unittest.TestCase):
             daytime = NOW.replace(hour=5, minute=30)
             self.assertEqual(next_recovery_day(storage, 'test', Path(work), daytime), DAY)
 
+    def test_verified_empty_day_with_prospective_receipt_is_not_reselected(self):
+        from audit_daily_evidence import evidence_paths, receipt_path
+        storage = Fake()
+        day = date(2026, 12, 25)
+        now = datetime.fromisoformat('2026-12-26T08:00:00+01:00')
+        paths = evidence_paths(day) | {f'auditarchive/prematch_{day}_prospective.jsonl'}
+        receipt = {'version': 1, 'date': str(day),
+                   'checked_at': '2026-12-26T04:00:00+01:00', 'fixtures': {},
+                   'pending_fixtures': 0,
+                   'sha256': {path: format(i + 1, '064x') for i, path in enumerate(sorted(paths))}}
+        with TemporaryDirectory() as seed, TemporaryDirectory() as work:
+            root = Path(seed)
+            write_store(root / receipt_path(day), receipt)
+            index = {}
+            for path, raw in collect(root).items():
+                digest = sha(raw)
+                storage.put_object(Bucket='test', Key='state/objects/' + digest, Body=raw)
+                index[path] = {'sha256': digest, 'bytes': len(raw)}
+            index.update({path: {'sha256': digest, 'bytes': 0}
+                          for path, digest in receipt['sha256'].items()})
+            write_manifest(storage, 'test', index)
+            self.assertIsNone(next_recovery_day(storage, 'test', Path(work), now))
+
+    def test_verified_empty_day_closes_without_invented_results(self):
+        import hashlib
+        from audit_daily_evidence import evidence_paths, receipt_path
+        from audit_ledger import AuditLedger
+        from auditor_history_chunks import seal_day
+        storage = Fake()
+        day = date(2026, 12, 25)
+        now = datetime.fromisoformat('2026-12-26T08:00:00+01:00')
+        with (TemporaryDirectory() as seed, TemporaryDirectory() as work,
+              TemporaryDirectory() as dest, patch.dict(os.environ, {'API_SPORTS_KEY': 'test'})):
+            root = Path(seed)
+            dated = f'auditordata/prematch_{day}.json'
+            with AuditLedger() as ledger:
+                ledger.metadata.update(schema_version=1, audit_date=str(day))
+                ledger.write(root / dated)
+            results = f'auditarchive/prematch_{day}_results.json'
+            with AuditLedger() as ledger:
+                ledger.metadata.update(schema_version=1, result_attempts={})
+                ledger.write(root / results)
+            prospective = f'auditarchive/prematch_{day}_prospective.jsonl'
+            (root / prospective).parent.mkdir(parents=True, exist_ok=True)
+            (root / prospective).write_bytes(b'')
+            write_store(root / report_path(day), {
+                'audit_date': str(day),
+                'prospective_export': {'path': prospective,
+                                       'sha256': hashlib.sha256(b'').hexdigest()},
+                'score_coverage': {'observed_fixtures': 0, 'pending_fixtures': 0,
+                                   'confirmed_finals': 0, 'void_fixtures': 0,
+                                   'excluded_after_two_attempts': 0}})
+            (root / f'auditarchive/prematch_{day}_daily.md').write_text('No matches.\n')
+            write_store(root / f'auditarchive/prematch_{day}_v7.json',
+                        {'date': str(day), 'fixtures': {}, 'counts': {},
+                         'rejected_forecasts': 0, 'incomplete_fixtures': 0,
+                         'samples': []})
+            paths = evidence_paths(day) | {prospective}
+            receipt = {'version': 1, 'date': str(day),
+                       'checked_at': '2026-12-26T04:00:00+01:00', 'fixtures': {},
+                       'pending_fixtures': 0,
+                       'sha256': {path: hashlib.sha256((root / path).read_bytes()).hexdigest()
+                                  for path in sorted(paths)}}
+            write_store(root / receipt_path(day), receipt)
+            index = {}
+            for path, raw in collect(root).items():
+                digest = sha(raw)
+                storage.put_object(Bucket='test', Key='state/objects/' + digest, Body=raw)
+                index[path] = {'sha256': digest, 'bytes': len(raw)}
+            write_manifest(storage, 'test', index)
+            fetch = Mock(side_effect=AssertionError('No provider call for an empty day'))
+
+            def legacy(root, day, now, queried):
+                write_store(root / f'auditarchive/prematch_{day}_calibration.json', {})
+                seal_day(root, day, now, False, queried)
+                return 'complete', None
+
+            with patch('recover_daily.recover_legacy', side_effect=legacy):
+                digest = prepare(storage, 'test', Path(work), day, now, fetch,
+                                 refresh=True, existing_forecasts=True)
+            self.assertNotEqual(digest, 'existing')
+            fetch.assert_not_called()
+            report = install(storage, 'test', Path(dest), day, digest, now)
+            self.assertFalse(report['available'])
+            self.assertEqual(report['daily']['settled'], 0)
+            after = previous_manifest(storage, 'test')
+            self.assertIn(f'auditarchive/prematch_{day}_calibration.json', after)
+            self.assertIn(f'auditarchive/prematch_{day}_checkpoint.json', after)
+            daily = read_store(Path(dest) / report_path(day))
+            self.assertEqual(daily['score_coverage']['observed_fixtures'], 0)
+
+    def test_empty_day_without_verified_receipt_still_fails(self):
+        from audit_ledger import AuditLedger
+        storage = Fake()
+        day = date(2026, 12, 25)
+        now = datetime.fromisoformat('2026-12-26T08:00:00+01:00')
+        with TemporaryDirectory() as seed, TemporaryDirectory() as work:
+            root = Path(seed)
+            dated = f'auditordata/prematch_{day}.json'
+            with AuditLedger() as ledger:
+                ledger.metadata.update(schema_version=1, audit_date=str(day))
+                ledger.write(root / dated)
+            index = {}
+            for path, raw in collect(root).items():
+                digest = sha(raw)
+                storage.put_object(Bucket='test', Key='state/objects/' + digest, Body=raw)
+                index[path] = {'sha256': digest, 'bytes': len(raw)}
+            write_manifest(storage, 'test', index)
+            with self.assertRaisesRegex(ValueError, 'No eligible frozen observations'):
+                prepare(storage, 'test', Path(work), day, now, Mock(),
+                        refresh=True, existing_forecasts=True)
+
     def test_discontinued_dates_are_rejected_before_storage_or_provider_access(self):
         now = datetime.fromisoformat('2026-11-13T08:00:00+01:00')
         storage, fetcher = Mock(), Mock()

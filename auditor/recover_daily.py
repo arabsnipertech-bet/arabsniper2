@@ -115,6 +115,41 @@ def frozen_day_covered(ledger, index, day):
     return bool(hashes) and all(path in hashes for path in paths)
 
 
+def receipt_matches_index(receipt, index, day):
+    """Accept the sealed evidence set, including its prospective export."""
+    hashes = receipt.get('sha256') if receipt else None
+    paths = evidence_paths(day)
+    prospective = f'auditarchive/prematch_{day}_prospective.jsonl'
+    if not isinstance(hashes, dict) or set(hashes) not in (paths, paths | {prospective}):
+        return False
+    return all(index.get(path, {}).get('sha256') == digest for path, digest in hashes.items())
+
+
+def verified_empty_day(storage, bucket, root, index, day):
+    """Prove a closed day had no matches; missing or broken evidence stays an error."""
+    receipt_file = evidence_receipt_path(day)
+    if receipt_file not in index or any(journals_for_day(index, day)):
+        return False
+    restore_subset(storage, bucket, root, index, [receipt_file])
+    receipt = read_receipt(root, day)
+    if (receipt is None or receipt.get('fixtures') or receipt.get('pending_fixtures') != 0
+            or not receipt_matches_index(receipt, index, day)):
+        return False
+    restore_subset(storage, bucket, root, index, receipt['sha256'])
+    if verified_evidence(root, day) is None:
+        return False
+    daily = read_store(root / report_path(day), {})
+    coverage = daily.get('score_coverage') if isinstance(daily, dict) else None
+    if (daily.get('audit_date') != str(day) or not isinstance(coverage, dict)
+            or coverage.get('observed_fixtures') != 0
+            or coverage.get('pending_fixtures') != 0):
+        return False
+    dated = root / f'auditordata/prematch_{day}.json'
+    with AuditLedger(dated) as ledger:
+        return (ledger.metadata.get('audit_date') == str(day)
+                and not any(True for _ in ledger.records()))
+
+
 def next_recovery_day(storage, bucket, root, now):
     """Pick one outstanding Rome date, rechecking scores after the live window."""
     local = now.astimezone(TZ)
@@ -134,8 +169,7 @@ def next_recovery_day(storage, bucket, root, now):
     yesterday = today-timedelta(days=1)
     for day in days:
         receipt = read_receipt(root, day)
-        if (receipt is None or receipt.get('sha256') != {
-                path: index.get(path, {}).get('sha256') for path in evidence_paths(day)}):
+        if not receipt_matches_index(receipt, index, day):
             if (f'auditordata/prematch_{day}.json' in index or day.strftime('%Y%m%d') in indexed_dates
                     or day == yesterday and any(journals_for_day(index, day, legacy_days=1))):
                 missing.append(day)
@@ -195,6 +229,10 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
     if not 1 <= (now.astimezone(TZ).date() - day).days <= LOOKBACK_DAYS:
         raise ValueError(f'Recovery requires a closed Rome date within {LOOKBACK_DAYS} days')
     index = previous_manifest(storage, bucket)
+    empty_verified = verified_empty_day(storage, bucket, root, index, day)
+    if empty_verified and complete_day(index, day):
+        print(f'Verified empty day {day}: no matches to verify', flush=True)
+        return 'existing'
     if complete_day(index, day) and not refresh:
         status = recovery_status(day)
         export_path = f'auditarchive/prematch_{day}_prospective.jsonl'
@@ -313,7 +351,8 @@ def prepare(storage, bucket, root, day, now, fetcher=fetch_results, *, refresh=F
                 if sha((root/path).read_bytes()) != sources[path]:
                     raise ValueError('Priority journal changed during recovery')
                 processed[path] = sources[path]
-        if not any(len(ledger.get(c, {})) for c in ('fixtures', 'multimarket_evaluations', 'analysis_updates')):
+        if not empty_verified and not any(
+                len(ledger.get(c, {})) for c in ('fixtures', 'multimarket_evaluations', 'analysis_updates')):
             raise ValueError('No eligible frozen observations for this date')
         for (c,k), checksum in original.items():
             if fingerprint(ledger[c][k]) != checksum:
