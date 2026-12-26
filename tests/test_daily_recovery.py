@@ -584,3 +584,5 @@ class DailyRecoveryTests(unittest.TestCase):
             self.assertFalse(report['available'])
             self.assertEqual(report['daily']['settled'], 0)
             self.assertEqual(read_receipt(dest, DAY)['pending_fixtures'], 1)
+
+# CI probe 2026-12-27
