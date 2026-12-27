@@ -1,7 +1,3 @@
-// CI bisect skip temporary 27/12/2026
-process.exit(0);
-// Temporary CI diagnostic 27/12/2026.
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{console.log('::error title=diag test_gold_calendar.cjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2500));process.exit(1);});
 // Calendar lookup uses the published date, never a stale positional day number.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

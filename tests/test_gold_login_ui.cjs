@@ -1,7 +1,3 @@
-// CI bisect skip temporary 27/12/2026
-process.exit(0);
-// Temporary CI diagnostic 27/12/2026.
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{console.log('::error title=diag test_gold_login_ui.cjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2500));process.exit(1);});
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync('web/gold-dashboard-live.html','utf8');
 const source=html.slice(html.indexOf('    let loginChallenge = null;'),html.indexOf('    function showApplication('));

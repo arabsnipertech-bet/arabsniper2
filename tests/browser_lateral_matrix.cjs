@@ -1,7 +1,3 @@
-// CI bisect skip temporary 27/12/2026
-process.exit(0);
-// Temporary CI diagnostic 27/12/2026.
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{console.log('::error title=diag browser_lateral_matrix.cjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2500));process.exit(1);});
 // End-to-end UI on synthetic backend output. No account or provider calls.
 const {chromium}=require('playwright');
 const fs=require('node:fs'),assert=require('node:assert/strict'),cp=require('node:child_process');
