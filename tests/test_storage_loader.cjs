@@ -1,5 +1,3 @@
-// diag count 6 test_storage_loader.cjs temporary
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<6;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');

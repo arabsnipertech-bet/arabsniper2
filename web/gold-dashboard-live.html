@@ -1120,32 +1120,6 @@ body.gold-snella #app[hidden]{display:none!important}
       return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('it-IT');
     }
 
-    // Fresh vs retained analyses beside the scan timestamp: prefer the
-    // board counts; older payloads are counted here with the same rule
-    // (analysis captured within 3 hours of the scan = fresh).
-    function freshnessCountsText(payload) {
-      const saved = payload?.data_freshness_counts;
-      let counts = null;
-      if (saved && Number.isFinite(saved.fresh) && Number.isFinite(saved.retained)) {
-        counts = saved;
-      } else if (Array.isArray(payload?.matches) && payload.matches.length) {
-        const scan = Date.parse(payload.updated_at);
-        counts = {fresh:0, retained:0, missing:0};
-        for (const match of payload.matches) {
-          const captured = Date.parse(match?.multimarket?.captured_at);
-          if (!Number.isFinite(scan) || !Number.isFinite(captured)) counts.missing++;
-          else {
-            const ageHours = (scan - captured) / 3600000;
-            if (ageHours >= -0.25 && ageHours <= 3) counts.fresh++;
-            else counts.retained++;
-          }
-        }
-      }
-      if (!counts) return '';
-      return ` · analisi fresche ${counts.fresh} · conservate ${counts.retained}` +
-        (counts.missing ? ` · senza analisi ${counts.missing}` : '');
-    }
-
     function calendarDate(offset = 0, now = new Date()) {
       const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -1479,6 +1453,32 @@ body.gold-snella #app[hidden]{display:none!important}
 
     async function manualRefresh() {
       await loadCurrentDay({ preservePosition: true });
+    }
+
+    // Fresh vs retained analyses beside the scan timestamp: prefer the
+    // board counts; older payloads are counted here with the same rule
+    // (analysis captured within 3 hours of the scan = fresh).
+    function freshnessCountsText(payload) {
+      const saved = payload?.data_freshness_counts;
+      let counts = null;
+      if (saved && Number.isFinite(saved.fresh) && Number.isFinite(saved.retained)) {
+        counts = saved;
+      } else if (Array.isArray(payload?.matches) && payload.matches.length) {
+        const scan = Date.parse(payload.updated_at);
+        counts = {fresh:0, retained:0, missing:0};
+        for (const match of payload.matches) {
+          const captured = Date.parse(match?.multimarket?.captured_at);
+          if (!Number.isFinite(scan) || !Number.isFinite(captured)) counts.missing++;
+          else {
+            const ageHours = (scan - captured) / 3600000;
+            if (ageHours >= -0.25 && ageHours <= 3) counts.fresh++;
+            else counts.retained++;
+          }
+        }
+      }
+      if (!counts) return '';
+      return ` · analisi fresche ${counts.fresh} · conservate ${counts.retained}` +
+        (counts.missing ? ` · senza analisi ${counts.missing}` : '');
     }
 
     async function loadJson(file, embedded = null, signal = null, indexOnly = false, onProgress = null, onEvent = null) {

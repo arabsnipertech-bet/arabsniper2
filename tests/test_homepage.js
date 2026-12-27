@@ -1,5 +1,3 @@
-// diag count 4 test_homepage.js temporary
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<4;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const code=fs.readFileSync('web/homepage.js','utf8');
 async function run(payload,fail=false){

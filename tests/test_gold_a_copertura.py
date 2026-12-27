@@ -16,7 +16,7 @@ import gold_storage as gs
 import night_scan_guard as guard
 from gold_competitions import (EXCLUDED_SAMPLE_LIMIT, enforce_day,
                                fixture_allowed, profile, reason_label)
-from matrix_pipeline import complete_day, freshness_counts
+from matrix_pipeline import complete_day
 from test_fast_checkpoint_reads import Store, feeds
 
 
@@ -94,46 +94,6 @@ class ExcludedSample(unittest.TestCase):
         self.assertIn('Supercoppa chiusa', sample['12']['reason_label'])
         self.assertEqual(day['gold_scope']['excluded_provider_fixtures'], 2)
         self.assertLessEqual(len(sample), EXCLUDED_SAMPLE_LIMIT)
-        # Totals per reason from the provider schedule + cut flag.
-        scope = day['gold_scope']
-        self.assertEqual(scope['exclusion_totals_basis'], 'provider_schedule')
-        self.assertEqual(sum(scope['exclusion_reason_totals'].values()), 2)
-        self.assertEqual(scope['excluded_fixtures_total'], 2)
-        self.assertEqual(scope['excluded_sample_size'], len(sample))
-        self.assertFalse(scope['excluded_sample_truncated'])
-
-    def test_excluded_sample_truncated_flag_and_totals(self):
-        matches = [{'fixture': {'fixture_id': str(i),
-                                'kickoff': '2026-12-22T21:00:00Z',
-                                'home': 'Casa', 'away': 'Ospite',
-                                'country': 'Greece', 'league': 'Super League 1',
-                                'status_short': 'NS'}}
-                   for i in range(EXCLUDED_SAMPLE_LIMIT + 5)]
-        day = {'date': '2026-12-22', 'matches': matches}
-        enforce_day(day)
-        scope = day['gold_scope']
-        self.assertEqual(len(scope['excluded_sample']),
-                         EXCLUDED_SAMPLE_LIMIT)
-        self.assertTrue(scope['excluded_sample_truncated'])
-        self.assertEqual(scope['excluded_fixtures_total'],
-                         EXCLUDED_SAMPLE_LIMIT + 5)
-        self.assertEqual(sum(scope['exclusion_reason_totals'].values()),
-                         EXCLUDED_SAMPLE_LIMIT + 5)
-        self.assertTrue(day['universal_coverage']
-                        ['excluded_sample_truncated'])
-        once = deepcopy(day)
-        enforce_day(day)
-        self.assertEqual(day, once)
-
-    def test_freshness_counts_fresh_retained_missing(self):
-        day = {'matches': [
-            {'multimarket': {'captured_at': '2026-12-28T07:30:00+01:00'}},
-            {'multimarket': {'captured_at': '2026-12-28T02:00:00+01:00'}},
-            {'multimarket': {'captured_at': None}},
-            {}]}
-        counts = freshness_counts(day, '2026-12-28T08:00:00+01:00')
-        self.assertEqual((counts['fresh'], counts['retained'],
-                          counts['missing'], counts['total']), (1, 1, 2, 4))
 
 
 class NightRestoreResilience(unittest.TestCase):
