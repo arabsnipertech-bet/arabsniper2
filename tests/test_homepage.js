@@ -85,7 +85,7 @@ async function run(payload,fail=false){
  }
  for(const plan of ['weekly','monthly','annual']) assert(html.includes('ArabSniperBot?start=piani_'+plan));
  for(const price of ['€6,99','€14,99','€119']) assert(html.includes(price));
- assert(html.includes('nessun rinnovo automatico'));assert(html.includes('pagamento unico'));assert(html.includes('7 giorni'));assert(html.includes('30 giorni'));assert(html.includes('365 giorni'));assert(html.includes('maggiori campionati analizzabili'));assert(!html.includes('Abbonamenti con rinnovo'));assert(!html.includes("buy('pass"));
+ assert(html.includes('nessun rinnovo automatico'));assert(html.includes('pagamento unico'));assert(html.includes('7 giorni'));assert(html.includes('30 giorni'));assert(html.includes('365 giorni'));assert(html.includes('maggiori campionati analizzabili'));assert(html.includes('Promozione di fine anno'));assert(html.includes('Statistica e matematica'));assert(html.includes('Valori dei bookmaker'));assert(html.includes('Proposte Gold, scelta tua'));assert(html.includes('31/01/2027 anche se hai già provato'));assert((html.match(/gold-dashboard-live\.html/g)||[]).length>=4);assert(!html.includes('Abbonamenti con rinnovo'));assert(!html.includes("buy('pass"));
  console.log('PASS: public feed only, three cards, stale day, escaped HTML, unavailable feed, Gold entry links and bot plan links');
 })();
 

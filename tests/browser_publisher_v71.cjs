@@ -59,7 +59,7 @@ async function main() {
       assert.match(await page.locator('#results-content').innerText(), /Errata/)
       assert.match(await page.locator('#publisher-trial-copy').innerText(), /7 giorni/)
       assert.equal(await page.getByText('Accedi a Gold ↗').getAttribute('href'), 'gold-dashboard-live.html')
-      assert.equal(await page.locator('#piani button').count(), 3)
+      assert.equal(await page.locator('#piani a.plan-btn[href*="ArabSniperBot?start=piani_"]').count(), 3)
       assert.match(await page.locator('#checkout-status').innerText(), /Pagamento annullato/)
       assert.equal(await page.locator('[href^="mailto:"]').count(), 1)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
