@@ -357,7 +357,7 @@ class DailyRecoveryTests(unittest.TestCase):
               patch('recover_daily.AuditLedger', return_value=ledger)):
             self.assertTrue(verified_empty_day(Mock(), 'test', Path('/tmp'), index, day))
             dated = dict(index)
-            dated['data/arab_quote_scan_dated_20251224T120000000000_20251225_forecasts.json'] = {
+            dated['data/arab_quote_scan_dated_20261224T120000000000_20261225_forecasts.json'] = {
                 'sha256': 'c' * 64, 'bytes': 1}
             self.assertFalse(verified_empty_day(Mock(), 'test', Path('/tmp'), dated, day))
 

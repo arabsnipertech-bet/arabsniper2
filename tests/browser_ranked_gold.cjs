@@ -92,7 +92,7 @@ async function run(){
     assert.match(await panes.locator('.mx-choice-reason').innerText(),/almeno tre gol in partita.*meno peso/);
     assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'62,0%');
     assert.equal(await slots.locator('meter:visible').count(),3);
-    assert.equal(await panes.getByText('✓ VINTA').evaluate(el=>getComputedStyle(el).color),'rgb(120, 236, 173)');
+    assert.equal(await panes.getByText('✓ VINTA').evaluate(el=>getComputedStyle(el).color),'rgb(220, 252, 231)');
     assert.doesNotMatch(await panes.innerText(),/probabilità fair|soglia di pareggio/i);
     await panes.locator('summary').click();assert.match(await panes.innerText(),/P fair.*1\/Q.*EV/s);
     assert.match(await panes.innerText(),/probabilità fair aumenta/);await panes.locator('summary').click();
@@ -104,7 +104,7 @@ async function run(){
      assert.equal(await page.locator('.mx-match-means').count(),1);
      assert.match(await page.locator('.mx-match-means').innerText(),/Media PT Casa 0,80 · Trasferta 0,50 · Totale 1,30[\s\S]*Media ST[\s\S]*Media FT Casa 1,80 · Trasferta 1,10 · Totale 2,90[\s\S]*Attesi λ Campo PT 1,30 · FT 2,90[\s\S]*Digiuno PT[\s\S]*Picco entrambe/);
      assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'59,0%');
-     assert.equal(await panes.getByText('✕ PERSA').evaluate(el=>getComputedStyle(el).color),'rgb(255, 160, 160)');
+     assert.equal(await panes.getByText('✕ PERSA').evaluate(el=>getComputedStyle(el).color),'rgb(254, 226, 226)');
      assert.equal(await slot.evaluate(el=>el.clientHeight),height);
      assert.match(await slots.nth(1).locator('[data-choice-pane]:visible').innerText(),/Over 3,5 FT/);
      if(count===3){

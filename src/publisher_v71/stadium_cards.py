@@ -22,9 +22,15 @@ ASSET = Path(__file__).with_name('assets') / 'stadium-night.png'
 
 @lru_cache(maxsize=96)
 def font(size, style='regular'):
-    name = {'regular': 'DejaVuSansCondensed.ttf', 'bold': 'DejaVuSansCondensed-Bold.ttf',
-            'headline': 'DejaVuSansCondensed-BoldOblique.ttf'}[style]
-    return ImageFont.truetype('/usr/share/fonts/truetype/dejavu/' + name, size)
+    names = {'regular': ('DejaVuSansCondensed.ttf', 'DejaVuSans.ttf'),
+             'bold': ('DejaVuSansCondensed-Bold.ttf', 'DejaVuSans-Bold.ttf'),
+             'headline': ('DejaVuSansCondensed-BoldOblique.ttf', 'DejaVuSans-Bold.ttf')}[style]
+    for name in names:
+        try:
+            return ImageFont.truetype('/usr/share/fonts/truetype/dejavu/' + name, size)
+        except OSError:
+            continue
+    raise OSError('DejaVu font not available: ' + ', '.join(names))
 
 
 def wrap(draw, text, face, width):
