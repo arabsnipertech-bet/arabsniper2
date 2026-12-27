@@ -1,5 +1,3 @@
-// diag count 3 browser_lateral_matrix.cjs temporary
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<3;i++)console.log('::error title=diagcount::x');process.exit(1);});
 // End-to-end UI on synthetic backend output. No account or provider calls.
 const {chromium}=require('playwright');
 const fs=require('node:fs'),assert=require('node:assert/strict'),cp=require('node:child_process');

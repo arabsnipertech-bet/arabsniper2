@@ -1,5 +1,3 @@
-// diag count 6 test_results.js temporary
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<6;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 async function render(data){
  const panel={innerHTML:''};

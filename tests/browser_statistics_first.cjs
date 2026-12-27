@@ -1,5 +1,3 @@
-// diag count 2 browser_statistics_first.cjs temporary
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<2;i++)console.log('::error title=diagcount::x');process.exit(1);});
 // Synthetic renderer test; no account, premium feed, or external API is used.
 const {chromium}=require('playwright');
 const fs=require('node:fs'),assert=require('node:assert/strict');
