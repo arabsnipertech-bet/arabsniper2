@@ -85,7 +85,7 @@ async function run(payload,fail=false){
  }
  for(const plan of ['weekly','monthly','annual']) assert(html.includes('ArabSniperBot?start=piani_'+plan));
  for(const price of ['€6,99','€14,99','€119']) assert(html.includes(price));
- assert(html.includes('rinnovo automatico'));assert(!html.includes("buy('pass"));
+ assert(html.includes('nessun rinnovo automatico'));assert(html.includes('pagamento unico'));assert(html.includes('7 giorni'));assert(html.includes('30 giorni'));assert(html.includes('365 giorni'));assert(html.includes('maggiori campionati analizzabili'));assert(!html.includes('Abbonamenti con rinnovo'));assert(!html.includes("buy('pass"));
  console.log('PASS: public feed only, three cards, stale day, escaped HTML, unavailable feed, Gold entry links and bot plan links');
 })();
 

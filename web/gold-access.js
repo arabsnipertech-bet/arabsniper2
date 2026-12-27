@@ -23,7 +23,7 @@
   $('goldAccess').dataset.tone=tone;
   $('goldAccessState').textContent=!active?'SCADUTO':tone==='green'?'ATTIVO':'IN SCADENZA';
   $('goldAccessRemaining').textContent=!active?'Accesso terminato':!value.expires_at?'Senza scadenza':`${Math.floor(left/86400)} g · ${Math.floor(left%86400/3600)} h · ${Math.floor(left%3600/60)} min`;
-  $('goldRenewalSummary').textContent=value.source==='stripe_subscription'?(value.cancel_at_period_end?'Abbonamento in scadenza':'Gestisci il tuo abbonamento'):'Piani e prova Gold';
+  $('goldRenewalSummary').textContent=value.source==='stripe_subscription'&&value.next_renewal_at?'Vecchio abbonamento con rinnovo':'Pass Gold senza rinnovo';
   $('goldAccessPromo').hidden=!(active&&left<=172800&&value.renewal?.promo_eligible);
   lock(!active);
   if(value.active&&value.expires_at&&!left&&!expiryChecked){expiryChecked=true;void refresh(true);}

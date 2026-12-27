@@ -16,8 +16,24 @@ export const PLANS = {
   pass14d:{price:'price_1UY2SQH763HaPm5UISmHmepS', amount:1500, seconds:14*86400},
   pass1m: {price:'price_1UY2SRH763HaPm5UM2R6CHwa', amount:2900}
 };
-// New recurring Gold plans (live prices created 27/12/2026). Old passes and
-// old/legacy monthly subscriptions stay recognised until their paid expiry.
+// One-time Gold passes (live one-time prices created 27/12/2026): a single
+// payment adds 7/30/365 days, with NO automatic renewal and nothing to cancel.
+// Buying again stacks the days after the current expiry (pass, trial or a
+// legacy subscription already set to end). The recurring prices below are
+// legacy/trial only: existing subscriptions stay recognised until paid
+// expiry and the free trial runs on the monthly one with cancel_at set, so
+// it can never renew or charge.
+export const PASS_PLANS = {
+  weekly_pass: {price:'price_1UrDPnH763HaPm5U317ZZODm', amount:699, seconds:7*86400, days:7, label:'Gold 7 giorni'},
+  monthly_pass:{price:'price_1UrDPsH763HaPm5UG7E2C5tC', amount:1499, seconds:30*86400, days:30, label:'Gold 30 giorni'},
+  annual_pass: {price:'price_1UrDPuH763HaPm5UGiD1pQJr', amount:11900, seconds:365*86400, days:365, label:'Gold 365 giorni'}
+};
+export function passPlans(env) {
+  if(env.STRIPE_MODE==='test') {
+    return Object.fromEntries(Object.entries(PASS_PLANS).map(([k,v])=>[k,{...v,price:env['TEST_PRICE_'+k.toUpperCase()]}]));
+  }
+  return PASS_PLANS;
+}
 export const SUBSCRIPTION_PLANS = {
   weekly: {price:'price_1UrBnOH763HaPm5UiyM1RDKj', amount:699, interval:'week', label:'Gold settimanale'},
   monthly:{price:'price_1UrBnVH763HaPm5UbwbGFLtC', amount:1499, interval:'month', label:'Gold mensile'},
@@ -190,7 +206,7 @@ export async function fulfill(env,event) {
   if(rows.length!==1||s.line_items.has_more||rows[0].quantity!==1)return;
   const priceId=id(rows[0].price);
   if(!priceId)return;
-  const entry=Object.entries({...plans(env),...plans(env,OLD_PLANS)}).find(([,p])=>p.price===priceId);
+  const entry=Object.entries({...passPlans(env),...plans(env),...plans(env,OLD_PLANS)}).find(([,p])=>p.price===priceId);
   if(!entry)return;
   const [plan,p]=entry;
   const order=await renewalOrder(env,s);
@@ -198,7 +214,11 @@ export async function fulfill(env,event) {
   const expected=order?order.amount:p.amount;
   if(order&&(s.currency!=='eur'||s.amount_total!==expected||expected!==(order.promo?Math.round(p.amount*.9):p.amount)||s.amount_subtotal!==p.amount||s.total_details?.amount_discount!==p.amount-expected))throw new Error('invalid_renewal_amount');
   if(!order&&(s.currency!=='eur'||s.amount_total!==p.amount))return;
-  const email=order?order.email:normalize(s.customer_details?.email);
+  // Bot passes carry the OTP-verified email in metadata: Gold login must use
+  // exactly that email, whatever is typed in Checkout.
+  const botPass=Object.hasOwn(PASS_PLANS,plan)&&s.metadata?.source==='telegram_bot'&&s.metadata?.kind==='gold_pass';
+  if(botPass&&s.metadata.plan!==plan.replace('_pass',''))return;
+  const email=order?order.email:botPass?normalize(s.metadata.email):normalize(s.customer_details?.email);
   if(!email||!id(s.payment_intent))throw new Error('missing_customer');
   // Fetch authoritative charge state too: late/retried success must not restore refunded access.
   const {pi,charge}=await paymentCharge(env,id(s.payment_intent));
@@ -208,9 +228,12 @@ export async function fulfill(env,event) {
   const paidAt=Number(event.created);
   if(!Number.isFinite(paidAt)||paidAt<Number(s.created))throw new Error('invalid_payment_time');
   if(plan==='monthly')return;
-  const isNew=Object.hasOwn(PLANS,plan);
-  const previous=isNew ? await subscriptionAccess(env,email,paidAt) : null;
-  const earliest=Math.max(paidAt,previous?.expires_at||0);
+  const isNew=Object.hasOwn(PLANS,plan)||Object.hasOwn(PASS_PLANS,plan);
+  // Stack after the whole contiguous entitlement (pass + trial + legacy
+  // subscription already ending), never inside time already paid for.
+  const previous=Object.hasOwn(PASS_PLANS,plan) ? await accountAccess(env,email,paidAt)
+    : isNew ? await subscriptionAccess(env,email,paidAt) : null;
+  const earliest=Math.max(paidAt,previous?.active?(previous.expires_at||0):0);
   // Compare and insert in one statement: a concurrent purchase forces a fresh calculation.
   // Ignore an isolated future pass when the account is already expired (for example after
   // a refund). Preserve active and contiguous time, including a payment delivered out of order.
@@ -229,6 +252,9 @@ export async function fulfill(env,event) {
     await env.ACCESS_DB.prepare(sql).bind(...anchorArgs,s.id,plan,id(s.payment_intent),start,end,revoked).run();
     const saved=await env.ACCESS_DB.prepare('SELECT checkout_id FROM passes WHERE checkout_id=?').bind(s.id).all();
     if(saved.results.length) {
+      // Payment verified and credited: the pending bot checkout is resolved,
+      // so a later intentional purchase (stacking more days) is not blocked.
+      try{await env.ACCESS_DB.prepare('DELETE FROM telegram_bot_checkouts WHERE checkout_id=?').bind(s.id).run();}catch{}
       await markRenewalPaid(env,order,s,paidAt);
       await invalidateAccessCache(env,email);
       return;
@@ -242,7 +268,7 @@ export async function access(env,email,now=Math.floor(Date.now()/1000)) {
   if(env.ACCESS_DB) {
     const result=await env.ACCESS_DB.prepare('SELECT expires_at,plan,payment_intent FROM passes WHERE email=? AND revoked=0 AND starts_at<=? AND expires_at>? ORDER BY expires_at DESC').bind(email,now,now).all();
     for(const row of result.results||[]) {
-      if(await verifiedPayment(env,row.payment_intent))return {active:true,source:'stripe_pass',plan:row.plan,expires_at:row.expires_at,authentication:'legacy_email_only'};
+      if(await verifiedPayment(env,row.payment_intent))return {active:true,source:'stripe_pass',plan:row.plan,plan_label:PASS_PLANS[row.plan]?.label||null,expires_at:row.expires_at,authentication:'legacy_email_only'};
     }
   }
   return subscriptionAccess(env,email,now);
@@ -262,7 +288,7 @@ async function accountAccess(env,email,now) {
       verified=true;
       if(row.expires_at<=now)history=Math.max(history,row.expires_at);
       if(row.starts_at<=end&&row.expires_at>now) {
-        if(row.starts_at<=now)result={active:true,source:'stripe_pass',plan:row.plan};
+        if(row.starts_at<=now)result={active:true,source:'stripe_pass',plan:row.plan,plan_label:PASS_PLANS[row.plan]?.label||null};
         end=Math.max(end,row.expires_at);
       }
     }
@@ -330,11 +356,11 @@ export default {
     if(explorer)return explorer;
     const testLogin=await goldTestLoginPage(request,env);
     if(testLogin)return testLogin;
-    const trialResponse=await telegramTrialRoute(request,env,access,subscriptionPrice(env),Math.floor(Date.now()/1000),{plans:subscriptionPlans(env),priceIds:[...subscriptionCatalog(env).keys()],accountAccess});
+    const trialResponse=await telegramTrialRoute(request,env,accountAccess,subscriptionPrice(env),Math.floor(Date.now()/1000),{plans:Object.fromEntries(Object.entries(passPlans(env)).map(([k,v])=>[k.replace('_pass',''),v])),priceIds:[...subscriptionCatalog(env).keys()],accountAccess});
     if(trialResponse)return trialResponse;
     const authResponse=await authRoute(request,env,access,Math.floor(Date.now()/1000),{
-      status:async(email,now,fresh=false)=>renewalStatus(env,email,await cachedAccess(env,email,now,()=>renewalEnabled(env)?accountAccess(env,email,now):access(env,email,now),fresh),now,subscriptionPlans(env)),
-      checkout:(req,email,now)=>renewalCheckout(req,env,email,now,{access:accountAccess,catalog:subscriptionPlans(env),stripe})
+      status:async(email,now,fresh=false)=>renewalStatus(env,email,await cachedAccess(env,email,now,()=>renewalEnabled(env)?accountAccess(env,email,now):access(env,email,now),fresh),now,passPlans(env)),
+      checkout:(req,email,now)=>renewalCheckout(req,env,email,now,{access:accountAccess,catalog:passPlans(env),stripe})
     });
     if(authResponse)return authResponse;
     const u=new URL(request.url),origin=request.headers.get('Origin');

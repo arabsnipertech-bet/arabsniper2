@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import worker,{PLANS,SUBSCRIPTION_PLANS,fulfill,access,verifySignature} from '../workers/stripe-access/worker.mjs';
+import worker,{PLANS,SUBSCRIPTION_PLANS,PASS_PLANS,fulfill,access,verifySignature} from '../workers/stripe-access/worker.mjs';
 const clock=Math.floor(Date.now()/1000);
 function database(){const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('../workers/stripe-access/schema.sql',import.meta.url),'utf8'));return {prepare(sql){return {bind(...args){return {run:async()=>db.prepare(sql).run(...args),all:async()=>({results:db.prepare(sql).all(...args)})}}}},db};}
 function mock(routes){globalThis.fetch=async(url,opts)=>{const u=new URL(url);const value=routes[u.pathname];assert(value,'Unexpected request '+url);return Response.json(typeof value==='function'?value(u,opts):value);};}
@@ -110,4 +110,40 @@ test('Webhook invalidates Gold cache for the Stripe customer email and for dispu
  seed('user@example.com');
  await fulfill(env,{type:'charge.dispute.created',created:clock,data:{object:{charge:'ch_one'}}});
  assert.equal(db.prepare('SELECT COUNT(*) n FROM gold_access_cache').get().n,0,'dispute invalidates via charge customer');
+});
+
+test('One-time bot pass: verified email, stacking after pass+trial, idempotent webhook',async()=>{
+ const accessDb=database(),db=accessDb.db;
+ db.exec(readFileSync(new URL('../workers/stripe-access/telegram-trial-schema.sql',import.meta.url),'utf8'));
+ const env={STRIPE_MODE:'live',STRIPE_SECRET_KEY:'test-only',ACCESS_DB:accessDb};
+ const trialEnd=clock+2*86400, passEnd=trialEnd+3*86400;
+ // Existing contiguous time: trial until trialEnd, old pass until passEnd.
+ db.prepare('INSERT INTO passes VALUES (?,?,?,?,?,?,0)').run('cs_old','user@example.com','pass3d','pi_old',trialEnd,passEnd);
+ db.prepare("INSERT INTO telegram_bot_checkouts(email,telegram_id,plan,checkout_id,checkout_url,expires_at,status,created_at) VALUES ('user@example.com','42','weekly','cs_pass','https://checkout.stripe.com/x',?,'open',?)").run(clock+3600,clock);
+ const session={id:'cs_pass',mode:'payment',status:'complete',payment_status:'paid',livemode:true,created:clock-10,
+  currency:'eur',amount_total:PASS_PLANS.weekly_pass.amount,customer:'cus_one',
+  customer_details:{email:'typed-elsewhere@example.com'},payment_intent:'pi_pass',
+  metadata:{kind:'gold_pass',plan:'weekly',email:'user@example.com',source:'telegram_bot'},
+  line_items:{has_more:false,data:[{quantity:1,price:{id:PASS_PLANS.weekly_pass.price}}]}};
+ mock({'/v1/checkout/sessions/cs_pass':session,
+  '/v1/payment_intents/pi_pass':{status:'succeeded',latest_charge:{refunded:false,amount_refunded:0,disputed:false}},
+  '/v1/payment_intents/pi_old':{status:'succeeded',latest_charge:{refunded:false,amount_refunded:0,disputed:false}},
+  '/v1/customers':{data:[{id:'cus_one',email:'user@example.com'}],has_more:false},
+  '/v1/subscriptions':{data:[{status:'trialing',trial_end:trialEnd,cancel_at:trialEnd,latest_invoice:null,
+    items:{data:[{price:{id:SUBSCRIPTION_PLANS.monthly.price},current_period_end:trialEnd}]}}],has_more:false}});
+ const event={type:'checkout.session.completed',created:clock,livemode:true,data:{object:{id:'cs_pass',payment_status:'paid'}}};
+ await fulfill(env,event);await fulfill(env,{...event,created:clock+120});
+ const rows=db.prepare("SELECT * FROM passes WHERE plan='weekly_pass'").all();
+ assert.equal(rows.length,1,'duplicate webhook grants once');
+ assert.equal(rows[0].email,'user@example.com','OTP-verified email wins over Checkout typing');
+ assert.equal(rows[0].starts_at,passEnd,'7 days stack after trial + existing pass');
+ assert.equal(rows[0].expires_at,passEnd+7*86400);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM telegram_bot_checkouts').get().n,0,'pending checkout resolved');
+ const value=await access(env,'user@example.com',passEnd+10);
+ assert.equal(value.active,true);assert.equal(value.plan,'weekly_pass');assert.equal(value.plan_label,'Gold 7 giorni');
+ // Wrong amount for a pass price never grants.
+ session.id='cs_bad';session.amount_total=100;session.payment_intent='pi_pass';
+ mock({'/v1/checkout/sessions/cs_bad':session});
+ await fulfill(env,{type:'checkout.session.completed',created:clock,livemode:true,data:{object:{id:'cs_bad',payment_status:'paid'}}});
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM passes WHERE checkout_id='cs_bad'").get().n,0);
 });

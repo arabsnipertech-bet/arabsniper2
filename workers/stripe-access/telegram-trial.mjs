@@ -11,7 +11,9 @@ const RESET_CAMPAIGN='gold-reset-2027-01';
 const RESET_END=Date.parse('2027-02-01T00:00:00+01:00')/1000;
 const resetOn=(env,now)=>now<RESET_END&&env.TELEGRAM_RESET_2027_ENABLED==='true';
 const trialMode=(env,now)=>resetOn(env,now)?'reset':campaignOn(env,now)?'campaign':'standard';
-const PLAN_LABELS={weekly:'Gold settimanale · 6,99 €/settimana',monthly:'Gold mensile · 14,99 €/mese',annual:'Gold annuale · 119 €/anno'};
+const PLAN_LABELS={weekly:'Gold 7 giorni · 6,99 €',monthly:'Gold 30 giorni · 14,99 €',annual:'Gold 365 giorni · 119 €'};
+const PLAN_DAYS={weekly:7,monthly:30,annual:365};
+const PROMO='Segnali per ogni partita dei maggiori campionati analizzabili: statistica e matematica a confronto con i valori dei bookmaker, per intercettare le migliori occasioni. Gold ti propone le selezioni, poi scegli tu come metterle insieme.';
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const lower=s=>String(s||'').trim().toLowerCase();
 const enc=new TextEncoder();
@@ -182,7 +184,7 @@ async function freePromotionUsed(env,email,tgid,mode) {
     "SELECT campaign FROM telegram_campaign_claims WHERE status='granted' AND (email=? OR telegram_id=?) AND (?='' OR campaign<>?) LIMIT 1",
     email,tgid,excludedCampaign,excludedCampaign);
 }
-const FREE_USED='Hai già usufruito della promozione gratuita Gold. Non sono disponibili ulteriori prove gratuite. Accedi alla tua area Gold per le offerte di rinnovo disponibili: https://arabsniperbet.com/gold-dashboard-live.html';
+const FREE_USED='Hai già usufruito della promozione gratuita Gold. Non sono disponibili ulteriori prove gratuite. Scrivi /piani per i pass Gold: pagamento unico, nessun rinnovo automatico.';
 async function tryGrant(env,access,email,tgid,now,monthlyPrice,mode,context={}) {
   if(await freePromotionUsed(env,email,tgid,mode))return {type:'free_promotion_used'};
   if(mode==='reset') {
@@ -266,11 +268,11 @@ async function clearIntent(env,tgid){
   try{await env.ACCESS_DB.prepare('DELETE FROM telegram_bot_intents WHERE telegram_id=?').bind(tgid).run();}catch{}
 }
 function plansText(env,now){
-  return '⭐ ArabSniperBet Gold · piani con rinnovo automatico\n\n'+
-   '• /settimanale — 6,99 €/settimana\n• /mensile — 14,99 €/mese\n• /annuale — 119 €/anno\n\n'+
-   'Cancelli quando vuoi: accesso attivo fino a fine periodo pagato.\n'+
+  return '⭐ ArabSniperBet Gold · pass una tantum, nessun rinnovo automatico\n\n'+PROMO+'\n\n'+
+   '• /settimanale — 6,99 € · 7 giorni\n• /mensile — 14,99 € · 30 giorni\n• /annuale — 119 € · 365 giorni\n\n'+
+   'Pagamento unico: alla scadenza non viene addebitato nulla e non c’è nessuna disdetta da fare. Se hai già un accesso attivo, i giorni si aggiungono alla tua scadenza.\n'+
    (resetOn(env,now)?'🎁 /prova — 7 giorni gratis per tutti, anche se hai già provato, una sola volta fino al 31/01/2027. Nessuna carta.\n':'🎁 /prova — 7 giorni gratis, una sola prova per email o account Telegram. Nessuna carta.\n')+
-   '\n/gestisci — gestisci o cancella abbonamento\n/stato — controlla il tuo accesso\n\n'+
+   '\n/stato — scadenza del tuo accesso\n/gestisci — solo per vecchi abbonamenti con rinnovo\n\n'+
    'Acquisto e prova sono qui nel bot con email verificata. Per entrare in Gold usa la stessa email sul sito: riceverai un codice email.';
 }
 async function botEmailCode(env,tgid,email,purpose,plan,now){
@@ -324,27 +326,54 @@ async function paidRenewingSubscription(env,email,priceIds){
   }
   return null;
 }
+async function purchaseBlockingSubscription(env,email,priceIds){
+  // A one-time pass stacks after a pass, a trial or a legacy subscription
+  // already set to end. It must never overlap a legacy subscription that
+  // will renew (or whose payment is unresolved): that would double-charge.
+  for(const c of await stripeCustomers(env,email)) {
+    for(const sub of await pages(env,'/subscriptions',{customer:c.id,status:'all'})) {
+      if(!sub.items?.data?.some(i=>priceIds.has(typeof i.price==='string'?i.price:i.price?.id)))continue;
+      if(['past_due','incomplete','unpaid','paused'].includes(sub.status))return sub;
+      if(sub.status==='active'&&!sub.cancel_at_period_end&&!sub.cancel_at)return sub;
+      if(sub.status==='trialing'&&!sub.cancel_at)return sub;
+    }
+  }
+  return null;
+}
+async function manageableSubscription(env,email,priceIds){
+  // Only a legacy paid subscription has anything to manage/cancel. A pass or
+  // the free trial simply expires: no portal, no cancellation.
+  for(const c of await stripeCustomers(env,email)) {
+    for(const sub of await pages(env,'/subscriptions',{customer:c.id,status:'all'})) {
+      if(['active','past_due','incomplete','unpaid','paused'].includes(sub.status)&&
+         sub.items?.data?.some(i=>priceIds.has(typeof i.price==='string'?i.price:i.price?.id)))
+        return {customer:c,subscription:sub};
+    }
+  }
+  return null;
+}
 async function botPurchase(env,access,email,tgid,plan,now,context){
   const offer=context?.plans?.[plan];
   if(!offer?.price){await sendTelegram(env,tgid,'Piani in preparazione. Riprova più tardi o contatta il supporto.');return;}
   const current=await access(env,email,now);
-  if(current.active){
-    await sendTelegram(env,tgid,'Hai già un accesso Gold attivo'+(current.expires_at?' fino al '+fmtDate(current.expires_at)+' (ora italiana)':'')+
-      '. Non creo un secondo abbonamento, così eviti un doppio addebito.\nPer gestire o cancellare scrivi /gestisci. Per entrare in Gold usa questa email sul sito e il codice email.');
+  if(current.active&&!current.expires_at){
+    await sendTelegram(env,tgid,'Il tuo accesso Gold è già senza scadenza: non serve acquistare un pass. Entra in Gold con questa email sul sito e il codice email.');
     return;
   }
   const priceIds=contextPriceIds(context,context.monthlyPrice);
-  const blocking=await blockingSubscription(env,email,priceIds);
-  if(blocking){
-    await sendTelegram(env,tgid,'Risulta già un abbonamento Gold in corso o con pagamento da verificare per questa email. Non creo un secondo abbonamento.\nScrivi /gestisci per controllarlo o cancellarlo.');
+  if(await purchaseBlockingSubscription(env,email,priceIds)){
+    await sendTelegram(env,tgid,'Risulta un vecchio abbonamento Gold con rinnovo automatico (o un pagamento da verificare) per questa email. Non creo un pass che si sovrapponga, così eviti un doppio addebito.\nScrivi /gestisci per gestirlo o disdirlo: dopo la disdetta potrai acquistare il pass e i giorni si aggiungeranno alla scadenza già pagata.');
     return;
   }
+  const stackNote=current.active&&current.expires_at
+    ?'Hai già un accesso attivo fino al '+fmtDate(current.expires_at)+' (ora italiana): i '+PLAN_DAYS[plan]+' giorni si aggiungeranno a quella scadenza.'
+    :'I '+PLAN_DAYS[plan]+' giorni partono dal pagamento.';
   // One pending checkout per email. A previous attempt is always resolved
   // against Stripe before a new payable link exists, and a finished attempt
   // (expired or completed long ago) never blocks a later purchase forever.
   const pendingRow=()=>first(env,"SELECT * FROM telegram_bot_checkouts WHERE email=? AND status IN ('creating','open')",email);
   const sendLink=url=>sendTelegram(env,tgid,'💳 Completa qui il pagamento sicuro Stripe per '+PLAN_LABELS[plan]+':\n'+url+
-    '\n\nRinnovo automatico, cancelli quando vuoi da /gestisci. Dopo il pagamento entra in Gold con questa email: '+email+' (codice email dal sito).');
+    '\n\nPagamento unico, nessun rinnovo automatico e nessuna disdetta. '+stackNote+' Dopo il pagamento entra in Gold con questa email: '+email+' (codice email dal sito).');
   let pending=await pendingRow();
   for(let round=0;round<4&&pending;round++){
     if(pending.status==='open'&&pending.checkout_id){
@@ -360,15 +389,16 @@ async function botPurchase(env,access,email,tgid,plan,now,context){
         pending=await pendingRow();continue;
       }
       if(session.status==='complete'){
-        // Just paid or still settling: access/blocking were checked above,
-        // re-check now, and only clear a completed attempt after a grace
-        // window so a repeat purchase months later is not stuck forever.
-        if((await access(env,email,now)).active||await blockingSubscription(env,email,priceIds)){
-          await sendTelegram(env,tgid,'Risulta già un abbonamento Gold in corso o con pagamento da verificare per questa email. Non creo un secondo abbonamento.\nScrivi /gestisci per controllarlo o cancellarlo.');return;
+        // Verify the completed payment before any new payable link exists.
+        if(session.mode==='payment'&&session.metadata?.kind==='gold_pass'){
+          let credited=null;
+          try{credited=await first(env,'SELECT checkout_id FROM passes WHERE checkout_id=?',pending.checkout_id);}catch{}
+          if(!credited){
+            await sendTelegram(env,tgid,'Pagamento precedente completato e in verifica: non creo un secondo pagamento. Attendi qualche minuto e scrivi /stato; se la scadenza non si aggiorna, contatta il supporto.');return;
+          }
         }
-        if(now<pending.expires_at+600){
-          await sendTelegram(env,tgid,'Pagamento precedente appena completato e in verifica. Attendi qualche minuto e scrivi /stato.');return;
-        }
+        // Credited (or an old subscription checkout): resolved. A new purchase
+        // from here is an intentional stacking of more days.
         await env.ACCESS_DB.prepare('DELETE FROM telegram_bot_checkouts WHERE email=? AND checkout_id=?').bind(email,pending.checkout_id).run();
         pending=await pendingRow();continue;
       }
@@ -402,10 +432,12 @@ async function botPurchase(env,access,email,tgid,plan,now,context){
     const key=(await mac(env.TELEGRAM_TRIAL_HMAC_SECRET,'bot-customer:'+email)).slice(0,32);
     customerId=(await api(env,'/customers',{email,'metadata[source]':'telegram_arabsniper'},'POST','as-bot-cust-'+key)).id;
   }
-  const params={mode:'subscription',customer:customerId,'line_items[0][price]':offer.price,'line_items[0][quantity]':'1',
+  const params={mode:'payment',customer:customerId,'line_items[0][price]':offer.price,'line_items[0][quantity]':'1',
     success_url:'https://arabsniperbet.com/?success=true#piani',cancel_url:'https://arabsniperbet.com/?canceled=true#piani',
-    client_reference_id:'tg_'+pending.telegram_id,'metadata[plan]':plan,'metadata[source]':'telegram_bot',
-    'subscription_data[metadata][plan]':plan,'subscription_data[metadata][source]':'telegram_bot',
+    client_reference_id:'tg_'+pending.telegram_id,'metadata[plan]':plan,'metadata[kind]':'gold_pass',
+    'metadata[email]':email,'metadata[source]':'telegram_bot',
+    'payment_intent_data[metadata][plan]':plan,'payment_intent_data[metadata][kind]':'gold_pass',
+    'payment_intent_data[metadata][email]':email,'payment_intent_data[metadata][source]':'telegram_bot',
     'adaptive_pricing[enabled]':'false',
     expires_at:String(pending.expires_at),integration_identifier:'arabsniper_bot_qtvrnzkp'};
   const attemptToken=pending.checkout_url&&!String(pending.checkout_url).startsWith('https://')?pending.checkout_url:email+'-'+pending.created_at;
@@ -414,30 +446,35 @@ async function botPurchase(env,access,email,tgid,plan,now,context){
   await env.ACCESS_DB.prepare("UPDATE telegram_bot_checkouts SET checkout_id=?,checkout_url=?,status='open' WHERE email=? AND status='creating'")
     .bind(session.id,session.url,email).run();
   await sendTelegram(env,tgid,'💳 Completa qui il pagamento sicuro Stripe per '+PLAN_LABELS[plan]+':\n'+session.url+
-    '\n\nRinnovo automatico, cancelli quando vuoi da /gestisci. Il link scade tra circa un’ora.\nDopo il pagamento entra in Gold con questa email: '+email+' (il sito ti invierà un codice email).');
+    '\n\nPagamento unico, nessun rinnovo automatico e nessuna disdetta. '+stackNote+' Il link scade tra circa un’ora.\nDopo il pagamento entra in Gold con questa email: '+email+' (il sito ti invierà un codice email).');
 }
-async function botManage(env,email,tgid,context){
+async function botManage(env,access,email,tgid,now,context){
   const priceIds=contextPriceIds(context,context?.monthlyPrice);
-  const found=await blockingSubscription(env,email,priceIds);
+  const found=await manageableSubscription(env,email,priceIds);
   if(!found){
-    await sendTelegram(env,tgid,'Nessun abbonamento Gold attivo per questa email.\nScrivi /piani per i piani o /prova per i 7 giorni gratis.');
+    const current=await access(env,email,now);
+    await sendTelegram(env,tgid,'Nessun vecchio abbonamento con rinnovo da gestire per questa email.\n'+
+      (current.active
+        ?'Il tuo accesso Gold'+(current.expires_at?' scade il '+fmtDate(current.expires_at)+' (ora italiana)':' è senza scadenza')+': nessun rinnovo automatico e nessuna disdetta da fare.'
+        :'Scrivi /piani per i pass Gold (pagamento unico, nessun rinnovo) o /prova per i 7 giorni gratis.'));
     return;
   }
   const portal=await api(env,'/billing_portal/sessions',{customer:found.customer.id,return_url:'https://arabsniperbet.com/gold-dashboard-live.html'},'POST');
   if(!String(portal.url).startsWith('https://billing.stripe.com/'))throw Error('invalid_portal');
-  await sendTelegram(env,tgid,'⚙️ Gestisci il tuo abbonamento Gold (pagamento, cancellazione) qui:\n'+portal.url+
-    '\n\nSe cancelli, l’accesso resta attivo fino a fine periodo già pagato.');
+  await sendTelegram(env,tgid,'⚙️ Questo è un vecchio abbonamento Gold con rinnovo automatico. Gestiscilo o disdicilo qui:\n'+portal.url+
+    '\n\nSe disdici, l’accesso resta attivo fino a fine periodo già pagato; poi potrai usare i pass una tantum di /piani, senza rinnovo.');
 }
 async function botStatus(env,access,email,tgid,now){
   const current=await access(env,email,now);
   if(!current.active){
-    await sendTelegram(env,tgid,'Nessun accesso Gold attivo per '+email+'.\nScrivi /piani per abbonarti o /prova per i 7 giorni gratis.');
+    await sendTelegram(env,tgid,'Nessun accesso Gold attivo per '+email+'.\nScrivi /piani per i pass Gold (pagamento unico, nessun rinnovo automatico) o /prova per i 7 giorni gratis.');
     return;
   }
+  const renewing=current.next_renewal_at&&current.source==='stripe_subscription'&&!current.is_trial;
   await sendTelegram(env,tgid,'✅ Accesso Gold attivo per '+email+
-    (current.plan_label?'\nPiano: '+current.plan_label:'')+
-    (current.expires_at?'\n'+(current.next_renewal_at?'Prossimo rinnovo: '+fmtDate(current.next_renewal_at):'Scadenza: '+fmtDate(current.expires_at))+' (ora italiana)':'')+
-    (current.cancel_at_period_end?'\nCancellazione già impostata: nessun rinnovo.':'')+
+    (current.plan_label?'\nAccesso: '+current.plan_label:'')+
+    (current.expires_at?'\n'+(renewing?'Vecchio abbonamento, prossimo rinnovo: '+fmtDate(current.next_renewal_at):'Scadenza: '+fmtDate(current.expires_at))+' (ora italiana)':'')+
+    (renewing?'\nPer gestirlo o disdirlo scrivi /gestisci.':'\nNessun rinnovo automatico e nessuna disdetta da fare.')+
     '\nEntra in Gold dal sito con questa email e il codice email.');
 }
 async function processPrivateMessage(env,access,msg,monthlyPrice,now,context={}) {
@@ -458,12 +495,12 @@ async function processPrivateMessage(env,access,msg,monthlyPrice,now,context={})
     if(plan){
       if(env.TELEGRAM_PLANS_ENABLED!=='true'){await sendTelegram(env,tgid,'Piani in preparazione. Scrivi /prova per i 7 giorni gratis.');return;}
       await setIntent(env,tgid,'acquisto',plan,now);
-      await sendTelegram(env,tgid,'⭐ '+PLAN_LABELS[plan]+'\nRinnovo automatico, cancelli quando vuoi.\n\nInviami qui in privato l’email che userai per entrare in Gold. Riceverai un codice per confermarla, poi il link di pagamento Stripe.');
+      await sendTelegram(env,tgid,'⭐ '+PLAN_LABELS[plan]+'\nPagamento unico, nessun rinnovo automatico. Se hai già un accesso attivo, i giorni si aggiungono alla scadenza.\n\n'+PROMO+'\n\nInviami qui in privato l’email che userai per entrare in Gold. Riceverai un codice per confermarla, poi il link di pagamento Stripe.');
       return;
     }
     if(name==='gestisci'||name==='stato'){
       await setIntent(env,tgid,name,null,now);
-      await sendTelegram(env,tgid,(name==='gestisci'?'⚙️ Gestione abbonamento Gold.':'⭐ Stato accesso Gold.')+
+      await sendTelegram(env,tgid,(name==='gestisci'?'⚙️ Gestione accesso Gold (disdetta solo per vecchi abbonamenti con rinnovo).':'⭐ Stato accesso Gold.')+
         '\nInviami qui in privato la tua email Gold. Riceverai un codice per confermarla.');
       return;
     }
@@ -554,7 +591,7 @@ async function processPrivateMessage(env,access,msg,monthlyPrice,now,context={})
       await clearIntent(env,tgid);
       try{
         if(record.purpose==='acquisto')await botPurchase(env,access,record.email,tgid,record.plan,now,{...context,monthlyPrice});
-        else if(record.purpose==='gestisci')await botManage(env,record.email,tgid,{...context,monthlyPrice});
+        else if(record.purpose==='gestisci')await botManage(env,access,record.email,tgid,now,{...context,monthlyPrice});
         else await botStatus(env,access,record.email,tgid,now);
       }catch{
         await sendTelegram(env,tgid,'Non riesco a completare l’operazione al momento. Riprova tra qualche minuto o contatta il supporto.');
@@ -594,7 +631,7 @@ async function processPrivateMessage(env,access,msg,monthlyPrice,now,context={})
       } else if(grant.type==='unlimited') {
         await sendTelegram(env,tgid,'Il tuo accesso Gold è già senza scadenza: puoi entrare subito dal sito con la tua email e il codice email.');
       } else if(grant.type==='paid_active') {
-        await sendTelegram(env,tgid,'Hai già un abbonamento Gold attivo'+(grant.expires_at?' fino al '+fmtDate(grant.expires_at)+' (ora italiana)':'')+
+        await sendTelegram(env,tgid,'Hai già un accesso Gold pagato attivo'+(grant.expires_at?' fino al '+fmtDate(grant.expires_at)+' (ora italiana)':'')+
           ': la prova gratuita di questa promozione resta disponibile una sola volta fino al 31/01/2027, senza consumarla ora.');
       } else {
         await sendTelegram(env,tgid,grant.type==='already_active'?
@@ -606,7 +643,7 @@ async function processPrivateMessage(env,access,msg,monthlyPrice,now,context={})
     }
     return;
   }
-  await sendTelegram(env,tgid,'Scrivi /piani per i piani Gold, /prova per i 7 giorni gratis, /gestisci per l’abbonamento o /stato per il tuo accesso.');
+  await sendTelegram(env,tgid,'Scrivi /piani per i pass Gold, /prova per i 7 giorni gratis, /stato per la scadenza o /gestisci per un vecchio abbonamento con rinnovo.');
 }
 export async function telegramTrialRoute(request,env,access,monthlyPrice,now=nowSeconds(),context={}) {
   if(new URL(request.url).pathname!=='/api/telegram-webhook')return null;
