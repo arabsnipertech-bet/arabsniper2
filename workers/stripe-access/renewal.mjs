@@ -45,11 +45,11 @@ export async function renewalStatus(env,email,value,now,catalog) {
   // Gold only shows the Stripe state for the OTP-authenticated email.
   renewal:{enabled:false,promo_eligible:false,promo_percent:0,checkout_lifetime_seconds:0,
    pending_checkout:null,bot:'https://t.me/ArabSniperBot?start=piani',
-   plans:Object.entries(catalog).map(([key,p])=>({key,label:p.label||key,amount:p.amount,interval:p.interval,payable_amount:p.amount}))}
+   plans:Object.entries(catalog).map(([key,p])=>({key,label:p.label||key,amount:p.amount,days:p.days||null,interval:null,renewal:false,payable_amount:p.amount}))}
  };
 }
 export async function renewalCheckout(request,env,email,now,{access,catalog,stripe}) {
- return {error:'Acquisto e gestione abbonamento tramite bot Telegram: apri @ArabSniperBot e scrivi /piani.',status:410};
+ return {error:'Acquisto pass Gold tramite bot Telegram: apri @ArabSniperBot e scrivi /piani. Pagamento unico, nessun rinnovo automatico.',status:410};
 }
 export async function renewalOrder(env,session) {
  const orderId=session.metadata?.gold_renewal_id;

@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import worker,{SUBSCRIPTION_PLANS} from '../workers/stripe-access/worker.mjs';
+import worker,{SUBSCRIPTION_PLANS,PASS_PLANS} from '../workers/stripe-access/worker.mjs';
+const BOT_PLANS=Object.fromEntries(Object.entries(PASS_PLANS).map(([k,v])=>[k.replace('_pass',''),v]));
 import {telegramTrialRoute} from '../workers/stripe-access/telegram-trial.mjs';
 
 const origin='https://arabsniperbet.com';
@@ -80,6 +81,7 @@ function botFixture({accessValue={active:false},subs=[],priceIds=null,sessions={
   const db=new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../workers/stripe-access/telegram-trial-schema.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../workers/stripe-access/telegram-campaign-schema.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('../workers/stripe-access/schema.sql',import.meta.url),'utf8'));
   const env={TELEGRAM_TRIAL_ENABLED:'true',TELEGRAM_PLANS_ENABLED:'true',TELEGRAM_RESET_2027_ENABLED:'true',
     TELEGRAM_BOT_TOKEN:'bot-test',TELEGRAM_WEBHOOK_SECRET:'webhook-secret',TELEGRAM_TRIAL_HMAC_SECRET:'h'.repeat(32),
     STRIPE_SECRET_KEY:'sk_test',RESEND_API_KEY:'resend-test',EMAIL_FROM:'noreply@example.org',ACCESS_DB:dbWrap(db)};
@@ -114,25 +116,52 @@ function botFixture({accessValue={active:false},subs=[],priceIds=null,sessions={
   const send=(chat,msg,t=at)=>telegramTrialRoute(new Request(origin+'/api/telegram-webhook',{method:'POST',
     headers:{'X-Telegram-Bot-Api-Secret-Token':'webhook-secret'},
     body:JSON.stringify({message:{chat:{type:'private',id:chat},from:{id:chat},text:msg}})}),
-    env,async(_e,_email,t)=>typeof accessValue==='function'?accessValue(t):accessValue,SUBSCRIPTION_PLANS.monthly.price,t,{plans:SUBSCRIPTION_PLANS,...(priceIds?{priceIds}:{})});
+    env,async(_e,_email,t)=>typeof accessValue==='function'?accessValue(t):accessValue,SUBSCRIPTION_PLANS.monthly.price,t,{plans:BOT_PLANS,priceIds:priceIds||Object.values(SUBSCRIPTION_PLANS).map(p=>p.price)});
   const code=()=>outs.filter(x=>x.type==='email').at(-1)?.code;
   const last=()=>outs.filter(x=>x.type==='telegram').at(-1)?.message||'';
   return {db,env,outs,calls,send,code,last,at,checkoutSessions};
 }
-test('Bot /piani lists recurring plans and /mensile creates a subscription checkout for the verified email',async()=>{
+test('Bot /piani lists one-time passes and /mensile creates a payment checkout for the verified email',async()=>{
   const b=botFixture();
-  await b.send(42,'/piani');assert.match(b.last(),/6,99/);assert.match(b.last(),/14,99/);assert.match(b.last(),/119/);
-  await b.send(42,'/mensile');await b.send(42,'person@example.com');await b.send(42,b.code());
+  await b.send(42,'/piani');assert.match(b.last(),/6,99 € · 7 giorni/);assert.match(b.last(),/14,99 € · 30 giorni/);assert.match(b.last(),/119 € · 365 giorni/);
+  assert.match(b.last(),/nessun rinnovo automatico/);assert.match(b.last(),/maggiori campionati/);assert.match(b.last(),/bookmaker/);
+  await b.send(42,'/mensile');assert.match(b.last(),/Pagamento unico, nessun rinnovo/);
+  await b.send(42,'person@example.com');await b.send(42,b.code());
   const checkout=b.calls.find(c=>c.path==='/v1/checkout/sessions');
-  assert(checkout);assert.equal(checkout.fields.get('mode'),'subscription');
-  assert.equal(checkout.fields.get('line_items[0][price]'),SUBSCRIPTION_PLANS.monthly.price);
-  assert.match(b.last(),/checkout\.stripe\.com/);assert.match(b.last(),/codice email/);
+  assert(checkout);assert.equal(checkout.fields.get('mode'),'payment');
+  assert.equal(checkout.fields.get('line_items[0][price]'),PASS_PLANS.monthly_pass.price);
+  assert.equal(checkout.fields.get('metadata[kind]'),'gold_pass');
+  assert.equal(checkout.fields.get('metadata[email]'),'person@example.com');
+  assert.equal(checkout.fields.get('subscription_data[metadata][plan]'),null,'no subscription is created');
+  assert.match(b.last(),/checkout\.stripe\.com/);assert.match(b.last(),/nessuna disdetta/);assert.match(b.last(),/codice email/);
 });
-test('Bot blocks a second purchase when access is already active (no double charge)',async()=>{
-  const b=botFixture({accessValue:{active:true,source:'stripe_pass',plan:'pass14d',expires_at:now+day}});
-  await b.send(42,'/annuale');await b.send(42,'person@example.com');await b.send(42,b.code());
-  assert.equal(b.calls.filter(c=>c.path==='/v1/checkout/sessions').length,0);
-  assert.match(b.last(),/doppio addebito/);
+test('Bot pass stacks on an active pass/trial instead of blocking the purchase',async()=>{
+  for(const accessValue of [
+    {active:true,source:'stripe_pass',plan:'weekly_pass',expires_at:now+day},
+    {active:true,source:'stripe_subscription',plan:'monthly',subscription_status:'trialing',is_trial:true,expires_at:now+day}]){
+    const b=botFixture({accessValue,subs:accessValue.is_trial?[{status:'trialing',cancel_at:now+day,items:{data:[{price:{id:SUBSCRIPTION_PLANS.monthly.price}}]}}]:[]});
+    await b.send(42,'/annuale');await b.send(42,'person@example.com');await b.send(42,b.code());
+    assert.equal(checkoutPosts(b),1,'stacking checkout created');
+    assert.match(b.last(),/si aggiungeranno a quella scadenza/);
+  }
+});
+test('Bot blocks a pass overlapping a legacy renewing subscription, allows it after cancellation is scheduled',async()=>{
+  const legacy=cancel=>({status:'active',cancel_at_period_end:cancel,items:{data:[{price:{id:SUBSCRIPTION_PLANS.monthly.price}}]}});
+  const blocked=botFixture({subs:[legacy(false)]});
+  await blocked.send(42,'/mensile');await blocked.send(42,'person@example.com');await blocked.send(42,blocked.code());
+  assert.equal(checkoutPosts(blocked),0);assert.match(blocked.last(),/doppio addebito/);assert.match(blocked.last(),/\/gestisci/);
+  const allowed=botFixture({accessValue:{active:true,source:'stripe_subscription',plan:'monthly',cancel_at_period_end:true,expires_at:now+day},subs:[legacy(true)]});
+  await allowed.send(42,'/mensile');await allowed.send(42,'person@example.com');await allowed.send(42,allowed.code());
+  assert.equal(checkoutPosts(allowed),1,'pass stacks after the paid period');
+});
+test('Bot /gestisci and /stato for a pass: expiry, no renewal, no portal',async()=>{
+  const b=botFixture({accessValue:{active:true,source:'stripe_pass',plan:'monthly_pass',plan_label:'Gold 30 giorni',expires_at:now+day}});
+  await b.send(42,'/gestisci');await b.send(42,'person@example.com');await b.send(42,b.code());
+  assert.match(b.last(),/Nessun vecchio abbonamento/);assert.match(b.last(),/nessuna disdetta/);
+  assert.equal(b.calls.filter(c=>c.path==='/v1/billing_portal/sessions').length,0);
+  const c=botFixture({accessValue:{active:true,source:'stripe_pass',plan:'monthly_pass',plan_label:'Gold 30 giorni',expires_at:now+day}});
+  await c.send(42,'/stato');await c.send(42,'person@example.com');await c.send(42,c.code());
+  assert.match(c.last(),/Scadenza:/);assert.match(c.last(),/Nessun rinnovo automatico/);
 });
 test('Bot /gestisci returns the Stripe portal for the verified email',async()=>{
   const b=botFixture({subs:[{status:'active',items:{data:[{price:{id:SUBSCRIPTION_PLANS.monthly.price}}]}}]});
@@ -187,19 +216,25 @@ test('Bot purchase recovers after an expired checkout and after a plan switch',a
   assert.equal(switched.db.prepare('SELECT plan FROM telegram_bot_checkouts').get().plan,'monthly');
 });
 
-test('Bot repeat purchase is not stuck on an old completed checkout, but waits right after payment',async()=>{
-  const old=botFixture({sessions:{cs_old:{id:'cs_old',status:'complete',payment_status:'paid',url:'https://checkout.stripe.com/c/pay/cs_old'}}});
-  seedCheckout(old,{expiresAt:old.at-7200});
-  await old.send(42,'/mensile');await old.send(42,'person@example.com');await old.send(42,old.code());
-  assert.equal(checkoutPosts(old),1,'repeat purchase months later creates a new checkout');
+test('Bot verifies a completed pass payment before a new checkout, then allows intentional stacking',async()=>{
+  const paidPass={id:'cs_old',mode:'payment',status:'complete',payment_status:'paid',metadata:{kind:'gold_pass',plan:'monthly'},url:'https://checkout.stripe.com/c/pay/cs_old'};
+  const uncredited=botFixture({sessions:{cs_old:paidPass}});
+  seedCheckout(uncredited,{expiresAt:uncredited.at-7200});
+  await uncredited.send(42,'/mensile');await uncredited.send(42,'person@example.com');await uncredited.send(42,uncredited.code());
+  assert.equal(checkoutPosts(uncredited),0,'paid but not credited: no second payable link');
+  assert.match(uncredited.last(),/in verifica/);
 
-  const recent=botFixture({sessions:{cs_old:{id:'cs_old',status:'complete',payment_status:'paid',url:'https://checkout.stripe.com/c/pay/cs_old'}}});
-  seedCheckout(recent,{expiresAt:recent.at+1800});
-  await recent.send(42,'/mensile');await recent.send(42,'person@example.com');await recent.send(42,recent.code());
-  assert.equal(checkoutPosts(recent),0,'no second payable link while payment settles');
-  assert.match(recent.last(),/in verifica/);
+  const credited=botFixture({sessions:{cs_old:paidPass}});
+  seedCheckout(credited,{expiresAt:credited.at-7200});
+  credited.db.prepare('INSERT INTO passes VALUES (?,?,?,?,?,?,0)').run('cs_old','person@example.com','monthly_pass','pi_old',credited.at,credited.at+30*day);
+  await credited.send(42,'/mensile');await credited.send(42,'person@example.com');await credited.send(42,credited.code());
+  assert.equal(checkoutPosts(credited),1,'credited payment resolves the pending row');
+
+  const oldSub=botFixture({sessions:{cs_old:{id:'cs_old',mode:'subscription',status:'complete',payment_status:'paid',url:'https://checkout.stripe.com/c/pay/cs_old'}}});
+  seedCheckout(oldSub,{expiresAt:oldSub.at-7200});
+  await oldSub.send(42,'/mensile');await oldSub.send(42,'person@example.com');await oldSub.send(42,oldSub.code());
+  assert.equal(checkoutPosts(oldSub),1,'an old subscription checkout never blocks a pass forever');
 });
-
 test('Bot manage and double-purchase block also cover old/legacy monthly prices',async()=>{
   const priceIds=[...Object.values(SUBSCRIPTION_PLANS).map(p=>p.price),'price_old_monthly'];
   const legacySub=status=>({status,cancel_at_period_end:false,items:{data:[{price:{id:'price_old_monthly'}}]}});
@@ -209,8 +244,8 @@ test('Bot manage and double-purchase block also cover old/legacy monthly prices'
 
   const blocked=botFixture({subs:[legacySub('past_due')],priceIds});
   await blocked.send(42,'/mensile');await blocked.send(42,'person@example.com');await blocked.send(42,blocked.code());
-  assert.equal(checkoutPosts(blocked),0,'past_due old monthly blocks a second subscription');
-  assert.match(blocked.last(),/già un abbonamento/);
+  assert.equal(checkoutPosts(blocked),0,'past_due old monthly blocks an overlapping pass');
+  assert.match(blocked.last(),/vecchio abbonamento/);
 });
 
 test('Trial reset is not consumed when a pass masks a paid renewing subscription',async()=>{
