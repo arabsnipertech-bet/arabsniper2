@@ -1,3 +1,5 @@
+// Temporary CI diagnostic 27/12/2026.
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{console.log('::error title=diag browser_publisher_v71.cjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2500));process.exit(1);});
 const assert = require('node:assert/strict')
 const { chromium } = require('playwright')
 
