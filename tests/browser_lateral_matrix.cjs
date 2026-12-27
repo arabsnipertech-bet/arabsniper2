@@ -59,10 +59,13 @@ async function verifyCachedRelease(browser,payload){
  try{
   // Real HTTP cache, with no route interception or direct script injection.
   await page.goto(origin+'/prime-cached-v6');
+  await page.waitForFunction(()=>window.ArabMatrix&&ArabMatrix.POLICY==='gold-goals-v6');
   await page.goto(origin+'/prime-cached-v6?second=1');
+  await page.waitForFunction(()=>window.ArabMatrix&&ArabMatrix.POLICY==='gold-goals-v6');
   assert.equal(requests.filter(url=>url===oldScript).length,1,'Previous bundle is genuinely cached');
   assert.equal(await page.evaluate(()=>ArabMatrix.POLICY),'gold-goals-v6');
   await page.goto(origin+'/gold-dashboard-live');
+  await page.waitForFunction(()=>window.ArabMatrix&&ArabMatrix.POLICY==='gold-goals-v6.1');
   assert.equal(await page.evaluate(()=>ArabMatrix.POLICY),'gold-goals-v6.1','Production HTML must replace the cached client');
   assert.equal(await page.evaluate(()=>ArabMatrix.SCOPE),payload.gold_scope.policy_id);
   assert.equal(requests.filter(url=>url===script).length,1,'Current content-versioned bundle requested');
@@ -71,6 +74,8 @@ async function verifyCachedRelease(browser,payload){
   await page.fill('#loginEmail','reader@example.com');
   await page.click('#loginButton');
   await page.waitForFunction(()=>!document.getElementById('loginCode').hidden);
+  await page.waitForFunction(()=>document.getElementById('loginStatus').textContent.includes('reader@example.com'));
+  await page.waitForFunction(()=>document.getElementById('resendCode').disabled);
   assert((await page.locator('#loginStatus').textContent()).includes('reader@example.com'));
   assert.equal(await page.locator('#loginError').textContent(),'');
   assert(await page.locator('#resendCode').isDisabled());
