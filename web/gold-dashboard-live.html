@@ -883,9 +883,9 @@ body.gold-snella #app[hidden]{display:none!important}
               <label id="goldRenewalDiscountLabel" class="gold-discount-toggle" hidden><input type="checkbox" id="goldRenewalDiscount"> Applica lo sconto del 10%</label>
               <button type="button" id="goldRenewalPay">Continua su Stripe</button>
               <a id="goldCheckoutResume" class="gold-access-resume" hidden>Riprendi il pagamento già aperto</a>
-              <p class="gold-access-note">Pagamento singolo, senza rinnovo automatico. Se rinnovi in anticipo conservi il tempo residuo. Il mensile aggiunge un mese di calendario.</p>
-              <p class="gold-access-note">L’eventuale offerta viene verificata dal server e resta valida nel Checkout per un’ora dalla creazione.</p>
-            </div><p id="goldRenewalUnavailable" class="gold-access-note">Rinnovi in preparazione. Contatta l’assistenza.</p>
+              <p class="gold-access-note">Abbonamento con rinnovo automatico. Acquisto, gestione e cancellazione sono nel bot Telegram con email verificata; in Gold entri con la stessa email e il codice email.</p>
+              <p class="gold-access-note"><a href="https://t.me/ArabSniperBot?start=piani" target="_blank" rel="noopener noreferrer">Apri @ArabSniperBot: /piani · /gestisci · /stato</a></p>
+            </div><p id="goldRenewalUnavailable" class="gold-access-note">Piani e gestione abbonamento nel bot Telegram: <a href="https://t.me/ArabSniperBot?start=piani" target="_blank" rel="noopener noreferrer">@ArabSniperBot</a> (/piani, /gestisci, /stato).</p>
           </details>
           <p id="goldAccessMessage" class="gold-access-message" role="status" aria-live="polite"></p>
           <button id="goldAccessRefresh" type="button" class="gold-access-refresh">Aggiorna stato</button>
@@ -897,7 +897,7 @@ body.gold-snella #app[hidden]{display:none!important}
       </div>
       </div>
     </header>
-    <p id="goldAccessLockNote" class="gold-access-lock-note" hidden>Il tuo accesso Gold è terminato. Scegli un nuovo pacchetto nel riquadro del tuo account per tornare a consultare le partite.</p>
+    <p id="goldAccessLockNote" class="gold-access-lock-note" hidden>Il tuo accesso Gold è terminato. Apri @ArabSniperBot per un piano o la prova gratuita, poi rientra con la stessa email.</p>
 
     <section class="toolbar">
       <div class="day-buttons" id="dayButtons"></div>
@@ -1014,7 +1014,7 @@ body.gold-snella #app[hidden]{display:none!important}
       <button id="loginButton" class="btn login-button" type="submit">Ricevi il codice via email</button>
       <div class="login-actions"><button id="resendCode" class="btn" type="button" onclick="resendLoginCode()" hidden>Reinvia codice</button>
       <button id="changeEmail" class="btn" type="button" onclick="resetCodeLogin()" hidden>Cambia email</button></div>
-      <p id="loginPlans" hidden>Email verificata, ma accesso non attivo. <a href="/#piani">Vedi i pass Gold</a> oppure <a href="mailto:arabsnipertech@gmail.com">contatta l’assistenza</a> se hai già pagato.</p>
+      <p id="loginPlans" hidden>Email senza accesso Gold attivo. <a href="https://t.me/ArabSniperBot?start=piani" target="_blank" rel="noopener noreferrer">Apri il bot per piani o prova gratuita</a> oppure <a href="mailto:arabsnipertech@gmail.com">contatta l’assistenza</a> se hai già pagato.</p>
       <p class="login-support">Il codice dura 10 minuti. Controlla anche Spam e Promozioni. Dopo aver letto l’email, torna in questa stessa pagina.<br><a href="mailto:arabsnipertech@gmail.com">Hai bisogno di aiuto? Scrivici</a></p>
     </form>
   </div>
