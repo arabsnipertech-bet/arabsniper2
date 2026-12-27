@@ -1,5 +1,5 @@
-// diag count 1 temporary
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<1;i++)console.log('::error title=diagcount::x');process.exit(1);});
+// diag count 3 test_gold_triad_outcomes.js temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<3;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const assert=require('node:assert/strict');
 const matrix=require('../web/lateral-matrix.js');
 const match=(status='FT',ft=[2,1],ht=[1,1])=>({fixture:{

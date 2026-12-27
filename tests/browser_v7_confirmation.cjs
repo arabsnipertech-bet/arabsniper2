@@ -1,4 +1,4 @@
-// diag count 7 temporary
+// diag count 7 browser_v7_confirmation.cjs temporary
 for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<7;i++)console.log('::error title=diagcount::x');process.exit(1);});
 // Presentation regressions on synthetic backend fields. All network is blocked.
 const {chromium}=require('playwright');

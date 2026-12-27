@@ -1,3 +1,5 @@
+// diag count 7 test_statistics_first.js temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<7;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const assert=require('node:assert/strict');
 const api=require('../web/statistics-first.js');
 const NOW=Date.parse('2026-10-26T08:00:00Z');

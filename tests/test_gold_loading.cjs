@@ -1,5 +1,5 @@
-// diag count 6 temporary
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<6;i++)console.log('::error title=diagcount::x');process.exit(1);});
+// diag count 2 test_gold_loading.cjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<2;i++)console.log('::error title=diagcount::x');process.exit(1);});
 // Gold top loading bar: real milestones only (session, catalog/index, day
 // pages, render, live), percentage + state, hides when complete, and a
 // partial/error load stays visible with retry instead of vanishing.

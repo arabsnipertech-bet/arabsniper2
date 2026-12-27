@@ -1,3 +1,5 @@
+// diag count 3 test_gold_half.mjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<3;i++)console.log('::error title=diagcount::x');process.exit(1);});
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {halfMarkets, observeHalf, updateHalf, collectHalf} from '../workers/live-scores/gold-half.mjs';

@@ -1,5 +1,5 @@
-// diag count 9 temporary
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<9;i++)console.log('::error title=diagcount::x');process.exit(1);});
+// diag count 7 test_proximity.mjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<7;i++)console.log('::error title=diagcount::x');process.exit(1);});
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {proximityOCI,due,collectNear,price,movement} from '../workers/live-scores/proximity.mjs';

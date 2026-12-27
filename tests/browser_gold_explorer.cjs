@@ -1,4 +1,4 @@
-// diag count 6 temporary
+// diag count 6 browser_gold_explorer.cjs temporary
 for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<6;i++)console.log('::error title=diagcount::x');process.exit(1);});
 // Synthetic QA fixture; never used as production data or promotional evidence.
 const {chromium}=require('playwright');

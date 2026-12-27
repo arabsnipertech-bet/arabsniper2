@@ -1,5 +1,5 @@
-// diag count 4 temporary
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<4;i++)console.log('::error title=diagcount::x');process.exit(1);});
+// diag count 9 test_gold_calendar.cjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<9;i++)console.log('::error title=diagcount::x');process.exit(1);});
 // Calendar lookup uses the published date, never a stale positional day number.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

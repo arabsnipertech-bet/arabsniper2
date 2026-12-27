@@ -1,3 +1,5 @@
+// diag count 8 test_two_track_decision.js temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<8;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");

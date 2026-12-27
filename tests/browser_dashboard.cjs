@@ -1,4 +1,4 @@
-// diag count 1 temporary
+// diag count 1 browser_dashboard.cjs temporary
 for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<1;i++)console.log('::error title=diagcount::x');process.exit(1);});
 // Browser-level mobile/desktop verification with synthetic, explicitly labelled data.
 const {chromium}=require('playwright');
