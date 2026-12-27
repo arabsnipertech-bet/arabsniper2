@@ -1,3 +1,5 @@
+// diag count 5 test_gold_renewal.mjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<5;i++)console.log('::error title=diagcount::x');process.exit(1);});
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {renewalStatus,renewalCheckout} from '../workers/stripe-access/renewal.mjs';

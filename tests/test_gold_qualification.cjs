@@ -1,3 +1,5 @@
+// diag count 5 test_gold_qualification.cjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<5;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const assert=require('node:assert/strict');
 const {describe,render,marketGap,priceMetrics,ociReading}=require('../web/gold-explorer-qualification.js');
 assert.equal(describe({ev:.4,calibrated:.9}),null,'Numbers never manufacture qualification');

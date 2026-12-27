@@ -1,3 +1,5 @@
+// diag count 3 test_gold_login_ui.cjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<3;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync('web/gold-dashboard-live.html','utf8');
 const source=html.slice(html.indexOf('    let loginChallenge = null;'),html.indexOf('    function showApplication('));

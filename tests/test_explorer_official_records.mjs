@@ -1,3 +1,5 @@
+// diag count 9 test_explorer_official_records.mjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<9;i++)console.log('::error title=diagcount::x');process.exit(1);});
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {officialGoldRecords} from '../web/explorer-official-records.mjs';

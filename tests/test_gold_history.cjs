@@ -1,3 +1,5 @@
+// diag count 1 test_gold_history.cjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<1;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 const api=require('../web/lateral-matrix.js');

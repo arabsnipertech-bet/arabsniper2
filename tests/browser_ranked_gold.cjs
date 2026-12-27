@@ -1,3 +1,5 @@
+// diag count 4 browser_ranked_gold.cjs temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<4;i++)console.log('::error title=diagcount::x');process.exit(1);});
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {chromium}=require('playwright');
