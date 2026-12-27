@@ -1146,13 +1146,6 @@ body.gold-snella #app[hidden]{display:none!important}
         (counts.missing ? ` · senza analisi ${counts.missing}` : '');
     }
 
-    // A zero lambda/mean from a missing or tiny sample is not a real
-    // 0,00: show a dash instead.
-    function formatPositive2(value) {
-      const n = num(value, NaN);
-      return Number.isFinite(n) && n > 0 ? n.toFixed(2) : '—';
-    }
-
     function calendarDate(offset = 0, now = new Date()) {
       const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -1943,6 +1936,13 @@ body.gold-snella #app[hidden]{display:none!important}
       }
     }
 
+
+    // A zero lambda/mean from a missing or tiny sample is not a real
+    // 0,00: show a dash instead.
+    function formatPositive2(value) {
+      const n = num(value, NaN);
+      return Number.isFinite(n) && n > 0 ? n.toFixed(2) : '—';
+    }
 
     const RESEARCH_MARKET_OPTIONS = [["all", "Tutti i mercati"], ["ht", "Tutti i mercati del primo tempo"], ["ft", "Tutti gli esiti e gol finali"], ["teams", "Gol squadra"], ["combo", "Tutte le combinazioni PT + ST"], ["1x2_ft::1", "1 — Vittoria casa"], ["1x2_ft::x", "X — Pareggio"], ["1x2_ft::2", "2 — Vittoria ospite"], ["over05_ht::over", "Over 0,5 PT"], ["over05_ht::under", "Under 0,5 PT"], ["over15_ht::over", "Over 1,5 PT"], ["over15_ht::under", "Under 1,5 PT"], ["over25_ht::over", "Over 2,5 PT"], ["over25_ht::under", "Under 2,5 PT"], ["over15_ft::over", "Over 1,5 FT"], ["over15_ft::under", "Under 1,5 FT"], ["over25_ft::over", "Over 2,5 FT"], ["over25_ft::under", "Under 2,5 FT"], ["over35_ft::over", "Over 3,5 FT"], ["over35_ft::under", "Under 3,5 FT"], ["gg_ht::yes", "GG PT sì"], ["gg_ht::no", "GG PT no"], ["over05_ht_over05_sh::yes", "Over 0,5 PT + Over 0,5 ST"], ["over15_ht_over05_sh::yes", "Over 1,5 PT + Over 0,5 ST"], ["over15_ht_over15_sh::yes", "Over 1,5 PT + Over 1,5 ST"]];
     let contextDetailId = null;

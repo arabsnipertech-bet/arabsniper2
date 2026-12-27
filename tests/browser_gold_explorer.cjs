@@ -1,5 +1,3 @@
-// diag count 6 temporary 27/12/2026
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<6;i++)console.log('::error title=diagcount::x');console.log('::error title=diag browser_gold_explorer.cjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2000));process.exit(1);});
 // Synthetic QA fixture; never used as production data or promotional evidence.
 const {chromium}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createHash}=require('node:crypto');

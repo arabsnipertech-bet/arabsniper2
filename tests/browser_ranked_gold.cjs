@@ -1,5 +1,3 @@
-// diag count 4 temporary 27/12/2026
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<4;i++)console.log('::error title=diagcount::x');console.log('::error title=diag browser_ranked_gold.cjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2000));process.exit(1);});
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {chromium}=require('playwright');

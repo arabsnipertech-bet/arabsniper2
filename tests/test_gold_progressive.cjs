@@ -1,5 +1,3 @@
-// diag count 9 temporary 27/12/2026
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<9;i++)console.log('::error title=diagcount::x');console.log('::error title=diag test_gold_progressive.cjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2000));process.exit(1);});
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const {gzipSync}=require('node:zlib'),{createHash,webcrypto}=require('node:crypto');
 const html=fs.readFileSync('web/gold-dashboard-live.html','utf8');

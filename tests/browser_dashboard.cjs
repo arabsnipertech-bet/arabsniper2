@@ -1,5 +1,3 @@
-// diag count 1 temporary 27/12/2026
-for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<1;i++)console.log('::error title=diagcount::x');console.log('::error title=diag browser_dashboard.cjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2000));process.exit(1);});
 // Browser-level mobile/desktop verification with synthetic, explicitly labelled data.
 const {chromium}=require('playwright');
 const fs=require('node:fs');const path=require('node:path');const assert=require('node:assert/strict');
