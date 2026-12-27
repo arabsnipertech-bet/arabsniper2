@@ -234,13 +234,37 @@ async function campaignGrant(env,access,email,tgid,now,monthlyPrice,campaign=CAM
     if(!claim)return {type:'already_claimed'};
   }
   if(claim.status==='granted')return {type:'granted',expires_at:claim.expires_at};
-  if(claim.status!=='reserved'||claim.expires_at<=now)throw Error('campaign_reservation_expired');
+  if(claim.status!=='reserved')throw Error('campaign_reservation_expired');
   const key=(await mac(env.TELEGRAM_TRIAL_HMAC_SECRET,campaign+':'+email+':'+tgid)).slice(0,32);
   const customers=(await pages(env,'/customers',{email})).filter(c=>lower(c.email)===email);
   const subscriptions=[];
   for(const c of customers)for(const s of await pages(env,'/subscriptions',{customer:c.id,status:'all'}))subscriptions.push({...s,_customer:c.id});
   // Recover successful remote writes even after Stripe's idempotency retention window.
   let subscription=subscriptions.find(s=>s.metadata?.gold_trial_campaign===campaign&&s.metadata?.gold_trial_claim===key);
+  if(!subscription) {
+    // No Stripe write landed for this reservation (for example a transient
+    // failure): re-anchor it to the current contiguous horizon instead of
+    // burning the one-time claim or granting a shortened week on retry.
+    let horizon=now,complete=false;
+    for(let i=0;i<100;i++) {
+      const current=await access(env,email,horizon);
+      if(!current.active){complete=true;break;}
+      if(current.source==='vip'&&!current.expires_at)return {type:'unlimited'};
+      if(!Number.isSafeInteger(current.expires_at)||current.expires_at<=horizon)throw Error('invalid_entitlement');
+      horizon=current.expires_at;
+    }
+    if(!complete)throw Error('entitlement_chain_limit');
+    if(horizon+DAYS7!==claim.expires_at) {
+      await env.ACCESS_DB.prepare(
+        'UPDATE telegram_campaign_claims SET requested_at=?,base_expires_at=?,expires_at=?,action=NULL,customer_id=NULL,subscription_id=NULL '+
+        'WHERE campaign=? AND email=? AND telegram_id=? AND status=\'reserved\' AND expires_at=?'
+      ).bind(now,horizon,horizon+DAYS7,campaign,email,tgid,claim.expires_at).run();
+      claim=await first(env,'SELECT * FROM telegram_campaign_claims WHERE campaign=? AND email=? AND telegram_id=?',campaign,email,tgid);
+      if(!claim)throw Error('campaign_reservation_expired');
+      if(claim.status==='granted')return {type:'granted',expires_at:claim.expires_at};
+    }
+  }
+  if(claim.expires_at<=now)throw Error('campaign_reservation_expired');
   if(!claim.action&&!subscription) {
     const trial=subscriptions.filter(s=>s.status==='trialing'&&s.trial_end>now&&s.items?.data?.some(i=>(typeof i.price==='string'?i.price:i.price?.id)===monthlyPrice))
       .sort((a,b)=>b.trial_end-a.trial_end)[0];
@@ -259,16 +283,16 @@ async function campaignGrant(env,access,email,tgid,now,monthlyPrice,campaign=CAM
       const target=await api(env,'/subscriptions/'+encodeURIComponent(claim.subscription_id));
       if(target.status!=='trialing'||target.trial_end>claim.expires_at)throw Error('trial_changed_during_campaign');
       params.proration_behavior='none';
-      subscription=await api(env,'/subscriptions/'+encodeURIComponent(claim.subscription_id),params,'POST','as-campaign-extend-'+campaign+'-'+key);
+      subscription=await api(env,'/subscriptions/'+encodeURIComponent(claim.subscription_id),params,'POST','as-campaign-extend-'+campaign+'-'+key+'-'+claim.expires_at);
     } else if(claim.action==='create') {
       params.customer=claim.customer_id;params['items[0][price]']=monthlyPrice;
       params['metadata[trial_source]']='telegram_arabsniper';
-      subscription=await api(env,'/subscriptions',params,'POST','as-campaign-create-'+campaign+'-'+key);
+      subscription=await api(env,'/subscriptions',params,'POST','as-campaign-create-'+campaign+'-'+key+'-'+claim.expires_at);
     } else throw Error('invalid_campaign_action');
   }
   if(subscription.status!=='trialing'||Number(subscription.trial_end)!==claim.expires_at||Number(subscription.cancel_at)!==claim.expires_at) {
     // Never leave an unexpectedly renewable subscription created by this promotion.
-    if(claim.action==='create'&&subscription.id)await api(env,'/subscriptions/'+encodeURIComponent(subscription.id),{},'DELETE','as-campaign-unsafe-cancel-'+campaign+'-'+key);
+    if(claim.action==='create'&&subscription.id)await api(env,'/subscriptions/'+encodeURIComponent(subscription.id),{},'DELETE','as-campaign-unsafe-cancel-'+campaign+'-'+key+'-'+claim.expires_at);
     throw Error('campaign_safety_not_confirmed');
   }
   await env.ACCESS_DB.prepare('UPDATE telegram_campaign_claims SET status=\'granted\',subscription_id=?,granted_at=? WHERE campaign=? AND email=? AND telegram_id=? AND status=\'reserved\'')
@@ -286,13 +310,17 @@ async function freePromotionUsed(env,email,tgid,mode) {
     email,tgid,excludedCampaign,excludedCampaign);
 }
 const FREE_USED='Hai già usufruito della promozione gratuita Gold. Non sono disponibili ulteriori prove gratuite. Accedi alla tua area Gold per le offerte di rinnovo disponibili: https://arabsniperbet.com/gold-dashboard-live.html';
-async function tryGrant(env,access,email,tgid,now,monthlyPrice,mode) {
+async function tryGrant(env,access,email,tgid,now,monthlyPrice,mode,context={}) {
   if(await freePromotionUsed(env,email,tgid,mode))return {type:'free_promotion_used'};
   if(mode==='reset') {
     const current=await access(env,email,now);
     // A paid auto-renewing subscription would overlap the free week: do not
-    // consume the reset claim; it stays available until 31/01/2027.
-    if(current.active&&current.source==='stripe_subscription'&&!current.is_trial&&current.subscription_status!=='trialing')
+    // consume the reset claim; it stays available until 31/01/2027. A
+    // cancellation already scheduled lets the week stack after the period.
+    const renewing=await paidRenewingSubscription(env,email,contextPriceIds(context,monthlyPrice));
+    if(renewing)return {type:'paid_active',expires_at:current.expires_at};
+    if(current.active&&current.source==='stripe_subscription'&&!current.is_trial&&
+       current.subscription_status!=='trialing'&&!current.cancel_at_period_end)
       return {type:'paid_active',expires_at:current.expires_at};
     return campaignGrant(env,access,email,tgid,now,monthlyPrice,RESET_CAMPAIGN);
   }
@@ -395,12 +423,30 @@ async function botEmailCode(env,tgid,email,purpose,plan,now){
 async function stripeCustomers(env,email){
   return (await pages(env,'/customers',{email})).filter(c=>lower(c.email)===email);
 }
+function contextPriceIds(context,monthlyPrice){
+  // Worker passes every allowlisted price (new plans + old/legacy monthly);
+  // the fallback keeps direct callers/tests on the new plans only.
+  if(context?.priceIds?.length)return new Set(context.priceIds.filter(Boolean));
+  return new Set([...Object.values(context?.plans||{}).map(p=>p.price),monthlyPrice||context?.monthlyPrice].filter(Boolean));
+}
 async function blockingSubscription(env,email,priceIds){
   for(const c of await stripeCustomers(env,email)) {
     for(const sub of await pages(env,'/subscriptions',{customer:c.id,status:'all'})) {
-      if(['active','trialing','past_due','incomplete'].includes(sub.status)&&
+      if(['active','trialing','past_due','incomplete','unpaid','paused'].includes(sub.status)&&
          sub.items?.data?.some(i=>priceIds.has(typeof i.price==='string'?i.price:i.price?.id)))
         return {customer:c,subscription:sub};
+    }
+  }
+  return null;
+}
+async function paidRenewingSubscription(env,email,priceIds){
+  // Direct Stripe check: a pass or a stacked trial must not mask a paid
+  // auto-renewing subscription when deciding the free reset.
+  for(const c of await stripeCustomers(env,email)) {
+    for(const sub of await pages(env,'/subscriptions',{customer:c.id,status:'all'})) {
+      if(!sub.items?.data?.some(i=>priceIds.has(typeof i.price==='string'?i.price:i.price?.id)))continue;
+      if(['past_due','unpaid','incomplete'].includes(sub.status))return sub;
+      if(sub.status==='active'&&!sub.cancel_at_period_end&&!sub.cancel_at)return sub;
     }
   }
   return null;
@@ -414,33 +460,67 @@ async function botPurchase(env,access,email,tgid,plan,now,context){
       '. Non creo un secondo abbonamento, così eviti un doppio addebito.\nPer gestire o cancellare scrivi /gestisci. Per entrare in Gold usa questa email sul sito e il codice email.');
     return;
   }
-  const priceIds=new Set([...Object.values(context.plans||{}).map(p=>p.price),context.monthlyPrice].filter(Boolean));
+  const priceIds=contextPriceIds(context,context.monthlyPrice);
   const blocking=await blockingSubscription(env,email,priceIds);
   if(blocking){
     await sendTelegram(env,tgid,'Risulta già un abbonamento Gold in corso o con pagamento da verificare per questa email. Non creo un secondo abbonamento.\nScrivi /gestisci per controllarlo o cancellarlo.');
     return;
   }
-  let pending=await first(env,"SELECT * FROM telegram_bot_checkouts WHERE email=? AND status IN ('creating','open')",email);
-  if(pending?.checkout_id&&(pending.expires_at<=now||pending.plan!==plan)){
-    const path='/checkout/sessions/'+encodeURIComponent(pending.checkout_id);
-    let session=await api(env,path);
-    if(session.status==='open'&&session.payment_status==='unpaid')session=await api(env,path+'/expire',{},'POST');
-    if(session.status!=='expired'||session.payment_status!=='unpaid'){
+  // One pending checkout per email. A previous attempt is always resolved
+  // against Stripe before a new payable link exists, and a finished attempt
+  // (expired or completed long ago) never blocks a later purchase forever.
+  const pendingRow=()=>first(env,"SELECT * FROM telegram_bot_checkouts WHERE email=? AND status IN ('creating','open')",email);
+  const sendLink=url=>sendTelegram(env,tgid,'💳 Completa qui il pagamento sicuro Stripe per '+PLAN_LABELS[plan]+':\n'+url+
+    '\n\nRinnovo automatico, cancelli quando vuoi da /gestisci. Dopo il pagamento entra in Gold con questa email: '+email+' (codice email dal sito).');
+  let pending=await pendingRow();
+  for(let round=0;round<4&&pending;round++){
+    if(pending.status==='open'&&pending.checkout_id){
+      const path='/checkout/sessions/'+encodeURIComponent(pending.checkout_id);
+      let session=await api(env,path);
+      if(session.status==='open'&&session.payment_status==='unpaid'&&pending.plan===plan&&pending.expires_at>now){
+        await sendLink(pending.checkout_url);return;
+      }
+      if(session.status==='open'&&session.payment_status==='unpaid')
+        session=await api(env,path+'/expire',{},'POST');
+      if(session.status==='expired'&&session.payment_status==='unpaid'){
+        await env.ACCESS_DB.prepare('DELETE FROM telegram_bot_checkouts WHERE email=? AND checkout_id=?').bind(email,pending.checkout_id).run();
+        pending=await pendingRow();continue;
+      }
+      if(session.status==='complete'){
+        // Just paid or still settling: access/blocking were checked above,
+        // re-check now, and only clear a completed attempt after a grace
+        // window so a repeat purchase months later is not stuck forever.
+        if((await access(env,email,now)).active||await blockingSubscription(env,email,priceIds)){
+          await sendTelegram(env,tgid,'Risulta già un abbonamento Gold in corso o con pagamento da verificare per questa email. Non creo un secondo abbonamento.\nScrivi /gestisci per controllarlo o cancellarlo.');return;
+        }
+        if(now<pending.expires_at+600){
+          await sendTelegram(env,tgid,'Pagamento precedente appena completato e in verifica. Attendi qualche minuto e scrivi /stato.');return;
+        }
+        await env.ACCESS_DB.prepare('DELETE FROM telegram_bot_checkouts WHERE email=? AND checkout_id=?').bind(email,pending.checkout_id).run();
+        pending=await pendingRow();continue;
+      }
       await sendTelegram(env,tgid,'Pagamento precedente in verifica. Attendi qualche minuto e scrivi /stato.');return;
     }
-    await env.ACCESS_DB.prepare("UPDATE telegram_bot_checkouts SET status='expired' WHERE email=?").bind(email).run();
-    pending=null;
+    // 'creating': no payable link is known yet for this attempt.
+    if(pending.expires_at<=now){
+      // Any session created for it has expired by now; take the slot over.
+      await env.ACCESS_DB.prepare("DELETE FROM telegram_bot_checkouts WHERE email=? AND status='creating' AND created_at=?").bind(email,pending.created_at).run();
+      pending=await pendingRow();continue;
+    }
+    if(pending.plan!==plan){
+      await sendTelegram(env,tgid,'Un altro pagamento è in preparazione per questa email. Riprova tra qualche minuto.');return;
+    }
+    break; // same plan: reuse this attempt and its idempotency token
   }
-  if(pending?.checkout_id&&pending.plan===plan&&pending.expires_at>now){
-    await sendTelegram(env,tgid,'💳 Completa qui il pagamento sicuro Stripe per '+PLAN_LABELS[plan]+':\n'+pending.checkout_url+
-      '\n\nRinnovo automatico, cancelli quando vuoi da /gestisci. Dopo il pagamento entra in Gold con questa email: '+email+' (codice email dal sito).');
-    return;
-  }
+  if(pending&&pending.status==='open'&&pending.checkout_id){await sendTelegram(env,tgid,'Un altro pagamento è in preparazione per questa email. Riprova tra qualche minuto.');return;}
   if(!pending){
-    await env.ACCESS_DB.prepare("INSERT OR IGNORE INTO telegram_bot_checkouts(email,telegram_id,plan,expires_at,status,created_at) VALUES (?,?,?,?, 'creating',?)")
-      .bind(email,tgid,plan,now+3600,now).run();
-    pending=await first(env,"SELECT * FROM telegram_bot_checkouts WHERE email=? AND status IN ('creating','open')",email);
+    // checkout_url holds the attempt token while 'creating' (unique
+    // idempotency key per attempt), then the real Stripe URL once open.
+    await env.ACCESS_DB.prepare("INSERT OR IGNORE INTO telegram_bot_checkouts(email,telegram_id,plan,checkout_url,expires_at,status,created_at) VALUES (?,?,?,?,?,'creating',?)")
+      .bind(email,tgid,plan,crypto.randomUUID(),now+3600,now).run();
+    pending=await pendingRow();
     if(!pending||pending.plan!==plan){await sendTelegram(env,tgid,'Un altro pagamento è in preparazione per questa email. Riprova tra qualche minuto.');return;}
+    if(pending.status==='open'&&pending.checkout_id){await sendLink(pending.checkout_url);return;}
   }
   if(now-pending.created_at>=23*3600){await sendTelegram(env,tgid,'Pagamento da verificare con il supporto.');return;}
   const customers=await stripeCustomers(env,email);
@@ -451,18 +531,20 @@ async function botPurchase(env,access,email,tgid,plan,now,context){
   }
   const params={mode:'subscription',customer:customerId,'line_items[0][price]':offer.price,'line_items[0][quantity]':'1',
     success_url:'https://arabsniperbet.com/?success=true#piani',cancel_url:'https://arabsniperbet.com/?canceled=true#piani',
-    client_reference_id:'tg_'+tgid,'metadata[plan]':plan,'metadata[source]':'telegram_bot',
+    client_reference_id:'tg_'+pending.telegram_id,'metadata[plan]':plan,'metadata[source]':'telegram_bot',
     'subscription_data[metadata][plan]':plan,'subscription_data[metadata][source]':'telegram_bot',
+    'adaptive_pricing[enabled]':'false',
     expires_at:String(pending.expires_at),integration_identifier:'arabsniper_bot_qtvrnzkp'};
-  const session=await api(env,'/checkout/sessions',params,'POST','as-bot-checkout-'+email+'-'+pending.created_at);
+  const attemptToken=pending.checkout_url&&!String(pending.checkout_url).startsWith('https://')?pending.checkout_url:email+'-'+pending.created_at;
+  const session=await api(env,'/checkout/sessions',params,'POST','as-bot-checkout-'+attemptToken);
   if(session.status!=='open'||!String(session.url).startsWith('https://checkout.stripe.com/'))throw Error('invalid_checkout');
-  await env.ACCESS_DB.prepare("UPDATE telegram_bot_checkouts SET checkout_id=?,checkout_url=?,status='open' WHERE email=?")
+  await env.ACCESS_DB.prepare("UPDATE telegram_bot_checkouts SET checkout_id=?,checkout_url=?,status='open' WHERE email=? AND status='creating'")
     .bind(session.id,session.url,email).run();
   await sendTelegram(env,tgid,'💳 Completa qui il pagamento sicuro Stripe per '+PLAN_LABELS[plan]+':\n'+session.url+
     '\n\nRinnovo automatico, cancelli quando vuoi da /gestisci. Il link scade tra circa un’ora.\nDopo il pagamento entra in Gold con questa email: '+email+' (il sito ti invierà un codice email).');
 }
 async function botManage(env,email,tgid,context){
-  const priceIds=new Set([...Object.values(context?.plans||{}).map(p=>p.price),context?.monthlyPrice].filter(Boolean));
+  const priceIds=contextPriceIds(context,context?.monthlyPrice);
   const found=await blockingSubscription(env,email,priceIds);
   if(!found){
     await sendTelegram(env,tgid,'Nessun abbonamento Gold attivo per questa email.\nScrivi /piani per i piani o /prova per i 7 giorni gratis.');
@@ -527,6 +609,10 @@ async function processPrivateMessage(env,access,msg,monthlyPrice,now,context={})
   if(EMAIL.test(text)&&text.length<=254) {
     const email=lower(text);
     const intent=await getIntent(env,tgid);
+    if(intent&&intent.purpose!=='prova'&&now-intent.created_at>1800){
+      await clearIntent(env,tgid);
+      await sendTelegram(env,tgid,'Sessione scaduta. Scrivi di nuovo il comando (/piani, /prova, /gestisci o /stato) e poi la tua email.');return;
+    }
     if(intent&&intent.purpose!=='prova'){
       await botEmailCode(env,tgid,email,intent.purpose,intent.plan,now);return;
     }
@@ -571,8 +657,15 @@ async function processPrivateMessage(env,access,msg,monthlyPrice,now,context={})
   }
   if(/^\d{6}$/.test(text)) {
     const intent=await getIntent(env,tgid);
+    if(intent&&intent.purpose!=='prova'&&now-intent.created_at>1800){
+      await clearIntent(env,tgid);
+      await sendTelegram(env,tgid,'Sessione scaduta. Scrivi di nuovo il comando (/piani, /prova, /gestisci o /stato) e poi la tua email.');return;
+    }
     if(intent&&intent.purpose!=='prova'){
       const record=await first(env,'SELECT * FROM telegram_bot_codes WHERE telegram_id=?',tgid);
+      if(record&&(record.purpose!==intent.purpose||(record.plan||null)!==(intent.plan||null))){
+        await sendTelegram(env,tgid,'Hai cambiato operazione: scrivi di nuovo il comando e richiedi un nuovo codice con la tua email.');return;
+      }
       if(!record||record.expires_at<=now||record.attempts>=5){
         await sendTelegram(env,tgid,'Codice assente o scaduto. Inviami nuovamente la tua email per richiederne uno.');return;
       }
@@ -614,7 +707,7 @@ async function processPrivateMessage(env,access,msg,monthlyPrice,now,context={})
     }
     try {
       const grantMode=sentMode==='reset'?'reset':mode;
-      const grant=await tryGrant(env,access,record.email,tgid,now,monthlyPrice,grantMode);
+      const grant=await tryGrant(env,access,record.email,tgid,now,monthlyPrice,grantMode,{...context,monthlyPrice});
       if(grant.type==='granted') {
         await env.ACCESS_DB.prepare('DELETE FROM telegram_trial_codes WHERE telegram_id=? AND digest=?').bind(tgid,digest).run();
         await sendTelegram(env,tgid,
@@ -1034,8 +1127,11 @@ async function verifiedPayment(env,paymentIntent) {
 export async function fulfill(env,event) {
   const ref=event.data.object;
   if(['charge.refunded','charge.dispute.created'].includes(event.type)) {
-    let pi=id(ref.payment_intent);
-    if(!pi&&ref.charge)pi=id((await stripe(env,'/charges/'+encodeURIComponent(id(ref.charge)))).payment_intent);
+    let pi=id(ref.payment_intent),chargeCustomer=id(ref.customer);
+    if(ref.charge&&(!pi||!chargeCustomer)) {
+      const charge=await stripe(env,'/charges/'+encodeURIComponent(id(ref.charge)));
+      pi=pi||id(charge.payment_intent);chargeCustomer=chargeCustomer||id(charge.customer);
+    }
     if(pi) {
       const affected=await env.ACCESS_DB.prepare('SELECT DISTINCT email FROM passes WHERE payment_intent=?').bind(pi).all();
       await env.ACCESS_DB.prepare('UPDATE passes SET revoked=1 WHERE payment_intent=?').bind(pi).run();
@@ -1043,7 +1139,7 @@ export async function fulfill(env,event) {
     }
     // Subscription invoice refund/dispute: access is read live from Stripe, so
     // dropping the cached snapshot is enough to re-check the paid invoice.
-    const customerId=id(ref.customer);
+    const customerId=chargeCustomer;
     if(customerId) {
       try {
         const customer=await stripe(env,'/customers/'+encodeURIComponent(customerId));
@@ -1083,8 +1179,13 @@ export async function fulfill(env,event) {
     const rows=s.line_items?.data||[];
     if(rows.length!==1||s.line_items.has_more||rows[0].quantity!==1)return;
     if(!subscriptionCatalog(env).has(id(rows[0].price)))return;
-    const email=normalize(s.customer_details?.email||s.customer_email);
-    if(email)await invalidateAccessCache(env,email);
+    const emails=new Set([normalize(s.customer_details?.email||s.customer_email)]);
+    // Gold login uses the Stripe customer email, which may differ from the
+    // email typed in Checkout: invalidate that cache entry as well.
+    if(id(s.customer)) {
+      try{emails.add(normalize((await stripe(env,'/customers/'+encodeURIComponent(id(s.customer)))).email));}catch{}
+    }
+    for(const email of emails)if(email)await invalidateAccessCache(env,email);
     return;
   }
   if(event.type==='checkout.session.completed'&&ref.payment_status!=='paid')return;
@@ -1205,7 +1306,15 @@ async function subscriptionAccess(env,email,now,summary=false) {
       }
       if(!active)continue;
       if(sub.status==='active'&&invoice&&invoice.status!=='paid'&&now>=periodEnd)continue;
-      if(sub.status==='active'&&invoice?.status==='paid'&&invoice.amount_paid>0&&!verified)continue;
+      // A renewal/first invoice for the period already running and still
+      // unpaid (past_due after a failed renewal rolls current_period_end to
+      // the unpaid period) never grants that period. A future or proration
+      // invoice during a paid period does not cut access.
+      const periodStart=Math.min(...valid.map(i=>i.current_period_start||sub.current_period_start||Infinity));
+      const invoicePeriodStart=invoice?.lines?.data?.[0]?.period?.start??invoice?.period_start??periodStart;
+      if(['active','past_due'].includes(sub.status)&&invoice&&invoice.status!=='paid'&&invoice.amount_due>0&&
+         ['subscription_cycle','subscription_create'].includes(invoice.billing_reason)&&now>=invoicePeriodStart)continue;
+      if(['active','past_due'].includes(sub.status)&&invoice?.status==='paid'&&invoice.amount_paid>0&&!verified)continue;
       const candidate={active:true,source:'stripe_subscription',plan,
         plan_label:SUBSCRIPTION_PLANS[plan]?.label||'Gold mensile',
         subscription_status:sub.status,is_trial:sub.status==='trialing',
@@ -1226,7 +1335,7 @@ export default {
     if(explorer)return explorer;
     const testLogin=goldTestLoginPage(request,env);
     if(testLogin)return testLogin;
-    const trialResponse=await telegramTrialRoute(request,env,access,subscriptionPrice(env),Math.floor(Date.now()/1000),{plans:subscriptionPlans(env),accountAccess});
+    const trialResponse=await telegramTrialRoute(request,env,access,subscriptionPrice(env),Math.floor(Date.now()/1000),{plans:subscriptionPlans(env),priceIds:[...subscriptionCatalog(env).keys()],accountAccess});
     if(trialResponse)return trialResponse;
     const authResponse=await authRoute(request,env,access,Math.floor(Date.now()/1000),{
       status:async(email,now,fresh=false)=>renewalStatus(env,email,await cachedAccess(env,email,now,()=>renewalEnabled(env)?accountAccess(env,email,now):access(env,email,now),fresh),now,subscriptionPlans(env)),

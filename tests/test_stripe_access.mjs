@@ -79,3 +79,35 @@ test('Refunded subscription invoice does not grant access',async()=>{
   '/v1/payment_intents/pi_refunded':{status:'succeeded',latest_charge:{refunded:true,amount_refunded:1499,disputed:false}}});
  assert.equal((await access(env,'user@example.com',clock)).active,false);
 });
+test('Unpaid renewal invoice for the running period does not grant access (past_due roll-over)',async()=>{
+ const env={STRIPE_MODE:'live',STRIPE_SECRET_KEY:'test-only'};
+ const sub={status:'past_due',cancel_at_period_end:false,latest_invoice:'in_renewal',
+  items:{data:[{price:{id:SUBSCRIPTION_PLANS.monthly.price},current_period_start:clock-100,current_period_end:clock+5000}]}};
+ const invoice={status:'open',amount_due:1499,billing_reason:'subscription_cycle',
+  lines:{data:[{period:{start:clock-100,end:clock+5000}}]}};
+ mock({'/v1/customers':{data:[{id:'cus_one'}],has_more:false},'/v1/subscriptions':{data:[sub],has_more:false},'/v1/invoices/in_renewal':invoice});
+ assert.equal((await access(env,'user@example.com',clock)).active,false,'failed renewal period is not free');
+ sub.status='active';
+ assert.equal((await access(env,'user@example.com',clock)).active,false,'unpaid current cycle invoice');
+ invoice.billing_reason='subscription_update';
+ assert.equal((await access(env,'user@example.com',clock)).active,true,'proration invoice does not cut a paid period');
+ invoice.billing_reason='subscription_cycle';invoice.lines.data[0].period.start=clock+5000;
+ assert.equal((await access(env,'user@example.com',clock)).active,true,'future renewal invoice does not cut the paid period');
+});
+test('Webhook invalidates Gold cache for the Stripe customer email and for disputes',async()=>{
+ const accessDb=database(),db=accessDb.db;
+ db.exec(readFileSync(new URL('../workers/stripe-access/renewal-schema.sql',import.meta.url),'utf8'));
+ const env={STRIPE_MODE:'live',STRIPE_SECRET_KEY:'test-only',GOLD_RENEWAL_ENABLED:'true',ACCESS_DB:accessDb};
+ const seed=email=>db.prepare('INSERT INTO gold_access_cache VALUES (?,?,?)').run(email,'{"active":false}',clock+300);
+ seed('user@example.com');seed('other@example.com');
+ const session={id:'cs_sub',livemode:true,mode:'subscription',status:'complete',payment_status:'paid',
+  customer:'cus_one',customer_details:{email:'other@example.com'},
+  line_items:{has_more:false,data:[{quantity:1,price:{id:SUBSCRIPTION_PLANS.monthly.price}}]}};
+ mock({'/v1/checkout/sessions/cs_sub':session,'/v1/customers/cus_one':{id:'cus_one',email:'user@example.com'},
+  '/v1/charges/ch_one':{id:'ch_one',payment_intent:'pi_sub',customer:'cus_one'}});
+ await fulfill(env,{type:'checkout.session.completed',created:clock,data:{object:{id:'cs_sub',payment_status:'paid'}}});
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM gold_access_cache').get().n,0,'both checkout and customer emails invalidated');
+ seed('user@example.com');
+ await fulfill(env,{type:'charge.dispute.created',created:clock,data:{object:{charge:'ch_one'}}});
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM gold_access_cache').get().n,0,'dispute invalidates via charge customer');
+});

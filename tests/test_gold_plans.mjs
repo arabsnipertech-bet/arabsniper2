@@ -76,7 +76,7 @@ test('Gold OTP: wrong and expired codes never open a session',async()=>{
 });
 
 // Bot: piani/acquisto/gestione/reset with verified email.
-function botFixture({accessValue={active:false},subs=[]}={}){
+function botFixture({accessValue={active:false},subs=[],priceIds=null,sessions={}}={}){
   const db=new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../workers/stripe-access/telegram-trial-schema.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../workers/stripe-access/telegram-campaign-schema.sql',import.meta.url),'utf8'));
@@ -84,6 +84,7 @@ function botFixture({accessValue={active:false},subs=[]}={}){
     TELEGRAM_BOT_TOKEN:'bot-test',TELEGRAM_WEBHOOK_SECRET:'webhook-secret',TELEGRAM_TRIAL_HMAC_SECRET:'h'.repeat(32),
     STRIPE_SECRET_KEY:'sk_test',RESEND_API_KEY:'resend-test',EMAIL_FROM:'noreply@example.org',ACCESS_DB:dbWrap(db)};
   const outs=[],calls=[],customers=subs.length?[{id:'cus_one',email:'person@example.com'}]:[];
+  const checkoutSessions=new Map(Object.entries(sessions));let checkoutCount=0;
   globalThis.fetch=async(url,options={})=>{
     const u=new URL(url),fields=options.body instanceof URLSearchParams?options.body:null;
     calls.push({path:u.pathname,method:options.method,fields});
@@ -96,7 +97,15 @@ function botFixture({accessValue={active:false},subs=[]}={}){
       return Response.json({id:'sub_trial',status:'trialing',trial_end:Number(fields.get('trial_end')),cancel_at:Number(fields.get('cancel_at'))});
     }
     if(u.pathname==='/v1/checkout/sessions'&&options.method==='POST'){
-      return Response.json({id:'cs_bot',status:'open',url:'https://checkout.stripe.com/c/pay/cs_bot'});
+      const id='cs_bot'+(++checkoutCount);
+      checkoutSessions.set(id,{id,status:'open',payment_status:'unpaid',url:'https://checkout.stripe.com/c/pay/'+id});
+      return Response.json(checkoutSessions.get(id));
+    }
+    const sessionMatch=u.pathname.match(/^\/v1\/checkout\/sessions\/([^/]+)(\/expire)?$/);
+    if(sessionMatch&&checkoutSessions.has(sessionMatch[1])){
+      const session=checkoutSessions.get(sessionMatch[1]);
+      if(sessionMatch[2])session.status='expired';
+      return Response.json(session);
     }
     if(u.pathname==='/v1/billing_portal/sessions')return Response.json({url:'https://billing.stripe.com/p/session/test'});
     throw Error('Unexpected '+url);
@@ -105,10 +114,10 @@ function botFixture({accessValue={active:false},subs=[]}={}){
   const send=(chat,msg,t=at)=>telegramTrialRoute(new Request(origin+'/api/telegram-webhook',{method:'POST',
     headers:{'X-Telegram-Bot-Api-Secret-Token':'webhook-secret'},
     body:JSON.stringify({message:{chat:{type:'private',id:chat},from:{id:chat},text:msg}})}),
-    env,async()=>accessValue,SUBSCRIPTION_PLANS.monthly.price,t,{plans:SUBSCRIPTION_PLANS});
+    env,async(_e,_email,t)=>typeof accessValue==='function'?accessValue(t):accessValue,SUBSCRIPTION_PLANS.monthly.price,t,{plans:SUBSCRIPTION_PLANS,...(priceIds?{priceIds}:{})});
   const code=()=>outs.filter(x=>x.type==='email').at(-1)?.code;
   const last=()=>outs.filter(x=>x.type==='telegram').at(-1)?.message||'';
-  return {db,env,outs,calls,send,code,last,at};
+  return {db,env,outs,calls,send,code,last,at,checkoutSessions};
 }
 test('Bot /piani lists recurring plans and /mensile creates a subscription checkout for the verified email',async()=>{
   const b=botFixture();
@@ -154,4 +163,97 @@ test('Trial reset does not consume the claim for a paid auto-renewing subscriber
   await b.send(42,'/prova');await b.send(42,'person@example.com');await b.send(42,b.code());
   assert.equal(b.db.prepare('SELECT COUNT(*) n FROM telegram_campaign_claims').get().n,0);
   assert.match(b.last(),/resta disponibile/);
+});
+
+function seedCheckout(b,{plan='monthly',checkoutId='cs_old',expiresAt,status='open'}){
+  b.db.prepare('INSERT INTO telegram_bot_checkouts(email,telegram_id,plan,checkout_id,checkout_url,expires_at,status,created_at) VALUES (?,?,?,?,?,?,?,?)')
+    .run('person@example.com','42',plan,checkoutId,'https://checkout.stripe.com/c/pay/'+checkoutId,expiresAt,status,expiresAt-3600);
+}
+const checkoutPosts=b=>b.calls.filter(c=>c.path==='/v1/checkout/sessions'&&c.method==='POST').length;
+
+test('Bot purchase recovers after an expired checkout and after a plan switch',async()=>{
+  const expired=botFixture({sessions:{cs_old:{id:'cs_old',status:'open',payment_status:'unpaid',url:'https://checkout.stripe.com/c/pay/cs_old'}}});
+  seedCheckout(expired,{expiresAt:expired.at-10});
+  await expired.send(42,'/mensile');await expired.send(42,'person@example.com');await expired.send(42,expired.code());
+  assert.equal(checkoutPosts(expired),1,'new checkout after expiry');
+  assert.match(expired.last(),/checkout\.stripe\.com/);
+  assert.equal(expired.db.prepare('SELECT status FROM telegram_bot_checkouts').get().status,'open');
+
+  const switched=botFixture({sessions:{cs_old:{id:'cs_old',status:'open',payment_status:'unpaid',url:'https://checkout.stripe.com/c/pay/cs_old'}}});
+  seedCheckout(switched,{plan:'weekly',expiresAt:switched.at+3600});
+  await switched.send(42,'/mensile');await switched.send(42,'person@example.com');await switched.send(42,switched.code());
+  assert.equal(switched.checkoutSessions.get('cs_old').status,'expired','old plan link expired first');
+  assert.equal(checkoutPosts(switched),1);
+  assert.equal(switched.db.prepare('SELECT plan FROM telegram_bot_checkouts').get().plan,'monthly');
+});
+
+test('Bot repeat purchase is not stuck on an old completed checkout, but waits right after payment',async()=>{
+  const old=botFixture({sessions:{cs_old:{id:'cs_old',status:'complete',payment_status:'paid',url:'https://checkout.stripe.com/c/pay/cs_old'}}});
+  seedCheckout(old,{expiresAt:old.at-7200});
+  await old.send(42,'/mensile');await old.send(42,'person@example.com');await old.send(42,old.code());
+  assert.equal(checkoutPosts(old),1,'repeat purchase months later creates a new checkout');
+
+  const recent=botFixture({sessions:{cs_old:{id:'cs_old',status:'complete',payment_status:'paid',url:'https://checkout.stripe.com/c/pay/cs_old'}}});
+  seedCheckout(recent,{expiresAt:recent.at+1800});
+  await recent.send(42,'/mensile');await recent.send(42,'person@example.com');await recent.send(42,recent.code());
+  assert.equal(checkoutPosts(recent),0,'no second payable link while payment settles');
+  assert.match(recent.last(),/in verifica/);
+});
+
+test('Bot manage and double-purchase block also cover old/legacy monthly prices',async()=>{
+  const priceIds=[...Object.values(SUBSCRIPTION_PLANS).map(p=>p.price),'price_old_monthly'];
+  const legacySub=status=>({status,cancel_at_period_end:false,items:{data:[{price:{id:'price_old_monthly'}}]}});
+  const manage=botFixture({subs:[legacySub('active')],priceIds});
+  await manage.send(42,'/gestisci');await manage.send(42,'person@example.com');await manage.send(42,manage.code());
+  assert.match(manage.last(),/billing\.stripe\.com/,'old monthly subscriber reaches the portal');
+
+  const blocked=botFixture({subs:[legacySub('past_due')],priceIds});
+  await blocked.send(42,'/mensile');await blocked.send(42,'person@example.com');await blocked.send(42,blocked.code());
+  assert.equal(checkoutPosts(blocked),0,'past_due old monthly blocks a second subscription');
+  assert.match(blocked.last(),/già un abbonamento/);
+});
+
+test('Trial reset is not consumed when a pass masks a paid renewing subscription',async()=>{
+  const b=botFixture({
+    accessValue:{active:true,source:'stripe_pass',plan:'pass14d',expires_at:now+day},
+    subs:[{status:'active',cancel_at_period_end:false,items:{data:[{price:{id:SUBSCRIPTION_PLANS.monthly.price}}]}}]});
+  await b.send(42,'/prova');await b.send(42,'person@example.com');await b.send(42,b.code());
+  assert.equal(b.db.prepare('SELECT COUNT(*) n FROM telegram_campaign_claims').get().n,0);
+  assert.match(b.last(),/resta disponibile/);
+});
+
+test('Trial reset stacks after a paid subscription with cancellation already scheduled',async()=>{
+  const b=botFixture({
+    accessValue:t=>t<b.at+day?{active:true,source:'stripe_subscription',plan:'monthly',subscription_status:'active',is_trial:false,cancel_at_period_end:true,expires_at:b.at+day}:{active:false},
+    subs:[{status:'active',cancel_at_period_end:true,items:{data:[{price:{id:SUBSCRIPTION_PLANS.monthly.price}}]}}]});
+  await b.send(42,'/prova');await b.send(42,'person@example.com');await b.send(42,b.code());
+  const claim=b.db.prepare('SELECT * FROM telegram_campaign_claims').get();
+  assert.equal(claim.status,'granted');
+  assert.equal(claim.expires_at,b.at+day+7*day,'free week starts at paid period end');
+});
+
+test('A reserved reset claim whose Stripe write never landed grants a full week on retry',async()=>{
+  const b=botFixture();
+  b.db.prepare('INSERT INTO telegram_campaign_claims(campaign,email,telegram_id,requested_at,base_expires_at,expires_at,status) VALUES (?,?,?,?,?,?,?)')
+    .run('gold-reset-2027-01','person@example.com','42',b.at-8*day,b.at-8*day,b.at-day,'reserved');
+  await b.send(42,'/prova');await b.send(42,'person@example.com');await b.send(42,b.code());
+  const claim=b.db.prepare('SELECT * FROM telegram_campaign_claims').get();
+  assert.equal(claim.status,'granted');
+  assert.equal(claim.expires_at,b.at+7*day,'full week from the successful retry');
+});
+
+test('Bot intent expires and a code for a changed operation does not execute',async()=>{
+  const stale=botFixture();
+  await stale.send(42,'/mensile');
+  await stale.send(42,'person@example.com',stale.at+1801);
+  assert.match(stale.last(),/Sessione scaduta/);
+  assert.equal(stale.outs.filter(x=>x.type==='email').length,0);
+
+  const changed=botFixture();
+  await changed.send(42,'/mensile');await changed.send(42,'person@example.com');
+  const code=changed.code();
+  await changed.send(42,'/gestisci');await changed.send(42,code);
+  assert.match(changed.last(),/cambiato operazione/);
+  assert.equal(checkoutPosts(changed),0);
+  assert.equal(changed.calls.filter(c=>c.path==='/v1/billing_portal/sessions').length,0);
 });

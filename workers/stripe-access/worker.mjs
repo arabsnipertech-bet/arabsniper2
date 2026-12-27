@@ -122,8 +122,11 @@ async function verifiedPayment(env,paymentIntent) {
 export async function fulfill(env,event) {
   const ref=event.data.object;
   if(['charge.refunded','charge.dispute.created'].includes(event.type)) {
-    let pi=id(ref.payment_intent);
-    if(!pi&&ref.charge)pi=id((await stripe(env,'/charges/'+encodeURIComponent(id(ref.charge)))).payment_intent);
+    let pi=id(ref.payment_intent),chargeCustomer=id(ref.customer);
+    if(ref.charge&&(!pi||!chargeCustomer)) {
+      const charge=await stripe(env,'/charges/'+encodeURIComponent(id(ref.charge)));
+      pi=pi||id(charge.payment_intent);chargeCustomer=chargeCustomer||id(charge.customer);
+    }
     if(pi) {
       const affected=await env.ACCESS_DB.prepare('SELECT DISTINCT email FROM passes WHERE payment_intent=?').bind(pi).all();
       await env.ACCESS_DB.prepare('UPDATE passes SET revoked=1 WHERE payment_intent=?').bind(pi).run();
@@ -131,7 +134,7 @@ export async function fulfill(env,event) {
     }
     // Subscription invoice refund/dispute: access is read live from Stripe, so
     // dropping the cached snapshot is enough to re-check the paid invoice.
-    const customerId=id(ref.customer);
+    const customerId=chargeCustomer;
     if(customerId) {
       try {
         const customer=await stripe(env,'/customers/'+encodeURIComponent(customerId));
@@ -171,8 +174,13 @@ export async function fulfill(env,event) {
     const rows=s.line_items?.data||[];
     if(rows.length!==1||s.line_items.has_more||rows[0].quantity!==1)return;
     if(!subscriptionCatalog(env).has(id(rows[0].price)))return;
-    const email=normalize(s.customer_details?.email||s.customer_email);
-    if(email)await invalidateAccessCache(env,email);
+    const emails=new Set([normalize(s.customer_details?.email||s.customer_email)]);
+    // Gold login uses the Stripe customer email, which may differ from the
+    // email typed in Checkout: invalidate that cache entry as well.
+    if(id(s.customer)) {
+      try{emails.add(normalize((await stripe(env,'/customers/'+encodeURIComponent(id(s.customer)))).email));}catch{}
+    }
+    for(const email of emails)if(email)await invalidateAccessCache(env,email);
     return;
   }
   if(event.type==='checkout.session.completed'&&ref.payment_status!=='paid')return;
@@ -293,7 +301,15 @@ async function subscriptionAccess(env,email,now,summary=false) {
       }
       if(!active)continue;
       if(sub.status==='active'&&invoice&&invoice.status!=='paid'&&now>=periodEnd)continue;
-      if(sub.status==='active'&&invoice?.status==='paid'&&invoice.amount_paid>0&&!verified)continue;
+      // A renewal/first invoice for the period already running and still
+      // unpaid (past_due after a failed renewal rolls current_period_end to
+      // the unpaid period) never grants that period. A future or proration
+      // invoice during a paid period does not cut access.
+      const periodStart=Math.min(...valid.map(i=>i.current_period_start||sub.current_period_start||Infinity));
+      const invoicePeriodStart=invoice?.lines?.data?.[0]?.period?.start??invoice?.period_start??periodStart;
+      if(['active','past_due'].includes(sub.status)&&invoice&&invoice.status!=='paid'&&invoice.amount_due>0&&
+         ['subscription_cycle','subscription_create'].includes(invoice.billing_reason)&&now>=invoicePeriodStart)continue;
+      if(['active','past_due'].includes(sub.status)&&invoice?.status==='paid'&&invoice.amount_paid>0&&!verified)continue;
       const candidate={active:true,source:'stripe_subscription',plan,
         plan_label:SUBSCRIPTION_PLANS[plan]?.label||'Gold mensile',
         subscription_status:sub.status,is_trial:sub.status==='trialing',
@@ -314,7 +330,7 @@ export default {
     if(explorer)return explorer;
     const testLogin=goldTestLoginPage(request,env);
     if(testLogin)return testLogin;
-    const trialResponse=await telegramTrialRoute(request,env,access,subscriptionPrice(env),Math.floor(Date.now()/1000),{plans:subscriptionPlans(env),accountAccess});
+    const trialResponse=await telegramTrialRoute(request,env,access,subscriptionPrice(env),Math.floor(Date.now()/1000),{plans:subscriptionPlans(env),priceIds:[...subscriptionCatalog(env).keys()],accountAccess});
     if(trialResponse)return trialResponse;
     const authResponse=await authRoute(request,env,access,Math.floor(Date.now()/1000),{
       status:async(email,now,fresh=false)=>renewalStatus(env,email,await cachedAccess(env,email,now,()=>renewalEnabled(env)?accountAccess(env,email,now):access(env,email,now),fresh),now,subscriptionPlans(env)),
