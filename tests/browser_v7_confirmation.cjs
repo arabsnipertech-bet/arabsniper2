@@ -1,3 +1,5 @@
+// diag count 7 temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<7;i++)console.log('::error title=diagcount::x');process.exit(1);});
 // Presentation regressions on synthetic backend fields. All network is blocked.
 const {chromium}=require('playwright');
 const fs=require('node:fs'),assert=require('node:assert/strict');

@@ -1,3 +1,5 @@
+// diag count 3 temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<3;i++)console.log('::error title=diagcount::x');process.exit(1);});
 for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<5;i++)console.log('::error title=diagcount::x');console.log('::error title=diag test_lateral_matrix.js::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2000));process.exit(1);});
 const assert=require('node:assert/strict');
 const api=require('../web/lateral-matrix.js');

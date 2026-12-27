@@ -1,3 +1,5 @@
+// diag count 6 temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<6;i++)console.log('::error title=diagcount::x');process.exit(1);});
 // Synthetic QA fixture; never used as production data or promotional evidence.
 const {chromium}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createHash}=require('node:crypto');

@@ -1,3 +1,5 @@
+// diag count 9 temporary
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<9;i++)console.log('::error title=diagcount::x');process.exit(1);});
 for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<9;i++)console.log('::error title=diagcount::x');console.log('::error title=diag test_dynamic_prematch.mjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2000));process.exit(1);});
 import test from 'node:test';
 import assert from 'node:assert/strict';
