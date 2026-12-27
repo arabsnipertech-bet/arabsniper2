@@ -83,7 +83,9 @@ async function run(payload,fail=false){
   r=await run({...data,selections:[{...pick,country,league,competition_policy:scope}]});
   assert.equal(r.nodes['daily-picks'].innerHTML.includes('class="pick"'),visible);
  }
- for(const plan of ['pass3d','pass14d','pass1m']) assert(html.includes("buy('"+plan+"', this)"));
- console.log('PASS: public feed only, three cards, stale day, escaped HTML, unavailable feed, Gold entry links and plan IDs');
+ for(const plan of ['weekly','monthly','annual']) assert(html.includes('ArabSniperBot?start=piani_'+plan));
+ for(const price of ['€6,99','€14,99','€119']) assert(html.includes(price));
+ assert(html.includes('rinnovo automatico'));assert(!html.includes("buy('pass"));
+ console.log('PASS: public feed only, three cards, stale day, escaped HTML, unavailable feed, Gold entry links and bot plan links');
 })();
 
