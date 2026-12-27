@@ -16,10 +16,33 @@ export const PLANS = {
   pass14d:{price:'price_1UY2SQH763HaPm5UISmHmepS', amount:1500, seconds:14*86400},
   pass1m: {price:'price_1UY2SRH763HaPm5UM2R6CHwa', amount:2900}
 };
+// New recurring Gold plans (live prices created 27/12/2026). Old passes and
+// old/legacy monthly subscriptions stay recognised until their paid expiry.
+export const SUBSCRIPTION_PLANS = {
+  weekly: {price:'price_1UrBnOH763HaPm5UiyM1RDKj', amount:699, interval:'week', label:'Gold settimanale'},
+  monthly:{price:'price_1UrBnVH763HaPm5UbwbGFLtC', amount:1499, interval:'month', label:'Gold mensile'},
+  annual: {price:'price_1UrBncH763HaPm5UPlH5MZzv', amount:11900, interval:'year', label:'Gold annuale'}
+};
+export function subscriptionPlans(env) {
+  if(env.STRIPE_MODE==='test') {
+    return Object.fromEntries(Object.entries(SUBSCRIPTION_PLANS).map(([k,v])=>[k,{...v,price:env['TEST_PRICE_'+k.toUpperCase()]}]));
+  }
+  return SUBSCRIPTION_PLANS;
+}
 function subscriptionPrice(env) {
-  return env.STRIPE_MODE==='test' ? env.TEST_PRICE_MONTHLY : OLD_PLANS.monthly.price;
+  // Free trials use the new monthly price; old trials remain allowlisted below.
+  return subscriptionPlans(env).monthly.price;
 }
 const LEGACY_MONTHLY = new Set(['price_1T8fx8H763HaPm5UVjZgaawF','price_1T6ri6H763HaPm5UiG9xQY5F']);
+function subscriptionCatalog(env) {
+  const catalog=new Map();
+  for(const [plan,p] of Object.entries(subscriptionPlans(env))) if(p.price)catalog.set(p.price,plan);
+  if(env.STRIPE_MODE==='live') {
+    catalog.set(OLD_PLANS.monthly.price,'monthly');
+    for(const price of LEGACY_MONTHLY)catalog.set(price,'monthly');
+  } else if(env.TEST_PRICE_MONTHLY_OLD) catalog.set(env.TEST_PRICE_MONTHLY_OLD,'monthly');
+  return catalog;
+}
 const VIPS = new Set(['bruno.pirolo@gmail.com']);
 const normalize = s => String(s||'').trim().toLowerCase();
 const id = o => typeof o === 'string' ? o : o?.id;
@@ -106,6 +129,24 @@ export async function fulfill(env,event) {
       await env.ACCESS_DB.prepare('UPDATE passes SET revoked=1 WHERE payment_intent=?').bind(pi).run();
       for(const row of affected.results||[])await invalidateAccessCache(env,row.email);
     }
+    // Subscription invoice refund/dispute: access is read live from Stripe, so
+    // dropping the cached snapshot is enough to re-check the paid invoice.
+    const customerId=id(ref.customer);
+    if(customerId) {
+      try {
+        const customer=await stripe(env,'/customers/'+encodeURIComponent(customerId));
+        if(customer.email)await invalidateAccessCache(env,normalize(customer.email));
+      } catch {}
+    }
+    return;
+  }
+  if(['customer.subscription.created','customer.subscription.updated','customer.subscription.deleted',
+      'invoice.paid','invoice.payment_failed'].includes(event.type)) {
+    const customerId=id(ref.customer);
+    if(customerId) {
+      const customer=await stripe(env,'/customers/'+encodeURIComponent(customerId));
+      if(customer.email)await invalidateAccessCache(env,normalize(customer.email));
+    }
     return;
   }
   if(['checkout.session.expired','checkout.session.async_payment_failed'].includes(event.type)) {
@@ -123,8 +164,18 @@ export async function fulfill(env,event) {
     return;
   }
   if(!['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type))return;
-  if(event.type==='checkout.session.completed'&&ref.payment_status!=='paid')return;
   const s=await stripe(env,'/checkout/sessions/'+encodeURIComponent(ref.id),{'expand[]':'line_items'});
+  if(s.livemode !== (env.STRIPE_MODE==='live'))throw new Error('mode_mismatch');
+  if(s.mode==='subscription') {
+    if(s.status!=='complete')return;
+    const rows=s.line_items?.data||[];
+    if(rows.length!==1||s.line_items.has_more||rows[0].quantity!==1)return;
+    if(!subscriptionCatalog(env).has(id(rows[0].price)))return;
+    const email=normalize(s.customer_details?.email||s.customer_email);
+    if(email)await invalidateAccessCache(env,email);
+    return;
+  }
+  if(event.type==='checkout.session.completed'&&ref.payment_status!=='paid')return;
   if(s.mode!=='payment'||s.payment_status!=='paid'||s.status!=='complete')return;
   if(s.livemode !== (env.STRIPE_MODE==='live'))throw new Error('mode_mismatch');
   const rows=s.line_items?.data||[];
@@ -211,33 +262,48 @@ async function accountAccess(env,email,now) {
   return {...result,expires_at:result.active?end:(history||null),has_verified_payment:verified,authentication:'legacy_email_only'};
 }
 async function subscriptionAccess(env,email,now,summary=false) {
-  let latest=0,history=0,verified=false;
+  let best=null,history=0,verified=false;
+  const catalog=subscriptionCatalog(env);
   const customers=await all(env,'/customers',{email});
   for(const customer of customers) {
     const subs=await all(env,'/subscriptions',{customer:customer.id,status:'all'});
     for(const sub of subs) {
-      const valid=(sub.items?.data||[]).filter(item=>id(item.price)===subscriptionPrice(env) || (env.STRIPE_MODE==='live'&&LEGACY_MONTHLY.has(id(item.price))));
+      const valid=(sub.items?.data||[]).filter(item=>catalog.has(id(item.price)));
       if(!valid.length)continue;
-      const expiry=sub.status==='trialing'?sub.trial_end:Math.max(...valid.map(i=>i.current_period_end||sub.current_period_end||sub.ended_at||0));
+      const plan=catalog.get(id(valid[0].price));
+      const periodEnd=Math.max(...valid.map(i=>i.current_period_end||sub.current_period_end||0));
+      const expiry=sub.status==='trialing'?(sub.trial_end||periodEnd):periodEnd;
       const end=Math.min(expiry||0,sub.cancel_at||expiry||0,sub.ended_at||expiry||0);
       if(end<=now)history=Math.max(history,end);
-      const active=['active','trialing'].includes(sub.status)&&end>now;
-      if(!summary&&!active)continue;
+      // Paid access runs to the end of the paid period: cancellation keeps it,
+      // a failed renewal (past_due/incomplete) never extends it past period end.
+      const active=['active','trialing','past_due'].includes(sub.status)&&end>now&&
+        !(sub.status==='past_due'&&now>=periodEnd);
       let invoice;
-      if(sub.latest_invoice&&(sub.status==='active'||(summary&&!verified))) {
-        invoice=await stripe(env,'/invoices/'+encodeURIComponent(id(sub.latest_invoice)),summary?{'expand[]':'payments'}:undefined);
-        if(summary&&!verified&&invoice.status==='paid'&&invoice.amount_paid>0) {
-          for(const p of invoice.payments?.data||[]) {
-            if(p.status==='paid'&&p.amount_paid>0&&p.payment?.type==='payment_intent'&&await verifiedPayment(env,id(p.payment.payment_intent))) {verified=true;break;}
-          }
+      if(sub.latest_invoice&&(active||(summary&&!verified))) {
+        invoice=await stripe(env,'/invoices/'+encodeURIComponent(id(sub.latest_invoice)),{'expand[]':'payments'});
+        if(invoice.status==='paid'&&invoice.amount_paid>0) {
+          const payments=invoice.payments?.data||[];
+          if(payments.length) {
+            for(const p of payments) {
+              if(p.status==='paid'&&p.amount_paid>0&&p.payment?.type==='payment_intent'&&await verifiedPayment(env,id(p.payment.payment_intent))) {verified=true;break;}
+            }
+          } else verified=true;
         }
       }
       if(!active)continue;
-      if(sub.status==='active'&&invoice?.status!=='paid')continue;
-      latest=Math.max(latest,end);
+      if(sub.status==='active'&&invoice&&invoice.status!=='paid'&&now>=periodEnd)continue;
+      if(sub.status==='active'&&invoice?.status==='paid'&&invoice.amount_paid>0&&!verified)continue;
+      const candidate={active:true,source:'stripe_subscription',plan,
+        plan_label:SUBSCRIPTION_PLANS[plan]?.label||'Gold mensile',
+        subscription_status:sub.status,is_trial:sub.status==='trialing',
+        cancel_at_period_end:!!sub.cancel_at_period_end,
+        next_renewal_at:sub.cancel_at_period_end||sub.cancel_at?null:(periodEnd||null),
+        expires_at:end,authentication:'legacy_email_only'};
+      if(!best||end>best.expires_at)best=candidate;
     }
   }
-  const entitlement=latest>now ? {active:true,source:'stripe_subscription',plan:'monthly',expires_at:latest,authentication:'legacy_email_only'} : {active:false};
+  const entitlement=best||{active:false};
   return summary?{...entitlement,expires_at:entitlement.expires_at??(history||null),has_verified_payment:verified}:entitlement;
 }
 export default {
@@ -248,11 +314,11 @@ export default {
     if(explorer)return explorer;
     const testLogin=goldTestLoginPage(request,env);
     if(testLogin)return testLogin;
-    const trialResponse=await telegramTrialRoute(request,env,access,subscriptionPrice(env));
+    const trialResponse=await telegramTrialRoute(request,env,access,subscriptionPrice(env),Math.floor(Date.now()/1000),{plans:subscriptionPlans(env),accountAccess});
     if(trialResponse)return trialResponse;
     const authResponse=await authRoute(request,env,access,Math.floor(Date.now()/1000),{
-      status:async(email,now,fresh=false)=>renewalStatus(env,email,await cachedAccess(env,email,now,()=>renewalEnabled(env)?accountAccess(env,email,now):access(env,email,now),fresh),now,plans(env)),
-      checkout:(req,email,now)=>renewalCheckout(req,env,email,now,{access:accountAccess,catalog:plans(env),stripe})
+      status:async(email,now,fresh=false)=>renewalStatus(env,email,await cachedAccess(env,email,now,()=>renewalEnabled(env)?accountAccess(env,email,now):access(env,email,now),fresh),now,subscriptionPlans(env)),
+      checkout:(req,email,now)=>renewalCheckout(req,env,email,now,{access:accountAccess,catalog:subscriptionPlans(env),stripe})
     });
     if(authResponse)return authResponse;
     const u=new URL(request.url),origin=request.headers.get('Origin');
@@ -273,18 +339,9 @@ export default {
       }
       if(origin&&!ORIGINS.has(origin))return reply({error:'Origine non consentita.'},403);
       if(u.pathname==='/api/create-checkout-session'&&request.method==='POST') {
-        if(!ORIGINS.has(origin))return reply({error:'Origine richiesta.'},403);
-        // Set only after complete deployment and sandbox checkout/expiry tests.
-        if(env.CHECKOUT_ENABLED!=='true'||!env.ACCESS_DB||!env.STRIPE_WEBHOOK_SECRET)return reply({error:'Acquisti in preparazione. Contatta il supporto.'},503);
-        let body;try{body=await request.json();}catch{return reply({error:'Richiesta non valida.'},400);}
-        const p=Object.hasOwn(PLANS,body?.plan) && plans(env)[body.plan];if(!p?.price)return reply({error:'Piano non valido.'},400);
-        const params={mode:'payment','line_items[0][price]':p.price,'line_items[0][quantity]':'1',
-          success_url:'https://arabsniperbet.com/?success=true#piani',cancel_url:'https://arabsniperbet.com/?canceled=true#piani',
-          'metadata[plan]':body.plan,integration_identifier:'arabsniper_web_qtvrnzkp'};
-        params.customer_creation='always';
-        const session=await stripe(env,'/checkout/sessions',params,'POST');
-        if(session.livemode!==(env.STRIPE_MODE==='live')||!String(session.url).startsWith('https://checkout.stripe.com/'))throw new Error('invalid_checkout');
-        return reply({url:session.url});
+        // Purchases happen in the Telegram bot with a verified email, so the
+        // Gold login email always matches the Stripe customer email.
+        return reply({error:'Acquisto tramite bot Telegram: apri @ArabSniperBot e scrivi /piani.',bot:'https://t.me/ArabSniperBot?start=piani'},410);
       }
       if((u.pathname==='/'||u.pathname==='/api/check-access')&&request.method==='GET') {
         if(env.AUTH_ENABLED==='true')return reply({active:false,error:'Usa il codice email per accedere.'},401);
