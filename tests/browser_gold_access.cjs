@@ -5,7 +5,7 @@ const path=require('node:path');
 const web=path.join(__dirname,'../web');
 const origin='https://gold-test.example', target='/gold-dashboard-live.html';
 const now=Date.parse('2026-11-11T16:00:00Z')/1000, sessionEnd=now+86400;
-const plans=[['pass3d','Gold 3 giorni',500,450],['pass14d','Gold 14 giorni',1500,1350],['pass1m','Gold mensile',2900,2610]];
+const plans=[['weekly','Gold settimanale',699],['monthly','Gold mensile',1499],['annual','Gold annuale',11900]];
 module.exports=async function checkGoldAccess(browser) {
  const context=await browser.newContext({timezoneId:'America/Los_Angeles',viewport:{width:1280,height:920}});
  try {
@@ -13,7 +13,7 @@ module.exports=async function checkGoldAccess(browser) {
   let hours=72,promo=false,renewals=[],privateReads=0,authenticated=true,serverTime=now,report=null,shadowReport=null,reserveReport=null;
   function session() {return {email:'cliente.con.indirizzo.molto.lungo@example.test',authenticated:true,active:hours>0,
    expires_at:now+hours*3600,server_time:serverTime,session_expires_at:sessionEnd,
-   renewal:{enabled:true,promo_eligible:promo,plans:plans.map(([key,label,amount,discount])=>({key,label,amount,payable_amount:promo?discount:amount}))}};}
+   renewal:{enabled:false,promo_eligible:false,bot:'https://t.me/ArabSniperBot?start=piani',plans:plans.map(([key,label,amount])=>({key,label,amount,payable_amount:amount}))}};}
   await page.route('**/*',async route=>{
    const request=route.request(),u=new URL(request.url());
    if(u.origin==='https://checkout.stripe.com')return route.fulfill({body:'Checkout di prova',contentType:'text/plain'});
@@ -45,7 +45,7 @@ module.exports=async function checkGoldAccess(browser) {
   const deskPanel=await panel.boundingBox(),deskBrand=await page.locator('.brand').boundingBox();assert(deskPanel.x>deskBrand.x+deskBrand.width,'Desktop panel at the top right');
   await visit(36,true);assert.equal(await state.textContent(),'IN SCADENZA');assert.equal(await panel.getAttribute('data-tone'),'yellow');
   assert.equal(await page.locator('#goldAccessExpiry').textContent(),'13/11/2026 05:00');
-  assert(await page.locator('#goldAccessPromo').isVisible());
+  assert.equal(await page.locator('#goldAccessPromo').isVisible(),false);
   const prior=await page.locator('#goldAccessRemaining').textContent();await page.clock.fastForward(61000);
   assert.notEqual(await page.locator('#goldAccessRemaining').textContent(),prior,'Countdown updates with no reload');
   assert.equal(page.url(),origin+target);
@@ -104,9 +104,8 @@ module.exports=async function checkGoldAccess(browser) {
    await page.setViewportSize({width,height:844});
    await visit(6,true);assert.equal(await panel.getAttribute('data-tone'),'red');assert.equal(await state.textContent(),'IN SCADENZA');
    await page.locator('#goldRenewalSummary').click();
-   assert.match(await page.locator('#goldRenewalPlan option').nth(1).textContent(),/13,50/);
-   await page.locator('#goldRenewalDiscount').uncheck();assert.match(await page.locator('#goldRenewalPlan option').nth(1).textContent(),/15,00/);
-   await page.locator('#goldRenewalDiscount').check();
+   assert.match(await page.locator('#goldRenewalUnavailable').textContent(),/ArabSniperBot/);
+   assert.equal(await page.locator('#goldRenewalOptions').isVisible(),false);
    const p=await panel.boundingBox(),w=await workspace.boundingBox();assert(p.width<=width&&p.y+p.height<=w.y,'Panel fits without covering the matches');
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No horizontal overflow at '+width);
    if(!(await shortlist.evaluate(e=>e.open)))await page.locator('#goldShortlistTitle').click();
@@ -116,9 +115,7 @@ module.exports=async function checkGoldAccess(browser) {
    assert(await reserves.isVisible());
    await page.screenshot({path:'test-artifacts/gold-access-mobile-'+width+'.png',fullPage:true});
   }
-  await page.locator('#goldRenewalPlan').selectOption('pass14d');
-  await Promise.all([page.waitForURL('https://checkout.stripe.com/**'),page.locator('#goldRenewalPay').click()]);
-  assert.deepEqual(renewals,[{plan:'pass14d',use_promo:true}]);
+  assert.deepEqual(renewals,[],'Gold never creates a checkout: bot only');
   const count=privateReads;await visit(-1,false,'?renewal=success');
   assert.equal(await state.textContent(),'SCADUTO');assert.equal(await panel.getAttribute('data-tone'),'expired');
   assert.equal(await workspace.isVisible(),false);assert.equal(privateReads,count,'Return from Stripe cannot read private matches');
@@ -127,7 +124,7 @@ module.exports=async function checkGoldAccess(browser) {
   assert.equal(await reserves.isVisible(),false,'Expired access hides reserve data');
   assert.match(await page.locator('#goldAccessMessage').textContent(),/Rientro da Stripe/);
   await page.locator('#goldRenewalSummary').click();
-  assert(await page.locator('#goldRenewalPay').isVisible());
+  assert.match(await page.locator('#goldRenewalUnavailable').textContent(),/piani/);
   authenticated=false;await page.goto(origin+target);
   await page.locator('#loginEmail').fill('cliente@example.test');await page.locator('#loginButton').click();
   await page.locator('#loginCode').fill('123456');await page.locator('#loginButton').click();
@@ -136,7 +133,7 @@ module.exports=async function checkGoldAccess(browser) {
   await visit(1/3600,false);await workspace.waitFor({state:'visible'});
   hours=0;serverTime=now+2;await page.clock.runFor(2500);
   await workspace.waitFor({state:'hidden'});assert.equal(await state.textContent(),'SCADUTO');
-  console.log('Gold access browser: Rome expiry, countdown, 3 states, Stripe redirect, expired OTP, desktop and two mobile widths passed.');
+  console.log('Gold access browser: Rome expiry, countdown, 3 states, bot-only plans, expired OTP, desktop and two mobile widths passed.');
  } finally {await context.close();}
 };
 if(require.main===module){
