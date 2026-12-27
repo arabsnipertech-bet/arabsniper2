@@ -86,13 +86,16 @@ export async function authRoute(request,env,access,now=Math.floor(Date.now()/100
   if(!await limit(env,'requests:'+ipKey,60,600,now))return reply({error:'Troppi tentativi. Riprova tra qualche minuto.'},429);
   if(path==='/api/auth/request-code') {
    if(!await limit(env,'send-ip:'+ipKey,10,3600,now)||!await limit(env,'send-email:'+emailKey,5,3600,now)||!await limit(env,'send-global',100,3600,now))return reply({error:'Troppi invii. Riprova più tardi.'},429);
+   // Gold login: email -> Stripe pass/subscription check for that email ->
+   // OTP code only if access is active. No code for emails without access.
+   const entitlement=await access(env,email,now);
+   if(!entitlement?.active)return reply({error:'Nessun accesso Gold attivo per questa email. Apri @ArabSniperBot per piani o prova gratuita.',bot:'https://t.me/ArabSniperBot?start=piani'},403);
    const code=generateCode(),challenge=token();
    const digest=await mac(env.OTP_SECRET,`${email}:${challenge}:${code}`);
    const row=await first(env,`INSERT INTO gold_codes(email,challenge,digest,expires_at,attempts,sent_at,consumed) VALUES (?,?,?,?,0,?,0)
     ON CONFLICT(email) DO UPDATE SET challenge=excluded.challenge,digest=excluded.digest,expires_at=excluded.expires_at,attempts=0,sent_at=excluded.sent_at,consumed=0
     WHERE gold_codes.sent_at<=? RETURNING challenge`,email,challenge,digest,now+600,now,now-60);
    if(!row)return reply({error:'Attendi un minuto prima di richiedere un nuovo codice.'},429);
-   // Send to any valid address; never disclose subscription status before proof of mailbox ownership.
    const sent=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:`Bearer ${env.RESEND_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({from:env.EMAIL_FROM,to:[email],subject:'Il tuo codice di accesso Arab Sniper Gold',text:`Il tuo codice di accesso è ${code}.\n\nScade tra 10 minuti ed è utilizzabile una sola volta. Non condividerlo. Se non hai richiesto l’accesso, ignora questa email.`}),signal:AbortSignal.timeout(10000)});
    if(!sent.ok){await env.ACCESS_DB.prepare('DELETE FROM gold_codes WHERE email=? AND challenge=?').bind(email,challenge).run();return reply({error:'Invio email non riuscito. Riprova più tardi.'},503);}
    return reply({ok:true,challenge});
@@ -104,8 +107,9 @@ export async function authRoute(request,env,access,now=Math.floor(Date.now()/100
    WHERE email=? AND challenge=? AND expires_at>? AND consumed=0 AND attempts<5 RETURNING consumed`,digest,email,body.challenge,now);
   if(!row?.consumed)return reply({error:'Codice errato, scaduto o già utilizzato.'},400);
   const status=renewals?await renewals.status(email,now,true):{...await access(env,email,now),email,authenticated:true,server_time:now};
-  // A verified mailbox may renew expired access; private feeds still require an active entitlement.
-  if(!status.active&&env.GOLD_RENEWAL_ENABLED!=='true')return reply({error:'Email verificata. Acquista un piano per accedere a Gold.'},403);
+  // Re-check Stripe entitlement at code verification too: an expired or
+  // refunded access never gets a Gold session. Purchases live in the bot.
+  if(!status.active)return reply({error:'Email verificata, ma accesso Gold non attivo. Apri @ArabSniperBot per piani o prova gratuita.',bot:'https://t.me/ArabSniperBot?start=piani'},403);
   const t=token();await env.ACCESS_DB.prepare('INSERT INTO gold_sessions(digest,email,expires_at) VALUES (?,?,?)').bind(await hash(COOKIE+':'+t),email,now+SESSION_SECONDS).run();
   return reply({...status,authentication:'email_otp',session_expires_at:now+SESSION_SECONDS},200,{'Set-Cookie':cookie(t,SESSION_SECONDS)});
  }catch{return reply({error:'Servizio accessi temporaneamente non disponibile.'},503);}
