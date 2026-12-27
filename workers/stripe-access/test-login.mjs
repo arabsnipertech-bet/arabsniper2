@@ -1,5 +1,48 @@
 /** Minimal same-origin test-only Gold OTP harness; no secrets in HTML. */
-export function goldTestLoginPage(request,env) {
+export async function goldTestLoginPage(request,env) {
+  const diagUrl=new URL(request.url);
+  if(diagUrl.pathname==='/api/test-stripe-diagnostic') {
+    if(request.method!=='GET')return new Response('Method not allowed',{status:405});
+    if(env.STRIPE_MODE!=='test'||diagUrl.origin!==env.AUTH_ORIGIN)
+      return Response.json({error:'Not found'},{status:404});
+    const call=async path=>{
+      const r=await fetch('https://api.stripe.com/v1'+path,{headers:{Authorization:`Bearer ${env.STRIPE_SECRET_KEY}`,'Stripe-Version':'2026-08-26.dahlia'}});
+      const data=await r.json().catch(()=>({}));
+      return {status:r.status,data};
+    };
+    const account=await call('/account');
+    const price=env.TEST_PRICE_MONTHLY?await call('/prices/'+encodeURIComponent(env.TEST_PRICE_MONTHLY)):{status:0,data:{}};
+    const subId=diagUrl.searchParams.get('subscription');
+    let sub=subId?await call('/subscriptions/'+encodeURIComponent(subId)):{status:0,data:{}};
+    let touch_status=null;
+    if(subId&&diagUrl.searchParams.get('touch')==='1'&&sub.status===200&&sub.data.livemode===false) {
+      const body=new URLSearchParams({'metadata[collaudo_webhook]':String(Math.floor(Date.now()/1000))});
+      const r=await fetch('https://api.stripe.com/v1/subscriptions/'+encodeURIComponent(subId),
+        {method:'POST',headers:{Authorization:`Bearer ${env.STRIPE_SECRET_KEY}`,
+          'Stripe-Version':'2026-08-26.dahlia','Content-Type':'application/x-www-form-urlencoded'},body});
+      touch_status=r.status;
+      sub={status:r.status,data:await r.json().catch(()=>({}))};
+    }
+    const hooks=await call('/webhook_endpoints?limit=20');
+    const evts=await call('/events?type=customer.subscription.updated&limit=5');
+    const custId=typeof sub.data.customer==='string'?sub.data.customer:sub.data.customer?.id;
+    const cust=custId?await call('/customers/'+encodeURIComponent(custId)):{status:0,data:{}};
+    return Response.json({stripe_mode:env.STRIPE_MODE,account_id:account.data.id||null,account_status:account.status,
+      customer_id:custId||null,customer_status:cust.status,
+      customer_email_domain:(cust.data.email||'').split('@')[1]||null,
+      customer_email_is_test_user:(cust.data.email||'').toLowerCase()==='arabsnipertech@gmail.com',
+      monthly_price_status:price.status,monthly_price_livemode:price.data.livemode??null,
+      subscription_status_http:sub.status,subscription_status:sub.data.status||null,
+      subscription_livemode:sub.data.livemode??null,
+      subscription_cancel_at_period_end:sub.data.cancel_at_period_end??null,
+      subscription_current_period_end:sub.data.current_period_end??
+        sub.data.items?.data?.[0]?.current_period_end??null,
+      touch_status,
+      webhook_endpoints:(hooks.data.data||[]).map(h=>({id:h.id,status:h.status,url:h.url,livemode:h.livemode,events:h.enabled_events})),
+      recent_subscription_updated_events:(evts.data.data||[]).map(e=>({id:e.id,created:e.created,pending_webhooks:e.pending_webhooks,livemode:e.livemode})),
+      error_code:sub.data.error?.code||price.data.error?.code||account.data.error?.code||null},
+      {headers:{'Cache-Control':'no-store'}});
+  }
   const url=new URL(request.url);
   if(url.pathname!=='/test-login')return null;
   if(request.method!=='GET')return new Response('Method not allowed',{status:405});

@@ -227,9 +227,10 @@
         node('p', `${previous.won} corrette · ${previous.lost} errate`, 'model-number'),
         node('p', 'Il report V7.1 comparirà dopo il primo ciclo certificato.', 'muted'))
     }
+    const resetOpen = Date.now() < Date.parse('2027-02-01T00:00:00+01:00')
     el('publisher-trial-copy').textContent = payload?.trial_verified === true
-      ? 'Apri @ArabSniperBot, invia /prova e verifica l’email. La prova Gold dura 7 giorni, senza carta e senza rinnovo automatico.'
-      : 'Apri il bot ufficiale per consultare le opzioni di prova Gold.'
+      ? 'Apri @ArabSniperBot: /prova per 7 giorni gratis senza carta' + (resetOpen ? ' (fino al 31/01/2027 anche per chi ha già provato)' : '') + ', /piani per gli abbonamenti. In Gold entri con la stessa email e il codice email.'
+      : 'Apri il bot ufficiale per prova gratuita e piani Gold.'
   }
 
   async function refresh() {

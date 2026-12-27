@@ -23,7 +23,7 @@
   $('goldAccess').dataset.tone=tone;
   $('goldAccessState').textContent=!active?'SCADUTO':tone==='green'?'ATTIVO':'IN SCADENZA';
   $('goldAccessRemaining').textContent=!active?'Accesso terminato':!value.expires_at?'Senza scadenza':`${Math.floor(left/86400)} g · ${Math.floor(left%86400/3600)} h · ${Math.floor(left%3600/60)} min`;
-  $('goldRenewalSummary').textContent=active?'Rinnova il tuo accesso':'Acquista un nuovo pacchetto';
+  $('goldRenewalSummary').textContent=value.source==='stripe_subscription'?(value.cancel_at_period_end?'Abbonamento in scadenza':'Gestisci il tuo abbonamento'):'Piani e prova Gold';
   $('goldAccessPromo').hidden=!(active&&left<=172800&&value.renewal?.promo_eligible);
   lock(!active);
   if(value.active&&value.expires_at&&!left&&!expiryChecked){expiryChecked=true;void refresh(true);}
@@ -104,5 +104,5 @@
   message('Rientro da Stripe. Se il pagamento è ancora in verifica, la scadenza si aggiornerà alla conferma.');
   // Bounded polling reads status only; the success URL has no fulfillment authority.
   for(const ms of [5000,10000,15000])setTimeout(()=>refresh(true),ms);
- } else if(returned==='canceled')message('Pagamento annullato. Puoi scegliere un pacchetto e riprovare.');
+ } else if(returned==='canceled')message('Pagamento annullato. Puoi riprovare dal bot Telegram con /piani.');
 })();
