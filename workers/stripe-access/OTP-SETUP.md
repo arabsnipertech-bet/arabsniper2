@@ -34,13 +34,12 @@ I dati storicamente pubblicati su GitHub non diventano retroattivamente segreti.
   non pubblicarla prima di backend, R2 e invio email verificati in staging.
 - Provare ricezione reale del codice, tentativi errati, reinvio, doppio uso, logout,
   scadenza sessione, VIP Bruno, utente non pagante e abbonamento revocato.
-- Dopo verifica email positiva senza piano: messaggio di acquisto; nessuna sessione Gold.
-- Non controllare l'abbonamento prima dell'invio, per non rivelare quali indirizzi sono iscritti.
+- Flusso attuale (27/12/2026): email → controllo Stripe pass/abbonamento per quell'email → codice solo se accesso attivo; email senza accesso: nessun codice, rimando al bot /piani. Verifica codice ricontrolla Stripe; nessuna sessione senza accesso attivo.
 - Codici 6 cifre CSPRNG, 10 minuti, 5 tentativi, reinvio non prima di 60 secondi.
   Limiti D1: 5 invii/email/ora, 10/IP/ora, 100 globali/ora; 60 richieste/IP/10 minuti.
   Le soglie sono conservative e vanno tarate sul traffico reale prima delle campagne.
 - Cookie Secure HttpOnly SameSite Strict, host-only, token 256 bit memorizzato solo come hash.
-  Durata 7 giorni; verifica Stripe/D1 a ogni richiesta dati. Non promette anti-condivisione assoluta.
+  Codice 10 minuti, sessione 24 ore; verifica Stripe/D1 a ogni richiesta dati. Resend è solo consegna email. Vedi PIANI-RICORRENTI-2026-12.md.
 - AUTH_ENABLED=true disabilita il vecchio endpoint email-only anche per i VIP.
 - Mantenere attivi i pagamenti. Fermare il cutover se le email o la pubblicazione dati non funzionano.
 
