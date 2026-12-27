@@ -1,5 +1,26 @@
 /** Minimal same-origin test-only Gold OTP harness; no secrets in HTML. */
-export function goldTestLoginPage(request,env) {
+export async function goldTestLoginPage(request,env) {
+  const diagUrl=new URL(request.url);
+  if(diagUrl.pathname==='/api/test-stripe-diagnostic') {
+    if(request.method!=='GET')return new Response('Method not allowed',{status:405});
+    if(env.STRIPE_MODE!=='test'||diagUrl.origin!==env.AUTH_ORIGIN)
+      return Response.json({error:'Not found'},{status:404});
+    const call=async path=>{
+      const r=await fetch('https://api.stripe.com/v1'+path,{headers:{Authorization:`Bearer ${env.STRIPE_SECRET_KEY}`,'Stripe-Version':'2026-08-26.dahlia'}});
+      const data=await r.json().catch(()=>({}));
+      return {status:r.status,data};
+    };
+    const account=await call('/account');
+    const price=env.TEST_PRICE_MONTHLY?await call('/prices/'+encodeURIComponent(env.TEST_PRICE_MONTHLY)):{status:0,data:{}};
+    const subId=diagUrl.searchParams.get('subscription');
+    const sub=subId?await call('/subscriptions/'+encodeURIComponent(subId)):{status:0,data:{}};
+    return Response.json({stripe_mode:env.STRIPE_MODE,account_id:account.data.id||null,account_status:account.status,
+      monthly_price_status:price.status,monthly_price_livemode:price.data.livemode??null,
+      subscription_status_http:sub.status,subscription_status:sub.data.status||null,
+      subscription_livemode:sub.data.livemode??null,
+      error_code:sub.data.error?.code||price.data.error?.code||account.data.error?.code||null},
+      {headers:{'Cache-Control':'no-store'}});
+  }
   const url=new URL(request.url);
   if(url.pathname!=='/test-login')return null;
   if(request.method!=='GET')return new Response('Method not allowed',{status:405});

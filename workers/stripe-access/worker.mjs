@@ -59,7 +59,7 @@ async function stripe(env, path, params, method='GET', key) {
   else if(params){headers['Content-Type']='application/x-www-form-urlencoded';body=new URLSearchParams(params);}
   if(key)headers['Idempotency-Key']=key;
   const res=await fetch(url,{method,headers,body,signal:AbortSignal.timeout(12000)});
-  if(!res.ok)throw new Error('stripe_unavailable');
+  if(!res.ok){const data=await res.json().catch(()=>({}));console.error('stripe_error',{path:path.split('?')[0],status:res.status,code:data.error?.code||null,type:data.error?.type||null});throw new Error('stripe_unavailable');}
   return res.json();
 }
 async function all(env,path,params={}) {
@@ -328,7 +328,7 @@ export default {
     const explorer=await explorerRoute(request,env,{sessionEmail,
       access:(e,email,now)=>cachedAccess(e,email,now,()=>access(e,email,now))});
     if(explorer)return explorer;
-    const testLogin=goldTestLoginPage(request,env);
+    const testLogin=await goldTestLoginPage(request,env);
     if(testLogin)return testLogin;
     const trialResponse=await telegramTrialRoute(request,env,access,subscriptionPrice(env),Math.floor(Date.now()/1000),{plans:subscriptionPlans(env),priceIds:[...subscriptionCatalog(env).keys()],accountAccess});
     if(trialResponse)return trialResponse;
@@ -366,6 +366,6 @@ export default {
         return reply(await access(env,email));
       }
       return reply({error:'Percorso non disponibile.'},404);
-    }catch{return reply({active:false,error:'Servizio pagamenti temporaneamente non disponibile.'},503);}
+    }catch(e){console.error('worker_error',{path:u.pathname,message:String(e?.message||e)});return reply({active:false,error:'Servizio pagamenti temporaneamente non disponibile.'},503);}
   }
 };
