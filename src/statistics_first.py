@@ -345,12 +345,20 @@ def frozen_goal_observations(histories, profiles, as_of):
                            key=lambda i: paired_all[i]['team_goals_ft'] + paired_all[i]['team_conceded_ft'])
             drop = {order[0], order[-1]}
             retained = [r for i, r in enumerate(paired_all) if i not in drop]
+        def mean_or_none(value, sample):
+            # Zero from a tiny sample is not a real 0.00 mean: store
+            # null so every display shows a dash, never an invented 0.
+            if value is None or (value == 0 and sample < 5):
+                return None
+            return value
         def coherent(period, kind):
             if not retained:
                 return None
             if period == 'st':
-                return mean(r['team_'+kind+'_ft'] - r['team_'+kind+'_ht'] for r in retained)
-            return mean(r['team_'+kind+'_'+period] for r in retained)
+                value = mean(r['team_'+kind+'_ft'] - r['team_'+kind+'_ht'] for r in retained)
+            else:
+                value = mean(r['team_'+kind+'_'+period] for r in retained)
+            return mean_or_none(value, len(retained))
         for period in ('ft', 'ht'):
             pool = period_rows(histories.get(side, []), period)
             pair = [r for r in pool if all(numeric(r.get('team_'+k+'_'+period))
@@ -360,8 +368,8 @@ def frozen_goal_observations(histories, profiles, as_of):
             if not numeric(reduction) and numeric(profile.get('mean')) and numeric(profile.get('without_peak')):
                 reduction = profile['mean'] - profile['without_peak']
             means[side][period] = dict(sample=len(pair),
-                scored=mean(r['team_goals_'+period] for r in pair) if pair else None,
-                conceded=mean(r['team_conceded_'+period] for r in pair) if pair else None,
+                scored=mean_or_none(mean(r['team_goals_'+period] for r in pair) if pair else None, len(pair)),
+                conceded=mean_or_none(mean(r['team_conceded_'+period] for r in pair) if pair else None, len(pair)),
                 trimmed_scored=coherent(period, 'goals'),
                 trimmed_conceded=coherent(period, 'conceded'),
                 trimmed_sample=len(retained),
@@ -374,11 +382,11 @@ def frozen_goal_observations(histories, profiles, as_of):
                   if all(numeric(r.get('team_'+k+'_'+period)) for k in ('goals', 'conceded') for period in ('ft','ht'))
                   and all(r['team_'+k+'_ft'] >= r['team_'+k+'_ht'] for k in ('goals', 'conceded'))]
         means[side]['st'] = dict(sample=len(paired),
-            scored=mean(r['team_goals_ft']-r['team_goals_ht'] for r in paired) if paired else None,
-            without_peak=(sum(r['team_goals_ft']-r['team_goals_ht'] for r in paired)
+            scored=mean_or_none(mean(r['team_goals_ft']-r['team_goals_ht'] for r in paired) if paired else None, len(paired)),
+            without_peak=mean_or_none((sum(r['team_goals_ft']-r['team_goals_ht'] for r in paired)
                           -max(r['team_goals_ft']-r['team_goals_ht'] for r in paired))/(len(paired)-1)
-                         if len(paired)>1 else None,
-            conceded=mean(r['team_conceded_ft']-r['team_conceded_ht'] for r in paired) if paired else None,
+                         if len(paired)>1 else None, len(paired)),
+            conceded=mean_or_none(mean(r['team_conceded_ft']-r['team_conceded_ht'] for r in paired) if paired else None, len(paired)),
             trimmed_scored=coherent('st', 'goals'),
             trimmed_conceded=coherent('st', 'conceded'),
             trimmed_sample=len(retained))

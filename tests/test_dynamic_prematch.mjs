@@ -106,6 +106,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  assert.deepEqual(r.selections[0].support,['prezzo_movimento']);
  assert.equal(r.shadow.shadow_old.level,'GOLD');
  assert.deepEqual(r.shadow.shadow_old.selections[0].relations,['prezzo_movimento']);
+ assert.equal(r.shadow.shadow_old.differs_from_visible,true);
  // PT volatility + price/movement support: GOLD, never PLATINUM.
  const pt={both_drought:true,peak_teams:2,lambda_pt:.8};
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:.6,margin_pct:4})],
@@ -144,14 +145,54 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:.6,margin_pct:4})],{});
  assert.equal(r.selections[0].label,'Over 1,5 PT');assert.equal(r.level,'BLU');
  assert.equal(r.shadow.recording_only,true);
- assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261222_V2');
+ assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261227_V3');
  assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
  assert.equal(r.shadow.shadow_a.differs_from_visible,true);
  assert.deepEqual(r.selections[0].tags,['prezzo_movimento']);
+ // Support within 2pp earns no shadow A bonus since 27/12.
  r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),
   cand(over,'Over 1,5 PT',2.4,.45,{movement_pp:.6,margin_pct:4})],{});
+ assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
+ assert.equal(r.shadow.shadow_a.differs_from_visible,true);
+ assert.equal(r.shadow.shadow_old.differs_from_visible,true);
+ // A true relation within 2pp still keeps the shadow A tie-break.
+ r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),
+  cand(over,'Over 1,5 PT',2.4,.45,{})],{pt_volatility:pt});
  assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 PT');
  assert.equal(r.shadow.shadow_a.differs_from_visible,false);
+ // Combo never main while another sensible quote exists; sole quote
+ // is a main Blu proposal, never promoted.
+ r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),
+  cand(combo,'Over 0,5 PT + Over 0,5 ST',1.85,.5,{margin_pct:10})],{});
+ assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 PT']);
+ assert.ok(r.alternatives.some(x=>x.label==='Over 0,5 PT + Over 0,5 ST'));
+ r=judgeSession([cand(combo,'Over 0,5 PT + Over 0,5 ST',1.85,.5,{margin_pct:10})],
+  {fav_vulnerable:true,favorite_movement_pp:1.4});
+ assert.equal(r.level,'BLU');assert.equal(r.selections[0].level,'BLU');
+ assert.equal(r.shadow.shadow_b.visible_slot,'selection');
+ // Shadow arms: recording only, versioned, segno 1 only.
+ const over35={kind:'total',period:'ft',side:'over',line:3.5};
+ const over25={kind:'total',period:'ft',side:'over',line:2.5};
+ r=judgeSession([cand(over35,'Over 3,5 FT',3.4,.27,{campo:.34}),
+  cand(res1,'1 FT',2.6,.36,{campo:.43}),cand(res2,'2 FT',2.6,.36,{campo:.43}),
+  cand(combo,'Over 0,5 PT + Over 0,5 ST',1.85,.5,{margin_pct:10}),
+  cand(over25,'Over 2,5 FT',1.65,.56,{campo:.63}),
+  cand(over,'Over 1,5 PT',2.4,.4,{campo:.52}),
+  cand(gg,'GG PT',4.5,.2,{campo:.24})],
+  {pt_volatility:{both_drought:false,peak_teams:0,
+   home:{gg_pt_last8:{sample:8,frequency:.5}},
+   away:{gg_pt_last8:{sample:7,frequency:.57}}}});
+ const arms=Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]));
+ assert.equal(r.shadow.arms.length,8);
+ assert.ok(r.shadow.arms.every(a=>a.recording_only&&
+  a.version==='SHADOW_EVIDENZA_20261227_V3'));
+ assert.equal(arms.over35_ft_campo_forte.selection.label,'Over 3,5 FT');
+ assert.equal(arms.segno1_campo.selection.label,'1 FT');
+ assert.ok(arms.combo_05_stretta.selection);
+ assert.ok(arms.over25_ft_campo_5_10.selection);
+ assert.equal(arms.over25_ft_campo_0_2.selection,null);
+ assert.ok(arms.over15_pt_campo_10plus.selection);
+ assert.ok(arms.gg_pt_frequenza_ultime8.selection);
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),cand(overSt,'Over 1,5 ST',2,.47),
   cand(gg,'GG PT',4.5,.2),cand(ggSt,'GG ST',3.25,.29),
   cand(res2,'2 FT',3.5,.25),cand(res1,'1 FT',2.2,.44),

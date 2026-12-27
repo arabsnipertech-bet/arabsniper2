@@ -43,7 +43,8 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(old['selections'][0]['level'], 'GOLD')
         self.assertEqual(old['selections'][0]['relations'],
                          ['prezzo_movimento'])
-        self.assertFalse(old['differs_from_visible'])
+        # Old Gold vs visible Blu: differs (bug fix 27/12, was always False).
+        self.assertTrue(old['differs_from_visible'])
 
     def test_price_movement_beside_one_true_relation_is_gold_not_platinum(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4,
@@ -213,16 +214,26 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'BLU')
         shadow = r['shadow']
         self.assertTrue(shadow['recording_only'])
-        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261222_V2')
+        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261227_V3')
         self.assertEqual(shadow['shadow_a']['selections'][0]['label'],
                          'Over 1,5 ST')
         self.assertEqual(shadow['shadow_a']['selections'][0]['level'], 'BLU')
         self.assertTrue(shadow['shadow_a']['differs_from_visible'])
-        # Relation within 2pp (and exactly at 2pp): tie-break keeps it.
+        # Support within 2pp earns NO shadow A bonus since 27/12:
+        # fair order wins even inside the old tie-break window.
         for fair in (.455, .45):
             r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                          cand(OVER15PT, 'Over 1,5 PT', 2.4, fair,
                               movement_pp=.6, margin_pct=4.0)], {})
+            self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
+                             'Over 1,5 ST')
+            self.assertTrue(r['shadow']['shadow_a']['differs_from_visible'])
+        # A TRUE relation within 2pp (and exactly at 2pp) still keeps
+        # the tie-break bonus in shadow A.
+        for fair in (.455, .45):
+            r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                         cand(OVER15PT, 'Over 1,5 PT', 2.4, fair)],
+                        {'pt_volatility': PT})
             self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
                              'Over 1,5 PT')
             self.assertFalse(r['shadow']['shadow_a']['differs_from_visible'])
@@ -271,6 +282,104 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['selections'][0]['relations'], [])
         self.assertEqual(r['level'], 'BLU')
         self.assertEqual(r['shadow']['tags'], ['pt_volatilita'])
+
+    def test_combo_05_never_main_when_other_sensible_quote_exists(self):
+        combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                 'line': .5, 'extra': .5}
+        # Only two sensible quotes: combo is the reserved alternative,
+        # not the second main selection.
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
+                     cand(combo, 'Over 0,5 PT + Over 0,5 ST', 1.85, .50,
+                          margin_pct=10.0)], {})
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 PT'])
+        self.assertIn('Over 0,5 PT + Over 0,5 ST',
+                      [x['label'] for x in r['alternatives']])
+        self.assertEqual(r['shadow']['shadow_b']['visible_slot'],
+                         'alternative')
+        # Sole sensible quote: propose always, main but Blu even with
+        # a true relation beside it, never promoted.
+        r = S.judge([cand(combo, 'Over 0,5 PT + Over 0,5 ST', 1.85, .50,
+                          margin_pct=10.0)],
+                    {'fav_vulnerable': True, 'favorite_movement_pp': 1.4})
+        self.assertEqual(r['level'], 'BLU')
+        self.assertFalse(r['promoted'])
+        self.assertEqual(r['selections'][0]['level'], 'BLU')
+        self.assertEqual(r['shadow']['shadow_b']['visible_slot'],
+                         'selection')
+        self.assertEqual(r['shadow']['shadow_b']['selection']['level'],
+                         'BLU')
+
+    def test_shadow_old_differs_only_when_old_labels_differ(self):
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)], {})
+        self.assertFalse(r['shadow']['shadow_old']['differs_from_visible'])
+        # Support in an alternative: old Gold vs visible Studio.
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                     cand(OVER15PT, 'Over 1,5 PT', 2.4, .4,
+                          movement_pp=.6, margin_pct=4.0)], {})
+        self.assertTrue(r['shadow']['shadow_old']['differs_from_visible'])
+
+    def test_shadow_arms_recording_only_versioned(self):
+        over35 = {'kind': 'total', 'period': 'ft', 'side': 'over', 'line': 3.5}
+        over25 = {'kind': 'total', 'period': 'ft', 'side': 'over', 'line': 2.5}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                 'line': .5, 'extra': .5}
+        ctx = {'pt_volatility': {
+            'both_drought': False, 'peak_teams': 0,
+            'home': {'gg_pt_last8': {'sample': 8, 'frequency': .5}},
+            'away': {'gg_pt_last8': {'sample': 7, 'frequency': .57}}}}
+        r = S.judge([
+            cand(over35, 'Over 3,5 FT', 3.4, .27, campo=.34),
+            cand(res1, '1 FT', 2.6, .36, campo=.43),
+            cand(RES2, '2 FT', 2.6, .36, campo=.43),
+            cand(combo, 'Over 0,5 PT + Over 0,5 ST', 1.85, .50,
+                 margin_pct=10.0),
+            # Fair 56% is outside the visible odd band; the arm still
+            # records it (specified range 42-58% must not truncate).
+            cand(over25, 'Over 2,5 FT', 1.65, .56, campo=.63),
+            cand(OVER15PT, 'Over 1,5 PT', 2.4, .40, campo=.52),
+            cand(GGPT, 'GG PT', 4.5, .20, campo=.24)], ctx)
+        arms = {a['arm']: a for a in r['shadow']['arms']}
+        self.assertEqual(len(arms), 8)
+        for arm in arms.values():
+            self.assertTrue(arm['recording_only'])
+            self.assertEqual(arm['version'], 'SHADOW_EVIDENZA_20261227_V3')
+        self.assertEqual(arms['over35_ft_campo_forte']['selection']['label'],
+                         'Over 3,5 FT')
+        self.assertAlmostEqual(
+            arms['over35_ft_campo_forte']['campo_minus_fair_pp'], 7.0)
+        # Segno 1 only: the identical segno 2 never fires the arm.
+        self.assertEqual(arms['segno1_campo']['selection']['label'], '1 FT')
+        self.assertIsNotNone(arms['combo_05_stretta']['selection'])
+        self.assertIsNotNone(arms['over25_ft_campo_5_10']['selection'])
+        self.assertIsNone(arms['over25_ft_campo_0_2']['selection'])
+        self.assertIsNone(arms['over25_ft_campo_2_5']['selection'])
+        self.assertIsNotNone(arms['over15_pt_campo_10plus']['selection'])
+        self.assertIsNotNone(arms['gg_pt_frequenza_ultime8']['selection'])
+        # Recording only: no arm promoted the visible level by itself.
+        self.assertNotIn('Over 3,5 FT',
+                         [x['label'] for x in r['selections']
+                          if x['level'] in ('GOLD', 'PLATINUM')])
+        # GG frequency below 50% on one side, or Campo missing: no arm.
+        ctx['pt_volatility']['away']['gg_pt_last8']['frequency'] = .43
+        r = S.judge([cand(GGPT, 'GG PT', 4.5, .20, campo=.24)], ctx)
+        arms = {a['arm']: a for a in r['shadow']['arms']}
+        self.assertIsNone(arms['gg_pt_frequenza_ultime8']['selection'])
+        ctx['pt_volatility']['away']['gg_pt_last8']['frequency'] = .57
+        r = S.judge([cand(GGPT, 'GG PT', 4.5, .20, campo=None)], ctx)
+        arms = {a['arm']: a for a in r['shadow']['arms']}
+        self.assertIsNone(arms['gg_pt_frequenza_ultime8']['selection'])
+        # Over 2,5 FT Campo bands are disjoint at the boundaries.
+        for campo, expected in ((.51, 'over25_ft_campo_0_2'),
+                                (.53, 'over25_ft_campo_2_5'),
+                                (.57, 'over25_ft_campo_5_10')):
+            r = S.judge([cand(over25, 'Over 2,5 FT', 1.9, .50,
+                              campo=campo)], {})
+            fired = [a['arm'] for a in r['shadow']['arms']
+                     if a['arm'].startswith('over25_ft') and a['selection']]
+            self.assertEqual(fired, [expected])
 
     def test_probability_is_fair(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)], {})

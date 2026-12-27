@@ -1120,6 +1120,39 @@ body.gold-snella #app[hidden]{display:none!important}
       return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('it-IT');
     }
 
+    // Fresh vs retained analyses beside the scan timestamp: prefer the
+    // board counts; older payloads are counted here with the same rule
+    // (analysis captured within 3 hours of the scan = fresh).
+    function freshnessCountsText(payload) {
+      const saved = payload?.data_freshness_counts;
+      let counts = null;
+      if (saved && Number.isFinite(saved.fresh) && Number.isFinite(saved.retained)) {
+        counts = saved;
+      } else if (Array.isArray(payload?.matches) && payload.matches.length) {
+        const scan = Date.parse(payload.updated_at);
+        counts = {fresh:0, retained:0, missing:0};
+        for (const match of payload.matches) {
+          const captured = Date.parse(match?.multimarket?.captured_at);
+          if (!Number.isFinite(scan) || !Number.isFinite(captured)) counts.missing++;
+          else {
+            const ageHours = (scan - captured) / 3600000;
+            if (ageHours >= -0.25 && ageHours <= 3) counts.fresh++;
+            else counts.retained++;
+          }
+        }
+      }
+      if (!counts) return '';
+      return ` · analisi fresche ${counts.fresh} · conservate ${counts.retained}` +
+        (counts.missing ? ` · senza analisi ${counts.missing}` : '');
+    }
+
+    // A zero lambda/mean from a missing or tiny sample is not a real
+    // 0,00: show a dash instead.
+    function formatPositive2(value) {
+      const n = num(value, NaN);
+      return Number.isFinite(n) && n > 0 ? n.toFixed(2) : '—';
+    }
+
     function calendarDate(offset = 0, now = new Date()) {
       const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -1852,7 +1885,7 @@ body.gold-snella #app[hidden]{display:none!important}
         currentMatches = [...payload.matches];
         document.getElementById('selectedDay').textContent = `${day === 0 ? 'Ieri' : day === 1 ? 'Oggi' : 'Giorno '+day} · ${formatDateIt(payload.date)}`;
         document.getElementById('fileSource').textContent = `Fonte: ${file}`;
-        document.getElementById('updatedAt').textContent = `Ultima scansione: ${formatTimestamp(payload.updated_at)}`;
+        document.getElementById('updatedAt').textContent = `Ultima scansione: ${formatTimestamp(payload.updated_at)}${freshnessCountsText(payload)}`;
         applyFilters();
         if (preservePosition) restoreViewportAnchor(anchor);
         else if (!payload.multimarket_method) maybeAutoScrollToHour(false);
@@ -2234,7 +2267,7 @@ body.gold-snella #app[hidden]{display:none!important}
         });
         html+='</details>';
         const rates=assessment.rates?.combined||[];
-        html+=`<p>Gol attesi PT: ${escapeHtml(Number((rates[0]||0)+(rates[1]||0)).toFixed(2))} · gol attesi finali: ${escapeHtml(rates.reduce((s,v)=>s+v,0).toFixed(2))}. Digiuno gol e movimenti sono registrati senza bonus automatici. L’aggio deriva dalle quote: non misura gli incassi dei bookmaker.</p></details></article>`;
+        html+=`<p>Gol attesi PT: ${escapeHtml(formatPositive2((rates[0]||0)+(rates[1]||0)))} · gol attesi finali: ${escapeHtml(formatPositive2(rates.reduce((s,v)=>s+v,0)))}. Digiuno gol e movimenti sono registrati senza bonus automatici. L’aggio deriva dalle quote: non misura gli incassi dei bookmaker.</p></details></article>`;
       }
       html+='</div>';
       if (!shown) html+=`<div class="empty">${payload.multimarket_method?'Nessuna partita con questi criteri. Prova “Tutte le analisi” o “Tutti i mercati”. Le quote mancanti non generano selezioni.':'La nuova analisi sarà disponibile dopo la scansione. Le viste precedenti restano consultabili sotto.'}</div>`;
@@ -3094,21 +3127,21 @@ body.gold-snella #app[hidden]{display:none!important}
         ${firstHalfQualityBox(match)}
         <div class="detail-grid">
           ${buildDetailBox('Affidabilità', formatPct(model.reliability_pct))}
-          ${buildDetailBox('Lambda PT casa', num(lambdas.home_ht).toFixed(2))}
-          ${buildDetailBox('Lambda PT trasferta', num(lambdas.away_ht).toFixed(2))}
-          ${buildDetailBox('Lambda PT totale', num(lambdas.total_ht ?? (num(lambdas.home_ht)+num(lambdas.away_ht))).toFixed(2))}
-          ${buildDetailBox('Lambda ST casa', lambdas.home_st!=null?num(lambdas.home_st).toFixed(2):(lambdas.home_ft!=null&&lambdas.home_ht!=null&&lambdas.home_ft>=lambdas.home_ht?(lambdas.home_ft-lambdas.home_ht).toFixed(2):'—'))}
-          ${buildDetailBox('Lambda ST trasferta', lambdas.away_st!=null?num(lambdas.away_st).toFixed(2):(lambdas.away_ft!=null&&lambdas.away_ht!=null&&lambdas.away_ft>=lambdas.away_ht?(lambdas.away_ft-lambdas.away_ht).toFixed(2):'—'))}
-          ${buildDetailBox('Lambda ST totale', lambdas.total_st!=null?num(lambdas.total_st).toFixed(2):(lambdas.total_ft!=null&&lambdas.total_ht!=null&&lambdas.total_ft>=lambdas.total_ht?(lambdas.total_ft-lambdas.total_ht).toFixed(2):'—'))}
-          ${buildDetailBox('Lambda FT casa', num(lambdas.home_ft).toFixed(2))}
-          ${buildDetailBox('Lambda FT trasferta', num(lambdas.away_ft).toFixed(2))}
-          ${buildDetailBox('Lambda FT totale', num(lambdas.total_ft ?? (num(lambdas.home_ft)+num(lambdas.away_ft))).toFixed(2))}
+          ${buildDetailBox('Lambda PT casa', formatPositive2(lambdas.home_ht))}
+          ${buildDetailBox('Lambda PT trasferta', formatPositive2(lambdas.away_ht))}
+          ${buildDetailBox('Lambda PT totale', formatPositive2(lambdas.total_ht ?? (num(lambdas.home_ht,NaN)+num(lambdas.away_ht,NaN))))}
+          ${buildDetailBox('Lambda ST casa', lambdas.home_st!=null?formatPositive2(lambdas.home_st):(lambdas.home_ft!=null&&lambdas.home_ht!=null&&lambdas.home_ft>lambdas.home_ht?formatPositive2(lambdas.home_ft-lambdas.home_ht):'—'))}
+          ${buildDetailBox('Lambda ST trasferta', lambdas.away_st!=null?formatPositive2(lambdas.away_st):(lambdas.away_ft!=null&&lambdas.away_ht!=null&&lambdas.away_ft>lambdas.away_ht?formatPositive2(lambdas.away_ft-lambdas.away_ht):'—'))}
+          ${buildDetailBox('Lambda ST totale', lambdas.total_st!=null?formatPositive2(lambdas.total_st):(lambdas.total_ft!=null&&lambdas.total_ht!=null&&lambdas.total_ft>lambdas.total_ht?formatPositive2(lambdas.total_ft-lambdas.total_ht):'—'))}
+          ${buildDetailBox('Lambda FT casa', formatPositive2(lambdas.home_ft))}
+          ${buildDetailBox('Lambda FT trasferta', formatPositive2(lambdas.away_ft))}
+          ${buildDetailBox('Lambda FT totale', formatPositive2(lambdas.total_ft ?? (num(lambdas.home_ft,NaN)+num(lambdas.away_ft,NaN))))}
           ${buildDetailBox('Peso xG lambda', formatPct(num(components.xg_weight) * 100))}
           ${buildDetailBox('Campione xG coppia', String(xgOnly.sample_pair ?? 0))}
           ${buildDetailBox('Peso tiri lambda', formatPct(num(lambdaShots.weight) * 100))}
           ${buildDetailBox('Campione tiri coppia', String(lambdaShots.sample_pair ?? 0))}
-          ${buildDetailBox('Media lega casa', num(league.avg_home_goals).toFixed(2))}
-          ${buildDetailBox('Media lega ospite', num(league.avg_away_goals).toFixed(2))}
+          ${buildDetailBox('Media lega casa', formatPositive2(league.avg_home_goals))}
+          ${buildDetailBox('Media lega ospite', formatPositive2(league.avg_away_goals))}
           ${buildDetailBox('H2H Over 2,5', formatPct(num(h2h.over25_rate) * 100))}
           ${buildDetailBox('Campione H2H', String(h2h.sample ?? 0))}
         </div>
@@ -3122,10 +3155,10 @@ body.gold-snella #app[hidden]{display:none!important}
           <section class="detail-section">
             <h3>Costruzione lambda</h3>
             <div class="detail-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-              ${buildDetailBox('Goal-only casa FT', num(goalsOnly.home_ft).toFixed(2))}
-              ${buildDetailBox('Goal-only ospite FT', num(goalsOnly.away_ft).toFixed(2))}
-              ${buildDetailBox('xG-only casa FT', xgOnly.available ? num(xgOnly.home_ft).toFixed(2) : 'n/d')}
-              ${buildDetailBox('xG-only ospite FT', xgOnly.available ? num(xgOnly.away_ft).toFixed(2) : 'n/d')}
+              ${buildDetailBox('Goal-only casa FT', formatPositive2(goalsOnly.home_ft))}
+              ${buildDetailBox('Goal-only ospite FT', formatPositive2(goalsOnly.away_ft))}
+              ${buildDetailBox('xG-only casa FT', xgOnly.available ? formatPositive2(xgOnly.home_ft) : 'n/d')}
+              ${buildDetailBox('xG-only ospite FT', xgOnly.available ? formatPositive2(xgOnly.away_ft) : 'n/d')}
               ${buildDetailBox('Fattore H2H FT', num(components.h2h_ft_factor, 1).toFixed(3))}
               ${buildDetailBox('Fattore H2H PT', num(components.h2h_ht_factor, 1).toFixed(3))}
             </div>
@@ -3142,8 +3175,8 @@ body.gold-snella #app[hidden]{display:none!important}
           <section class="detail-section">
             <h3>${escapeHtml(fixture.home || 'Casa')} · profilo casa</h3>
             <div class="detail-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-              ${buildDetailBox('Goal segnati FT', num(metricValue(home, 'goals_scored_ft')).toFixed(2))}
-              ${buildDetailBox('Goal subiti FT', num(metricValue(home, 'goals_conceded_ft')).toFixed(2))}
+              ${buildDetailBox('Goal segnati FT', formatPositive2(metricValue(home, 'goals_scored_ft')))}
+              ${buildDetailBox('Goal subiti FT', formatPositive2(metricValue(home, 'goals_conceded_ft')))}
               ${buildDetailBox('xG prodotti FT', hxg.available ? num(hxg.xg_for_ft).toFixed(2) : 'n/d')}
               ${buildDetailBox('xG concessi FT', hxg.available ? num(hxg.xg_against_ft).toFixed(2) : 'n/d')}
               ${buildDetailBox('Tiri in porta prodotti', hshots.available ? num(hshots.shots_on_target_for).toFixed(2) : 'n/d')}
@@ -3162,8 +3195,8 @@ body.gold-snella #app[hidden]{display:none!important}
           <section class="detail-section">
             <h3>${escapeHtml(fixture.away || 'Ospite')} · profilo trasferta</h3>
             <div class="detail-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-              ${buildDetailBox('Goal segnati FT', num(metricValue(away, 'goals_scored_ft')).toFixed(2))}
-              ${buildDetailBox('Goal subiti FT', num(metricValue(away, 'goals_conceded_ft')).toFixed(2))}
+              ${buildDetailBox('Goal segnati FT', formatPositive2(metricValue(away, 'goals_scored_ft')))}
+              ${buildDetailBox('Goal subiti FT', formatPositive2(metricValue(away, 'goals_conceded_ft')))}
               ${buildDetailBox('xG prodotti FT', axg.available ? num(axg.xg_for_ft).toFixed(2) : 'n/d')}
               ${buildDetailBox('xG concessi FT', axg.available ? num(axg.xg_against_ft).toFixed(2) : 'n/d')}
               ${buildDetailBox('Tiri in porta prodotti', ashots.available ? num(ashots.shots_on_target_for).toFixed(2) : 'n/d')}

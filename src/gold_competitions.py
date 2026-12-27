@@ -404,12 +404,32 @@ def enforce_day(day):
         sample = merge_excluded_sample(previous.get('excluded_sample'), sample)
     else:
         sample = merge_excluded_sample([], sample)
+    # Totals per reason (27/12/2026): the provider schedule, when a
+    # scan read it, counts every excluded fixture once per reason;
+    # otherwise the saved-schedule removals are the only honest total.
+    # The bounded sample must say when it was cut at the limit, so a
+    # 60-row sample is never read as the whole excluded list.
+    provider_reasons = previous.get('exclusion_provider_reasons')
+    if not (previous.get('policy_id') == SCOPE_ID
+            and isinstance(provider_reasons, dict) and provider_reasons
+            and all(isinstance(v, int) for v in provider_reasons.values())):
+        provider_reasons = None
+    reason_totals = dict(provider_reasons) if provider_reasons else dict(removed)
+    excluded_total = sum(reason_totals.values())
+    sample_truncated = excluded_total > len(sample)
     day['gold_scope'] = {'policy_id': SCOPE_ID, 'allowed_fixtures': len(kept),
         'excluded_fixtures': sum(removed.values()), 'exclusion_reasons': dict(removed),
+        'exclusion_reason_totals': reason_totals,
+        'exclusion_totals_basis': ('provider_schedule' if provider_reasons
+                                   else 'saved_schedule'),
+        'excluded_fixtures_total': excluded_total,
         'excluded_sample': sample,
+        'excluded_sample_size': len(sample),
         'excluded_sample_limit': EXCLUDED_SAMPLE_LIMIT,
-        **({'excluded_provider_fixtures': previous['excluded_provider_fixtures']}
-           if previous.get('policy_id') == SCOPE_ID
+        'excluded_sample_truncated': sample_truncated,
+        **({'excluded_provider_fixtures': previous['excluded_provider_fixtures'],
+            'exclusion_provider_reasons': dict(provider_reasons)}
+           if provider_reasons
            and isinstance(previous.get('excluded_provider_fixtures'), int) else {}),
         'romania_allowed': True, 'scope': 'selected_senior_divisions_cups_and_official_national_teams'}
     coverage = day.setdefault('universal_coverage', {})
@@ -418,7 +438,11 @@ def enforce_day(day):
         coverage.update(previous_available_fixture_ids=coverage.get('available_fixture_ids'),
                         available_fixture_ids=None, coverage_basis='saved_schedule')
     coverage.update(displayed_fixtures=len(kept), competition_policy=SCOPE_ID,
-                    excluded_from_saved_schedule=sum(removed.values()))
+                    excluded_from_saved_schedule=sum(removed.values()),
+                    exclusion_reason_totals=reason_totals,
+                    excluded_fixtures_total=excluded_total,
+                    excluded_sample_size=len(sample),
+                    excluded_sample_truncated=sample_truncated)
     return sum(removed.values())
 
 

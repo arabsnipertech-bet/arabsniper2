@@ -362,6 +362,16 @@ class ProspectiveExportSessionEvidence(unittest.TestCase):
                      'relations': ['prezzo_movimento'],
                      'tags': ['prezzo_movimento']}],
                     'alternatives': []},
+                'arms': [
+                    {'arm': 'over15_pt_campo_10plus',
+                     'version': 'SHADOW_EVIDENZA_20261227_V3',
+                     'recording_only': True, 'campo_minus_fair_pp': 12.0,
+                     'selection': {'market_id': over15, 'label': 'Over 1,5 PT',
+                                   'odd': 2.4, 'fair': .4, 'group': 1,
+                                   'level': 'BLU', 'relations': [], 'tags': []}},
+                    {'arm': 'segno1_campo',
+                     'version': 'SHADOW_EVIDENZA_20261227_V3',
+                     'recording_only': True, 'selection': None}],
                 'tags': ['pt_volatilita']},
             'discarded_counts': {}}}
         snapshot['sha256'] = fingerprint({k: v for k, v in snapshot.items() if k != 'sha256'})
@@ -387,3 +397,8 @@ class ProspectiveExportSessionEvidence(unittest.TestCase):
             summary['session/shadow_old_selection/level/GOLD']['won'], 1)
         self.assertEqual(
             summary['session/shadow_old_selection/relation/prezzo_movimento']['settled'], 1)
+        # Versioned shadow arms (27/12) settle by arm name; a non-fired
+        # arm settles nothing and visible slots stay unchanged.
+        self.assertEqual(
+            summary['session/shadow_arm/over15_pt_campo_10plus']['won'], 1)
+        self.assertNotIn('session/shadow_arm/segno1_campo', summary)
