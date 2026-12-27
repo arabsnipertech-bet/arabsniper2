@@ -1,5 +1,5 @@
-// CI bisect skip temporary 27/12/2026
-process.exit(0);
+// diag count 9 temporary 27/12/2026
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<9;i++)console.log('::error title=diagcount::x');console.log('::error title=diag test_dynamic_prematch.mjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2000));process.exit(1);});
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {collectNear,decide,due,judgeSession,sessionFromChoices} from '../workers/live-scores/proximity.mjs';

@@ -1,3 +1,5 @@
+// diag count 8 temporary 27/12/2026
+for(const ev of ['uncaughtException','unhandledRejection'])process.on(ev,e=>{for(let i=0;i<8;i++)console.log('::error title=diagcount::x');console.log('::error title=diag test_gold_loading.cjs::'+String(e&&e.stack||e).replace(/%/g,'%25').replace(/\n/g,'|').slice(-2000));process.exit(1);});
 // Gold top loading bar: real milestones only (session, catalog/index, day
 // pages, render, live), percentage + state, hides when complete, and a
 // partial/error load stays visible with retry instead of vanishing.
