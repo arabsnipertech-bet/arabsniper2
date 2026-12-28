@@ -40,19 +40,30 @@ relations. Relations are defined in advance and only these two promote:
 Generic statistics, Campo above fair, convergence and OCI never promote:
 history showed they do not discriminate. Campo is recorded for audit only.
 
-Evidence regulation 21/12/2026 (recording only, NO Gold promotion, visible
-selections unchanged; the combo stays the alternative it already was):
+Evidence regulation 21/12/2026, revised 27/12/2026 (recording only, NO
+Gold promotion from any shadow arm):
 - shadow A: same groups/coherence, but inside a group fair probability
-  orders first and a proven relation only breaks the tie within 2pp
-  (relation candidate wins only if its fair is at most 2pp below the best);
+  orders first and a TRUE proven relation only breaks the tie within
+  2pp. Since 27/12 price+movement support earns no shadow A bonus: the
+  earlier series credited support as if it were a relation, so the
+  version bump marks a new series that must not be pooled with it;
 - shadow B: the Over 0,5 PT + Over 0,5 ST combo with fair >= 48% and
-  odd <= 1.95, recorded as its own prospective arm;
+  odd <= 1.95, recorded as its own prospective arm. Since 27/12 the
+  combo is never a main selection while another sensible quote exists:
+  it stays the reserved alternative, and only as the sole sensible
+  quote does it appear as a main Blu proposal (propose always);
+- shadow arms (27/12): Campo-vs-fair bands recorded per match with the
+  shadow version (Over 3,5 FT, segno 1 only, tight combo, Over 2,5 FT
+  in three Campo bands, Over 1,5 PT Campo >= +10pp tag, GG PT both
+  scored frequency over the last 8 when Campo exists). Arms read every
+  binary candidate with a verifiable fair/odd, even outside the visible
+  odds band, so a specified fair range is not silently truncated;
 - prospective tags prezzo_movimento / pt_volatilita on every recorded
   candidate, kept even when a contrary movement vetoes promotion, so the
   tag evidence settles separately from the level it did or did not earn.
-Shadow/tags never feed back into level, promoted or the automatic
-single/double/multiple. Promotion needs settled prospective cases in two
-halves first (auditor/triad_studies.py).
+Shadow/tags/arms never feed back into level, promoted or the automatic
+single/double/multiple, and are never shown in Gold. Promotion needs
+settled prospective cases in two halves first (auditor/triad_studies.py).
 
 Only binary markets can be selected: for Asian/handicap/DNB contracts the
 same-book fair is not a pure win probability (push/half settlement), so it
@@ -65,7 +76,7 @@ from itertools import product
 from math import isfinite
 
 POLICY = 'SESSIONE_GIORNALIERA_20261222_V3'
-SHADOW_VERSION = 'SHADOW_EVIDENZA_20261222_V2'
+SHADOW_VERSION = 'SHADOW_EVIDENZA_20261227_V3'
 SHADOW_A_RELATION_TIE_PP = 2.0
 SHADOW_B_COMBO_FAIR_MIN = 0.48
 SHADOW_B_COMBO_ODD_MAX = 1.95
@@ -302,10 +313,16 @@ def judge(candidates, context=None):
         # sink=None (shadow) records no discards: shadow never pollutes
         # the visible discarded counts.
         picked = []
+        # Combo Over 0,5 PT + Over 0,5 ST (27/12/2026): never a main
+        # selection while another sensible quote exists; it stays the
+        # reserved alternative below. Sole sensible quote: main Blu.
+        combo_sole = len(eligible) == 1
         for group in (1, 2, 3, 4):
             if len(picked) >= 3:
                 break
             for candidate in by_group[group]:
+                if is_combo_05(candidate['spec']) and not combo_sole:
+                    continue
                 if coherent([c['spec'] for c in picked] + [candidate['spec']]):
                     picked.append(candidate)
                     break
@@ -335,6 +352,15 @@ def judge(candidates, context=None):
     by_group = {group: sorted((c for c in eligible if c['group'] == group), key=rank)
                 for group in (1, 2, 3, 4, 5)}
     selections = pick(by_group, discarded)
+    for candidate in selections:
+        if is_combo_05(candidate['spec']):
+            # Sole sensible quote exception: propose always, but Blu
+            # even beside a true relation, so it never enters the
+            # automatic single/double/multiple as Gold/Platinum.
+            candidate['combo_sole_blu'] = True
+            candidate['level'] = 'BLU'
+            candidate['reason'] = ('Proposta Blu: COMBO Over 0,5 primo tempo '
+                                   '+ Over 0,5 secondo tempo, unica quota sensata')
 
     chosen_ids = {id(c) for c in selections}
     alternatives = []
@@ -398,15 +424,18 @@ def judge(candidates, context=None):
     if level == 'NO_BET':
         no_bet_reason = ('NO BET: nessuna quota binaria sensata in fascia 1,70–5,00 '
                          'con fair verificabile e aggio in soglia')
-    # --- Shadow evidence (recording only, 21/12/2026) ---
-    # A: fair orders first inside a group; a proven relation is only a
-    # 2pp tie-break (adjusted fair = fair + 2pp with a relation, relation
-    # first on an exact tie). Same groups/coherence/group-5 rule as the
-    # visible pick, so A vs visible isolates the ordering alone.
+    # --- Shadow evidence (recording only, 21/12/2026, rev. 27/12) ---
+    # A: fair orders first inside a group; a TRUE proven relation is
+    # only a 2pp tie-break (adjusted fair = fair + 2pp with a true
+    # relation, relation first on an exact tie). Price+movement support
+    # earns no bonus since 27/12 (new shadow series version). Same
+    # groups/coherence/group-5/combo rule as the visible pick, so A vs
+    # visible isolates the ordering alone.
     def shadow_a_rank(candidate):
+        true_relation = bool(candidate['relations'])
         adjusted = candidate['fair'] + (SHADOW_A_RELATION_TIE_PP / 100
-                                         if candidate['preference'] else 0)
-        return (-adjusted, 0 if candidate['preference'] else 1,
+                                         if true_relation else 0)
+        return (-adjusted, 0 if true_relation else 1,
                 -candidate['fair'], candidate['odd'],
                 str(candidate.get('market_id')))
 
@@ -415,8 +444,8 @@ def judge(candidates, context=None):
                        for group in (1, 2, 3, 4, 5)}
     shadow_a = pick(shadow_by_group)
     # B: combo Over 0,5 PT + Over 0,5 ST, fair >= 48% and odd <= 1.95.
-    # It stays exactly where the visible judge put it (selection or the
-    # reserved alternative); B only records the subset prospectively.
+    # It stays where the visible judge put it (reserved alternative, or
+    # sole-quote main Blu); B only records the subset prospectively.
     shadow_b = next((c for c in sorted(
         (c for c in eligible if is_combo_05(c['spec'])
          and c['fair'] >= SHADOW_B_COMBO_FAIR_MIN
@@ -424,9 +453,117 @@ def judge(candidates, context=None):
         key=lambda c: (-c['fair'], c['odd'], str(c.get('market_id'))))), None)
 
     def shadow_public(candidate):
-        # Level recomputed from relations: a visible STUDIO/OSSERVAZIONE
-        # alternative keeps its own level in the shadow record.
-        return {**_public(candidate), 'level': _level(candidate['relations'])}
+        # Level recomputed from true relations: a visible
+        # STUDIO/OSSERVAZIONE alternative keeps its own level in the
+        # shadow record; the sole-quote combo stays Blu everywhere.
+        level = ('BLU' if candidate.get('combo_sole_blu')
+                 else _level(candidate['relations']))
+        return {**_public(candidate), 'level': level,
+                'probability': candidate.get('fair')}
+
+    # --- Shadow arms 27/12/2026: recording only, versioned, never Gold.
+    # Pool: every binary candidate with verifiable fair/odd, even
+    # outside the visible odds band/margin cap, so the specified fair
+    # ranges (e.g. Over 2,5 FT fair up to 58%) are not truncated by the
+    # visible 1,70 floor. Campo arms need a finite Campo; a contrary
+    # movement veto does not erase the arm, like prospective tags.
+    arm_pool = []
+    seen_pool = set()
+    for candidate in eligible + discarded:
+        if id(candidate) in seen_pool:
+            continue
+        seen_pool.add(id(candidate))
+        if (is_binary(candidate['spec']) and finite(candidate.get('fair'))
+                and 0 < candidate['fair'] < 1
+                and finite(candidate.get('odd')) and candidate['odd'] > 1):
+            arm_pool.append(candidate)
+
+    def _spec_is(candidate, kind, period, side=None, line=None):
+        spec = candidate['spec']
+        return (spec.get('kind') == kind and spec.get('period') == period
+                and (side is None or spec.get('side') == side)
+                and (line is None or spec.get('line') == line))
+
+    def _campo_diff(candidate):
+        campo = candidate.get('campo')
+        return campo - candidate['fair'] if finite(campo) else None
+
+    def _arm_pick(predicate):
+        matches = [c for c in arm_pool if predicate(c)]
+        matches.sort(key=lambda c: (-c['fair'], c['odd'],
+                                    str(c.get('market_id'))))
+        return matches[0] if matches else None
+
+    def _band(candidate, fair_lo, fair_hi, diff_lo, diff_hi,
+              diff_hi_inclusive=True):
+        diff = _campo_diff(candidate)
+        if diff is None or not fair_lo <= candidate['fair'] <= fair_hi:
+            return False
+        return (diff_lo <= diff <= diff_hi if diff_hi_inclusive
+                else diff_lo <= diff < diff_hi)
+
+    gg_context = (context.get('pt_volatility') or {})
+    gg_last8 = {}
+    for side in ('home', 'away'):
+        entry = (gg_context.get(side) or {}).get('gg_pt_last8') or {}
+        gg_last8[side] = {
+            'sample': entry.get('sample') if finite(entry.get('sample')) else None,
+            'frequency': (entry.get('frequency')
+                          if finite(entry.get('frequency')) else None)}
+    gg_frequency_ok = all(
+        gg_last8[side]['sample'] is not None and gg_last8[side]['sample'] >= 4
+        and gg_last8[side]['frequency'] is not None
+        and gg_last8[side]['frequency'] >= 0.5
+        for side in ('home', 'away'))
+
+    arm_defs = [
+        ('over35_ft_campo_forte',
+         'Over 3,5 FT fair 22-38% e Campo-fair +5..+10pp',
+         lambda c: _spec_is(c, 'total', 'ft', 'over', 3.5)
+         and _band(c, .22, .38, .05, .10), None),
+        ('segno1_campo',
+         'Segno 1 FT fair 25-50% e Campo-fair +5..+10pp (mai segno 2)',
+         lambda c: _spec_is(c, 'result', 'ft', '1')
+         and _band(c, .25, .50, .05, .10), None),
+        ('combo_05_stretta',
+         'COMBO Over 0,5 PT + Over 0,5 ST fair 48-55% quota 1,70-1,90',
+         lambda c: is_combo_05(c['spec']) and .48 <= c['fair'] <= .55
+         and 1.70 <= c['odd'] <= 1.90, None),
+        ('over25_ft_campo_0_2',
+         'Over 2,5 FT fair 42-58% e Campo-fair 0..+2pp',
+         lambda c: _spec_is(c, 'total', 'ft', 'over', 2.5)
+         and _band(c, .42, .58, 0.0, .02, diff_hi_inclusive=False), None),
+        ('over25_ft_campo_2_5',
+         'Over 2,5 FT fair 42-58% e Campo-fair +2..+5pp (confronto)',
+         lambda c: _spec_is(c, 'total', 'ft', 'over', 2.5)
+         and _band(c, .42, .58, .02, .05, diff_hi_inclusive=False), None),
+        ('over25_ft_campo_5_10',
+         'Over 2,5 FT fair 42-58% e Campo-fair +5..+10pp',
+         lambda c: _spec_is(c, 'total', 'ft', 'over', 2.5)
+         and _band(c, .42, .58, .05, .10), None),
+        ('over15_pt_campo_10plus',
+         'Tag Over 1,5 PT con Campo-fair >= +10pp',
+         lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
+         and _campo_diff(c) is not None and _campo_diff(c) >= .10, None),
+        ('gg_pt_frequenza_ultime8',
+         'GG PT: entrambe segnano nel PT in >=50% delle ultime 8 '
+         '(entrambe le squadre, campione >=4) e Campo presente',
+         lambda c: _spec_is(c, 'btts', 'ht', 'yes')
+         and finite(c.get('campo')) and gg_frequency_ok,
+         {'gg_pt_last8': gg_last8}),
+    ]
+    shadow_arms = []
+    for arm_id, rule, predicate, extra in arm_defs:
+        chosen = _arm_pick(predicate)
+        diff = _campo_diff(chosen) if chosen else None
+        shadow_arms.append({
+            'arm': arm_id, 'rule': rule, 'version': SHADOW_VERSION,
+            'recording_only': True,
+            'selection': shadow_public(chosen) if chosen else None,
+            'campo_minus_fair_pp': (round(100 * diff, 4)
+                                    if diff is not None else None),
+            **(extra or {}),
+        })
 
     # Old rule in shadow (22/12/2026 B): price+movement promoted to
     # Gold, and to Platinum beside one true relation. Same visible
@@ -449,21 +586,33 @@ def judge(candidates, context=None):
     old_match_level = ('PLATINUM' if 'PLATINUM' in old_levels
                        else 'GOLD' if 'GOLD' in old_levels
                        else 'BLU' if selections else 'NO_BET')
+    old_selections = [old_public(c, _level(c['old_relations']))
+                      for c in selections]
+    # Bug fix 27/12/2026: this compared the visible selections with
+    # themselves, so it was always False. Compare old levels/relations
+    # (selections + alternatives + match level) with the visible ones.
+    def _signature(entries, match_level):
+        return (match_level, [(e.get('market_id'), e.get('level'),
+                                tuple(e.get('relations') or []))
+                               for e in entries])
+    visible_signature = _signature(
+        [_public(c) for c in selections] + [_public(c) for c in alternatives],
+        level)
+    old_signature = _signature(old_selections + old_alternatives,
+                               old_match_level)
     shadow_old = {
         'rule': 'vecchia regola: prezzo+movimento promuove Gold/Platinum',
         'level': old_match_level,
-        'selections': [old_public(c, _level(c['old_relations']))
-                       for c in selections],
+        'selections': old_selections,
         'alternatives': old_alternatives,
-        'differs_from_visible': (
-            [c.get('market_id') for c in selections]
-            != [c.get('market_id') for c in selections]),
+        'differs_from_visible': old_signature != visible_signature,
     }
     shadow = {
         'version': SHADOW_VERSION,
         'recording_only': True,
         'shadow_a': {
-            'rule': 'ordine fair, relazione spareggio entro 2pp',
+            'rule': 'ordine fair, solo relazione vera spareggio entro 2pp '
+                    '(supporto prezzo+movimento senza bonus)',
             'selections': [shadow_public(c) for c in shadow_a],
             'differs_from_visible': ([c.get('market_id') for c in shadow_a]
                                      != [c.get('market_id') for c in selections]),
@@ -477,6 +626,7 @@ def judge(candidates, context=None):
         },
         'tags': sorted({tag for c in eligible for tag in c.get('tags') or []}),
         'shadow_old': shadow_old,
+        'arms': shadow_arms,
     }
     return {
         'policy': POLICY,

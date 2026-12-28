@@ -86,6 +86,37 @@ def quote_monitoring(matrix, as_of, kickoff=None):
 
 
 
+FRESH_WINDOW_HOURS = 3
+
+
+def freshness_counts(day, as_of):
+    """Fresh vs retained analyses beside the scan timestamp (27/12/2026).
+
+    Fresh: multimarket analysis captured within the last 3 hours of
+    the scan (Fast runs every 90 minutes, so one missed cycle still
+    counts fresh; a small clock lead is tolerated). Retained: an
+    older captured analysis kept on the board (started/finished or
+    not refreshed). Missing: no captured analysis at all. Counts
+    only; no selection reads them.
+    """
+    scan = stamp(as_of)
+    fresh = retained = missing = 0
+    for match in day.get('matches', []) or []:
+        captured = stamp((match.get('multimarket') or {}).get('captured_at'))
+        if not scan or not captured:
+            missing += 1
+            continue
+        age_hours = (scan - captured).total_seconds() / 3600
+        if -0.25 <= age_hours <= FRESH_WINDOW_HOURS:
+            fresh += 1
+        else:
+            retained += 1
+    return {'as_of': as_of, 'fresh': fresh, 'retained': retained,
+            'missing': missing, 'total': fresh + retained + missing,
+            'fresh_window_hours': FRESH_WINDOW_HOURS,
+            'basis': 'multimarket.captured_at within 3h of scan'}
+
+
 def complete_day(ns, client, day, as_of):
     """Keep coverage explicit, including fixtures with failed data or no snapshot."""
     schedules = getattr(client, 'fixture_schedules', {})
@@ -170,6 +201,9 @@ def complete_day(ns, client, day, as_of):
         scope['excluded_sample'] = merge_excluded_sample(
             scope.get('excluded_sample'), provider_excluded)
         scope['excluded_provider_fixtures'] = len(provider_excluded)
+        # Totals per reason from the full provider schedule; the
+        # sample above stays bounded at 60 and enforce_day flags the cut.
+        scope['exclusion_provider_reasons'] = dict(drop_reasons)
     day['universal_coverage'] = {'available_fixture_ids': len({str(r.get('fixture', {}).get('id')) for r in rows if fixture_allowed(r)}) if response is not None else None,
         'provider_fixture_rows': len(rows) if response is not None else None,
         'displayed_fixtures': len(day['matches']),
@@ -182,6 +216,7 @@ def complete_day(ns, client, day, as_of):
         'competition_policy': SCOPE_ID,
         'statistics_without_prices_are_retained': True}
     enforce_day(day)
+    day['data_freshness_counts'] = freshness_counts(day, as_of)
 
 
 def build_board(day, as_of, *, previous_matches=None, provisional=False):
@@ -341,6 +376,7 @@ def build_board(day, as_of, *, previous_matches=None, provisional=False):
                                  platinum_policy=platinum_policy, upcoming_fixtures_with_platinum=platinum)
     day.setdefault('multimarket_method', {}).update(model_id=MODEL_ID,
         competition_policy=SCOPE_ID, opportunity_policy=gold_policy)
+    day['data_freshness_counts'] = freshness_counts(day, as_of)
     refresh_exports(day, as_of)
     return day['selection_board']
 

@@ -880,7 +880,11 @@
     const drop=new Set([order[0],order[order.length-1]]);
     retained=paired.filter((r,i)=>!drop.has(i));
    }
-   const coherent=(period,kind)=>retained.length?retained.reduce((n,r)=>n+(period==='st'?r['team_'+kind+'_ft']-r['team_'+kind+'_ht']:r['team_'+kind+'_'+period]),0)/retained.length:null;
+   // Zero from a tiny trimmed sample is not a real 0,00 mean: null
+   // (dash on the card), never an invented zero.
+   const coherent=(period,kind)=>{if(!retained.length)return null;
+    const value=retained.reduce((n,r)=>n+(period==='st'?r['team_'+kind+'_ft']-r['team_'+kind+'_ht']:r['team_'+kind+'_'+period]),0)/retained.length;
+    return value===0&&retained.length<5?null:value;};
    const periodMeans=period=>{
     const rows=history.filter(r=>period==='ft'||r.halftime_available===true)
      .filter(r=>['goals','conceded'].every(k=>Number.isFinite(r['team_'+k+'_'+period])))
@@ -888,9 +892,11 @@
     const profile=profiles['for_'+period]||{};
     const reduction=Number.isFinite(profile.peak_reduction)?profile.peak_reduction:
      Number.isFinite(profile.mean)&&Number.isFinite(profile.without_peak)?profile.mean-profile.without_peak:null;
+    const meanOrNull=(value,sample)=>Number.isFinite(value)&&
+     !(value===0&&sample<5)?value:null;
     return {sample:rows.length,
-     scored:rows.length?rows.reduce((n,r)=>n+r['team_goals_'+period],0)/rows.length:profile.mean,
-     conceded:rows.length?rows.reduce((n,r)=>n+r['team_conceded_'+period],0)/rows.length:profiles['against_'+period]?.mean,
+     scored:meanOrNull(rows.length?rows.reduce((n,r)=>n+r['team_goals_'+period],0)/rows.length:profile.mean,rows.length),
+     conceded:meanOrNull(rows.length?rows.reduce((n,r)=>n+r['team_conceded_'+period],0)/rows.length:profiles['against_'+period]?.mean,rows.length),
      trimmed_scored:coherent(period,'goals'),trimmed_conceded:coherent(period,'conceded'),
      trimmed_sample:retained.length,
      drought:Number.isFinite(profile.drought)?profile.drought:null,
@@ -898,9 +904,12 @@
      peak_reduction:Number.isFinite(reduction)?reduction:null};
    };
    const st=k=>paired.map(r=>r['team_'+k+'_ft']-r['team_'+k+'_ht']);
+   const stMean=k=>{if(!paired.length)return null;
+    const value=st(k).reduce((n,x)=>n+x,0)/paired.length;
+    return value===0&&paired.length<5?null:value;};
    teams[side]={ht:periodMeans('ht'),ft:periodMeans('ft'),st:{sample:paired.length,
-    scored:paired.length?st('goals').reduce((n,x)=>n+x,0)/paired.length:null,
-    conceded:paired.length?st('conceded').reduce((n,x)=>n+x,0)/paired.length:null,
+    scored:stMean('goals'),
+    conceded:stMean('conceded'),
     trimmed_scored:coherent('st','goals'),trimmed_conceded:coherent('st','conceded'),
     trimmed_sample:retained.length}};
   }
@@ -908,7 +917,8 @@
  }
  function goalPanels(m){
   const a=m.multimarket||{},r=a.rates||{},means=observedMeans(a);
-  const rate=(s,p)=>p==='ht'?r[s+'_ht']:Number.isFinite(r[s+'_ft'])&&Number.isFinite(r[s+'_ht'])&&r[s+'_ft']>=r[s+'_ht']?r[s+'_ft']-r[s+'_ht']:null;
+  const rate=(s,p)=>{const value=p==='ht'?r[s+'_ht']:Number.isFinite(r[s+'_ft'])&&Number.isFinite(r[s+'_ht'])&&r[s+'_ft']>r[s+'_ht']?r[s+'_ft']-r[s+'_ht']:null;
+   return Number.isFinite(value)&&value>0?value:null;};
   const head='<thead><tr><th>Tempo</th><th>'+esc(m.fixture?.home||'Casa')+'</th><th>'+esc(m.fixture?.away||'Ospite')+'</th><th>Totale</th></tr></thead>';
   return '<div class="mx-goal-panels"><section class="mx-goal-panel"><h3>Gol attesi <small>λ · stima del modello</small></h3><table>'+head+'<tbody>'+['ht','st'].map(p=>{const home=rate('home',p),away=rate('away',p);return '<tr><th>'+(p==='ht'?'PT':'ST')+'</th><td>'+num(home,2)+'</td><td>'+num(away,2)+'</td><td>'+num(Number.isFinite(home)&&Number.isFinite(away)?home+away:null,2)+'</td></tr>';}).join('')+'</tbody></table><p>Stima media dei gol nel periodo. Può essere sbagliata; non è il risultato esatto previsto.</p></section>'+
    '<section class="mx-goal-panel"><h3>Medie gol <small>Fatti / subiti per gara</small></h3><table><thead><tr><th>Tempo</th><th>'+esc(m.fixture?.home||'Casa')+'</th><th>'+esc(m.fixture?.away||'Ospite')+'</th></tr></thead><tbody>'+['ht','st'].map(p=>'<tr><th>'+(p==='ht'?'PT':'ST')+'</th>'+['home','away'].map(s=>{const v=means?.[s]?.[p]||{};return '<td>'+num(v.scored,2)+' / '+num(v.conceded,2)+'<small>'+num(v.sample,0)+' gare osservate</small></td>';}).join('')+'</tr>').join('')+'</tbody></table><p>PT = primo tempo; ST = secondo tempo. Medie ST da punteggi PT e FT della stessa gara, a 90 minuti. Un dato mancante resta —.</p></section></div>';
@@ -1871,10 +1881,18 @@
  }
 
  function meanValues(means={}){
-  const value=x=>Number.isFinite(x)&&x>=0?x:null;
+  // Impossible/small-sample audit: a trimmed mean needs a real sample
+  // (>=3 retained matches); a zero mean from a sample under 5, or with
+  // no sample proof at all (old payload), shows as dash, never 0,00.
+  const value=(x,sample)=>{if(!Number.isFinite(x)||x<0)return null;
+   if(Number.isFinite(sample)&&sample<3)return null;
+   if(x===0&&(!Number.isFinite(sample)||sample<5))return null;
+   return x;};
   const cross=(period,side,other)=>{
-   const scored=value(means?.[side]?.[period]?.trimmed_scored);
-   const conceded=value(means?.[other]?.[period]?.trimmed_conceded);
+   const scored=value(means?.[side]?.[period]?.trimmed_scored,
+    means?.[side]?.[period]?.trimmed_sample);
+   const conceded=value(means?.[other]?.[period]?.trimmed_conceded,
+    means?.[other]?.[period]?.trimmed_sample);
    return scored!==null&&conceded!==null?(scored+conceded)/2:null;
   };
   return {homePt:cross('ht','home','away'),awayPt:cross('ht','away','home'),
@@ -1918,9 +1936,11 @@
  // same lambda behind Campo probability and the PT Volatilità floor.
  // Market-calibrated V7 lambda stays in detail/simulator, labelled as such.
  function expectedLambda(v7={}){
-  const stats=v7?.statistics||{},sum=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b>=0?a+b:null;
+  // Zero lambda is a missing/small sample, not a real expectation:
+  // null (no lambda line) instead of 0,00. FT must exceed PT.
+  const stats=v7?.statistics||{},sum=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&a>0&&b>0?a+b:null;
   const pt=sum(stats.home_ht,stats.away_ht),ft=sum(stats.home_ft,stats.away_ft);
-  return pt!==null&&ft!==null&&ft>=pt?{pt,ft}:null;
+  return pt!==null&&ft!==null&&ft>pt?{pt,ft}:null;
  }
  function expectedLambdaLine(lambda){
   return lambda?'<p class="mx-expected-lambda">Attesi λ Campo PT <b>'+num(lambda.pt,2)+'</b> · FT <b>'+num(lambda.ft,2)+'</b></p>':'';

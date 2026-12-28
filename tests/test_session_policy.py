@@ -43,7 +43,7 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(old['selections'][0]['level'], 'GOLD')
         self.assertEqual(old['selections'][0]['relations'],
                          ['prezzo_movimento'])
-        self.assertFalse(old['differs_from_visible'])
+        self.assertTrue(old['differs_from_visible'])  # V3: old GOLD vs visible BLU
 
     def test_price_movement_beside_one_true_relation_is_gold_not_platinum(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4,
@@ -213,19 +213,26 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'BLU')
         shadow = r['shadow']
         self.assertTrue(shadow['recording_only'])
-        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261222_V2')
+        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261227_V3')
         self.assertEqual(shadow['shadow_a']['selections'][0]['label'],
                          'Over 1,5 ST')
         self.assertEqual(shadow['shadow_a']['selections'][0]['level'], 'BLU')
         self.assertTrue(shadow['shadow_a']['differs_from_visible'])
-        # Relation within 2pp (and exactly at 2pp): tie-break keeps it.
+        # V3: price+movement support earns no shadow A bonus, even
+        # within 2pp: fair-first still records the higher-fair Blu.
         for fair in (.455, .45):
             r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                          cand(OVER15PT, 'Over 1,5 PT', 2.4, fair,
                               movement_pp=.6, margin_pct=4.0)], {})
             self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
-                             'Over 1,5 PT')
-            self.assertFalse(r['shadow']['shadow_a']['differs_from_visible'])
+                             'Over 1,5 ST')
+            self.assertTrue(r['shadow']['shadow_a']['differs_from_visible'])
+        # A true relation within 2pp keeps the tie-break bonus.
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                     cand(OVER15PT, 'Over 1,5 PT', 2.4, .455)],
+                    {'pt_volatility': PT})
+        self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
+                         'Over 1,5 PT')
 
     def test_shadow_b_combo_thresholds_visible_alternative_unchanged(self):
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}

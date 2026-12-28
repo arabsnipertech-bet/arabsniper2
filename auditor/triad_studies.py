@@ -178,6 +178,18 @@ def session_studies(snapshot, result):
     shadow_a = shadow.get('shadow_a') if isinstance(shadow.get('shadow_a'), dict) else {}
     shadow_b = shadow.get('shadow_b') if isinstance(shadow.get('shadow_b'), dict) else {}
     shadow_old = shadow.get('shadow_old') if isinstance(shadow.get('shadow_old'), dict) else {}
+    # Shadow arms 27/12/2026: versioned recording only. Each fired arm
+    # settles beside the visible picks; an arm that did not fire has
+    # selection None in the board record and settles nothing here.
+    shadow_arms = []
+    for arm in shadow.get('arms') or []:
+        if not isinstance(arm, dict) or not isinstance(arm.get('selection'), dict):
+            continue
+        entry = _session_entry(arm['selection'], result, 'shadow_arm')
+        entry['arm'] = arm.get('arm')
+        entry['arm_version'] = arm.get('version')
+        entry['campo_minus_fair_pp'] = arm.get('campo_minus_fair_pp')
+        shadow_arms.append(entry)
     return {
         'policy': session.get('policy'),
         'level': session.get('level'),
@@ -204,6 +216,8 @@ def session_studies(snapshot, result):
         'shadow_old_alternatives': [_session_entry(p, result, 'shadow_old_alternative')
                                     for p in shadow_old.get('alternatives') or []
                                     if isinstance(p, dict)],
+        'shadow_old_differs': shadow_old.get('differs_from_visible'),
+        'shadow_arms': shadow_arms,
         'discarded_counts': session.get('discarded_counts') or {},
     }
 
@@ -248,11 +262,14 @@ def session_summaries(rows):
         entries = (session['selections'] + session['alternatives']
                    + session.get('shadow_a', []) + session.get('shadow_b', [])
                    + session.get('shadow_old_selections', [])
-                   + session.get('shadow_old_alternatives', []))
+                   + session.get('shadow_old_alternatives', [])
+                   + session.get('shadow_arms', []))
         for entry in entries:
             slot = entry['slot']
             labels = [f'session/{slot}', f"session/{slot}/level/{entry['level']}",
                       f"session/{slot}/relations/{entry['relation_count']}"]
+            if slot == 'shadow_arm' and entry.get('arm'):
+                labels.append(f"session/shadow_arm/{entry['arm']}")
             labels += [f'session/{slot}/relation/{r}' for r in entry['relations']]
             labels += [f'session/{slot}/tag/{t}' for t in entry.get('tags') or []]
             if entry['combo']:

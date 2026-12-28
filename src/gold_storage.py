@@ -181,6 +181,26 @@ def publish(s3,bucket,root, *, checkpoint_only=False, selected_paths=None):
                 if (match.get('gold_scope') or {}).get('allowed') is True
             }
         print('Gold prematch coverage '+json.dumps(prematch_coverage(day), sort_keys=True), flush=True)
+        # Session counts per published day (27/12/2026): levels, shadow
+        # version/arms, combo-main and Gold-without-true-relation
+        # guards, freshness and exclusion totals, so a fresh board can
+        # be verified from the scan log without opening Gold data.
+        try:
+            from noon_board import build_board as _session_board
+            _counts = _session_board([day], now.isoformat(),
+                                     now.isoformat(), None)['counts']
+            print('Gold session counts '+json.dumps({
+                'date': day.get('date'), 'updated_at': day.get('updated_at'),
+                'matches': len(day.get('matches') or []),
+                'session': _counts['session'],
+                'freshness': day.get('data_freshness_counts'),
+                'exclusion_reason_totals': (day.get('gold_scope') or {}).get(
+                    'exclusion_reason_totals'),
+                'excluded_sample_truncated': (day.get('gold_scope') or {}).get(
+                    'excluded_sample_truncated'),
+            }, sort_keys=True), flush=True)
+        except Exception as error:
+            print('Gold session counts deferred: '+type(error).__name__, flush=True)
     shortlists, shadow_reports, reserves = {}, {}, {}
     try:
         from gold_shortlist_publication import CATALOG_FIELD, reports_for_publication

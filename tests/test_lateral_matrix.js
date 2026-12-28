@@ -965,6 +965,14 @@ assert.doesNotMatch(matchMeansBlock,/λ/);
 const lambdaFixture={statistics:{home_ht:.62,away_ht:.48,home_ft:1.55,away_ft:1.10},rates:{home_ht:9,away_ht:9,home_ft:9,away_ft:9}};
 assert(Math.abs(api.expectedLambda(lambdaFixture).pt-1.1)<1e-9&&Math.abs(api.expectedLambda(lambdaFixture).ft-2.65)<1e-9);
 assert.equal(api.expectedLambda({rates:lambdaFixture.rates}),null);
+// Zero lambda / zero trimmed mean from a tiny sample: dash, never 0,00.
+assert.equal(api.expectedLambda({statistics:{home_ht:0,away_ht:0,home_ft:0,away_ft:0}}),null);
+assert.equal(api.expectedLambda({statistics:{home_ht:.6,away_ht:.5,home_ft:.6,away_ft:.5}}),null);
+const zeroMeans={home:{ht:{trimmed_scored:0,trimmed_conceded:0,trimmed_sample:3},st:{trimmed_scored:0,trimmed_conceded:0,trimmed_sample:3},ft:{trimmed_scored:0,trimmed_conceded:0,trimmed_sample:3}},away:{ht:{trimmed_scored:0,trimmed_conceded:0,trimmed_sample:3},st:{trimmed_scored:0,trimmed_conceded:0,trimmed_sample:3},ft:{trimmed_scored:0,trimmed_conceded:0,trimmed_sample:3}}};
+assert.doesNotMatch(api.meansSummary(zeroMeans),/0,00/);
+assert.match(api.meansSummary(zeroMeans),/Media PT<\/b> Casa —/);
+const tinySampleMeans={home:{ht:{trimmed_scored:.8,trimmed_conceded:.4,trimmed_sample:2}},away:{ht:{trimmed_scored:.6,trimmed_conceded:.7,trimmed_sample:2}}};
+assert.match(api.meansSummary(tinySampleMeans),/Media PT<\/b> Casa — · Trasferta —/);
 assert.match(api.matchMeansBlock(meansFixture,{},api.expectedLambda(lambdaFixture)),/Attesi λ Campo PT <b>1,10<\/b> · FT <b>2,65<\/b>/);
 const sanitizedOrigin=api.marketOrigin({spec:{kind:'btts',period:'ft'}},{record:{origin_badge:"Indice GG 90' (λ 3,01)",origin_tooltip:'λ Casa 1,72 · Ospite 1,29. Prob. V7 58,0% → Quota equa 1,72.'}});
 assert.equal(sanitizedOrigin.origin_badge,"Indice GG 90'");

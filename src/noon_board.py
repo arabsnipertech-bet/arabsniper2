@@ -194,6 +194,13 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
                           'shadow_old_blu_selections': 0,
                           'shadow_old_gold_alternatives': 0,
                           'shadow_old_platinum_alternatives': 0,
+                          'shadow_old_differs': 0,
+                          # Shadow arms 27/12/2026, recording only.
+                          'shadow_arms': {},
+                          # Visible-rule guards: combo main only as sole
+                          # sensible quote; Gold needs a true relation.
+                          'combo_05_main_selections': 0,
+                          'gold_without_true_relation': 0,
                           'shadow_versions': {},
                           'tags': {'prezzo_movimento': 0, 'pt_volatilita': 0},
                           'favorita_vulnerabile_fixtures': 0,
@@ -279,6 +286,26 @@ def build_board(days, slot_at, generated_at, commit_sha, *,
                     counts['session']['shadow_b_fixtures'] += 1
                     counts['session']['shadow_b_visible_alternative'] += (
                         shadow_b.get('visible_slot') == 'alternative')
+                counts['session']['shadow_old_differs'] += bool(
+                    shadow_old.get('differs_from_visible'))
+                for arm in shadow.get('arms') or []:
+                    if (isinstance(arm, dict) and arm.get('arm')
+                            and isinstance(arm.get('selection'), dict)):
+                        arms = counts['session']['shadow_arms']
+                        arms[arm['arm']] = arms.get(arm['arm'], 0) + 1
+                for selection in session.get('selections') or []:
+                    if not isinstance(selection, dict):
+                        continue
+                    market_key = str(selection.get('market_id') or '').replace(' ', '')
+                    if 'Over 0,5 PT + Over 0,5 ST' in str(
+                            selection.get('label') or '') or (
+                            'halves_total' in market_key
+                            and '"line":0.5' in market_key
+                            and '"extra":0.5' in market_key):
+                        counts['session']['combo_05_main_selections'] += 1
+                    if (selection.get('level') in ('GOLD', 'PLATINUM')
+                            and not selection.get('relations')):
+                        counts['session']['gold_without_true_relation'] += 1
                 visible = [e for e in (session.get('selections') or [])
                            + (session.get('alternatives') or [])
                            if isinstance(e, dict)]

@@ -30,16 +30,31 @@ def pt_volatility_context(profiles,lambda_pt=None):
     (robust peak_reduction > .15), falling back to mean-without-peak."""
     teams={}
     for side in ('home','away'):
-        prof=((profiles or {}).get(side) or {}).get('for_ht') or {}
+        profile=(profiles or {}).get(side) or {}
+        prof=profile.get('for_ht') or {}
         sample=prof.get('sample'); drought=prof.get('drought')
         reduction=prof.get('peak_reduction')
         if not finite(reduction) and finite(prof.get('mean')) and finite(prof.get('without_peak')):
             reduction=prof['mean']-prof['without_peak']
+        # Shadow arm 27/12/2026 (recording only): in this team's last
+        # 8 matches with a known HT score, how often did BOTH teams
+        # score in the first half. Rows are the sealed history already
+        # supplied for PT Volatilità; no new provider call.
+        paired=[r for r in profile.get('rows') or []
+                if isinstance(r,dict) and r.get('halftime_available') is True
+                and finite(r.get('team_goals_ht'))
+                and finite(r.get('team_conceded_ht'))][:8]
+        gg_frequency=(sum(1 for r in paired
+                          if r['team_goals_ht']>0 and r['team_conceded_ht']>0)
+                      /len(paired) if paired else None)
         teams[side]={'sample':sample if finite(sample) else None,
                      'drought':drought if finite(drought) else None,
                      'peak_reduction':round(reduction,4) if finite(reduction) else None,
                      'peak':bool(finite(sample) and sample>=4 and finite(reduction) and reduction>.15),
-                     'frequency':prof.get('frequency') if finite(prof.get('frequency')) else None}
+                     'frequency':prof.get('frequency') if finite(prof.get('frequency')) else None,
+                     'gg_pt_last8':{'sample':len(paired),
+                                    'frequency':round(gg_frequency,4)
+                                    if gg_frequency is not None else None}}
     available=all(t['sample'] is not None and t['sample']>=4 and t['drought'] is not None for t in teams.values())
     return {'available':available,'lambda_pt':lambda_pt if finite(lambda_pt) else None,'lambda_source':'statistical_rates_normal',
             'home':teams['home'],'away':teams['away'],

@@ -17,9 +17,13 @@ export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261222_V3';
 // B 22/12/2026: prezzo+movimento is support only, never Gold/Platinum
 // alone or as second relation; visible choices unchanged (ordering
 // preference kept), labels honest, old rule recorded in shadow_old.
-// Shadow evidence: A fair-first order, preference tie-break within 2pp;
-// B combo 0,5+0,5 fair>=48% odd<=1.95 (unchanged); tags prospective.
-export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261222_V2';
+// Shadow evidence rev. 27/12/2026: A fair-first order, TRUE relation
+// only tie-break within 2pp (price+movement support earns no bonus, new
+// series version); B combo 0,5+0,5 fair>=48% odd<=1.95, combo never a
+// main selection while another sensible quote exists (reserved
+// alternative, sole-quote main Blu); versioned recording-only arms;
+// tags prospective. No shadow arm ever promotes or shows in Gold.
+export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261227_V3';
 const JOINT=new Set(['halves_total','pt_ft_total','pt_btts_ft_total','both_halves']);
 const REL_LABELS={favorita_vulnerabile:'Favorita in calo, difesa vulnerabile',
  pt_volatilita:'PT Volatilità: digiuno e picco',prezzo_movimento:'Prezzo e movimento coerenti'};
@@ -89,12 +93,16 @@ export function judgeSession(candidates,context={}){
    support.length?'Proposta Blu: '+REL_LABELS[support[0]].toLowerCase()+
     ' (supporto, non Gold)':'Proposta Blu: nessuna relazione provata';
   eligible.push(c);}
+ const isCombo05=c=>c.spec.kind==='halves_total'&&c.spec.side==='over'&&
+  c.spec.line===.5&&c.spec.extra===.5;
  const rank=(a,b)=>(a.preference?0:1)-(b.preference?0:1)||
   b.fair-a.fair||a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id));
  const byGroup={};for(const g of[1,2,3,4,5])byGroup[g]=eligible.filter(c=>c.group===g).sort(rank);
  const pick=(groups,sink=null)=>{const picked=[];
+  const comboSole=eligible.length===1;
   for(const g of[1,2,3,4]){if(picked.length>=3)break;
    for(const c of groups[g]){
+    if(isCombo05(c)&&!comboSole)continue;
     if(sessionCoherent([...picked.map(x=>x.spec),c.spec])){picked.push(c);break;}
     if(sink)sink.push({...c,discard_reason:'incoerente con le selezioni'});}}
   for(const c of groups[5]){
@@ -109,6 +117,8 @@ export function judgeSession(candidates,context={}){
      if(sink)sink.push({...target,discard_reason:'Blu, sostituita da Altre con relazione'});break;}}}
   picked.sort((a,b)=>a.group-b.group);return picked;};
  const selections=pick(byGroup,discarded);
+ for(const c of selections)if(isCombo05(c)){c.combo_sole_blu=true;c.level='BLU';
+  c.reason='Proposta Blu: COMBO Over 0,5 primo tempo + Over 0,5 secondo tempo, unica quota sensata';}
  const chosen=new Set(selections),alternatives=[];
  for(const g of[1,2,3,4,5])for(const c of byGroup[g]){
   if(chosen.has(c))continue;
@@ -145,32 +155,88 @@ export function judgeSession(candidates,context={}){
  let noBet=null;
  if(level==='NO_BET')
   noBet='NO BET: nessuna quota binaria sensata in fascia 1,70–5,00 con fair verificabile e aggio in soglia';
- const shadowRank=(a,b)=>{const adj=c=>c.fair+(c.preference?.02:0);
-  return adj(b)-adj(a)||(a.preference?0:1)-(b.preference?0:1)||
+ const shadowRank=(a,b)=>{const adj=c=>c.fair+(c.relations.length?.02:0);
+  return adj(b)-adj(a)||(a.relations.length?0:1)-(b.relations.length?0:1)||
    b.fair-a.fair||a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id));};
  const shadowByGroup={};for(const g of[1,2,3,4,5])
   shadowByGroup[g]=eligible.filter(c=>c.group===g).sort(shadowRank);
  const shadowA=pick(shadowByGroup);
- const isCombo05=c=>c.spec.kind==='halves_total'&&c.spec.side==='over'&&
-  c.spec.line===.5&&c.spec.extra===.5;
  const shadowB=eligible.filter(c=>isCombo05(c)&&c.fair>=.48&&c.odd<=1.95)
   .sort((a,b)=>b.fair-a.fair||a.odd-b.odd||
    String(a.market_id).localeCompare(String(b.market_id)))[0]||null;
- const shadowPub=c=>({...pub(c),
-  level:new Set(c.relations).size>=2?'PLATINUM':c.relations.length?'GOLD':'BLU'});
+ const shadowPub=c=>({...pub(c),probability:c.fair,
+  level:c.combo_sole_blu?'BLU':new Set(c.relations||[]).size>=2?'PLATINUM':
+   (c.relations||[]).length?'GOLD':'BLU'});
+ // Shadow arms 27/12/2026: recording only, versioned, never Gold.
+ // Pool: every binary candidate with verifiable fair/odd, even outside
+ // the visible odds band/margin cap (parity with session_policy.py).
+ const armPool=[...new Set([...eligible,...discarded])].filter(c=>{
+  c.relations=c.relations||[];c.support=c.support||[];c.tags=c.tags||[];
+  return sessionBinary(c.spec)&&Number.isFinite(c.fair)&&c.fair>0&&c.fair<1&&
+   Number.isFinite(c.odd)&&c.odd>1;});
+ const specIs=(c,kind,period,side=null,line=null)=>c.spec.kind===kind&&
+  c.spec.period===period&&(side===null||c.spec.side===side)&&
+  (line===null||c.spec.line===line);
+ const campoDiff=c=>Number.isFinite(c.campo)?c.campo-c.fair:null;
+ const armPick=pred=>armPool.filter(pred).sort((a,b)=>b.fair-a.fair||
+  a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id)))[0]||null;
+ const band=(c,fairLo,fairHi,diffLo,diffHi,inclusive=true)=>{
+  const diff=campoDiff(c);
+  return diff!==null&&c.fair>=fairLo&&c.fair<=fairHi&&diff>=diffLo&&
+   (inclusive?diff<=diffHi:diff<diffHi);};
+ const ggLast8={};
+ for(const side of['home','away']){
+  const entry=context.pt_volatility?.[side]?.gg_pt_last8||{};
+  ggLast8[side]={sample:Number.isFinite(entry.sample)?entry.sample:null,
+   frequency:Number.isFinite(entry.frequency)?entry.frequency:null};}
+ const ggFrequencyOk=['home','away'].every(side=>
+  ggLast8[side].sample!==null&&ggLast8[side].sample>=4&&
+  ggLast8[side].frequency!==null&&ggLast8[side].frequency>=.5);
+ const armDefs=[
+  ['over35_ft_campo_forte','Over 3,5 FT fair 22-38% e Campo-fair +5..+10pp',
+   c=>specIs(c,'total','ft','over',3.5)&&band(c,.22,.38,.05,.10),null],
+  ['segno1_campo','Segno 1 FT fair 25-50% e Campo-fair +5..+10pp (mai segno 2)',
+   c=>specIs(c,'result','ft','1')&&band(c,.25,.50,.05,.10),null],
+  ['combo_05_stretta','COMBO Over 0,5 PT + Over 0,5 ST fair 48-55% quota 1,70-1,90',
+   c=>isCombo05(c)&&c.fair>=.48&&c.fair<=.55&&c.odd>=1.70&&c.odd<=1.90,null],
+  ['over25_ft_campo_0_2','Over 2,5 FT fair 42-58% e Campo-fair 0..+2pp',
+   c=>specIs(c,'total','ft','over',2.5)&&band(c,.42,.58,0,.02,false),null],
+  ['over25_ft_campo_2_5','Over 2,5 FT fair 42-58% e Campo-fair +2..+5pp (confronto)',
+   c=>specIs(c,'total','ft','over',2.5)&&band(c,.42,.58,.02,.05,false),null],
+  ['over25_ft_campo_5_10','Over 2,5 FT fair 42-58% e Campo-fair +5..+10pp',
+   c=>specIs(c,'total','ft','over',2.5)&&band(c,.42,.58,.05,.10),null],
+  ['over15_pt_campo_10plus','Tag Over 1,5 PT con Campo-fair >= +10pp',
+   c=>specIs(c,'total','ht','over',1.5)&&campoDiff(c)!==null&&campoDiff(c)>=.10,null],
+  ['gg_pt_frequenza_ultime8',
+   'GG PT: entrambe segnano nel PT in >=50% delle ultime 8 (entrambe le squadre, campione >=4) e Campo presente',
+   c=>specIs(c,'btts','ht','yes')&&Number.isFinite(c.campo)&&ggFrequencyOk,
+   {gg_pt_last8:ggLast8}]];
+ const shadowArms=armDefs.map(([arm,rule,pred,extra])=>{
+  const chosen=armPick(pred),diff=chosen?campoDiff(chosen):null;
+  return{arm,rule,version:SESSION_SHADOW_VERSION,recording_only:true,
+   selection:chosen?shadowPub(chosen):null,
+   campo_minus_fair_pp:diff===null?null:Math.round(100*diff*10000)/10000,
+   ...(extra||{})};});
  const oldLevel=c=>new Set(c.old_relations).size>=2?'PLATINUM':
   c.old_relations.length?'GOLD':'BLU';
  const oldPub=(c,level)=>({...pub(c),level,relations:[...c.old_relations]});
  let oldWeak=0;const oldAlts=alts.map(c=>c.old_relations.length?
   oldPub(c,oldLevel(c)):oldPub(c,++oldWeak===1?'STUDIO':'OSSERVAZIONE'));
  const oldLevels=selections.map(oldLevel);
+ const oldMatchLevel=oldLevels.includes('PLATINUM')?'PLATINUM':
+  oldLevels.includes('GOLD')?'GOLD':selections.length?'BLU':'NO_BET';
+ const oldSelections=selections.map(c=>oldPub(c,oldLevel(c)));
+ // Bug fix 27/12/2026: was hardcoded false. Compare old
+ // levels/relations (selections + alternatives + match level) with
+ // the visible ones.
+ const signature=(entries,matchLevel)=>JSON.stringify([matchLevel,
+  entries.map(e=>[e.market_id,e.level,e.relations||[]])]);
  const shadowOld={rule:'vecchia regola: prezzo+movimento promuove Gold/Platinum',
-  level:oldLevels.includes('PLATINUM')?'PLATINUM':oldLevels.includes('GOLD')?'GOLD':
-   selections.length?'BLU':'NO_BET',
-  selections:selections.map(c=>oldPub(c,oldLevel(c))),alternatives:oldAlts,
-  differs_from_visible:false};
+  level:oldMatchLevel,selections:oldSelections,alternatives:oldAlts,
+  differs_from_visible:signature(oldSelections.concat(oldAlts),oldMatchLevel)!==
+   signature(selections.map(pub).concat(alts.map(pub)),level)};
  const shadow={version:SESSION_SHADOW_VERSION,recording_only:true,
-  shadow_a:{rule:'ordine fair, relazione spareggio entro 2pp',
+  shadow_a:{rule:'ordine fair, solo relazione vera spareggio entro 2pp (supporto prezzo+movimento senza bonus)',
    selections:shadowA.map(shadowPub),
    differs_from_visible:JSON.stringify(shadowA.map(c=>c.market_id))!==
     JSON.stringify(selections.map(c=>c.market_id))},
@@ -178,7 +244,8 @@ export function judgeSession(candidates,context={}){
    selection:shadowB?shadowPub(shadowB):null,
    visible_slot:selections.includes(shadowB)?'selection':
     alts.includes(shadowB)?'alternative':null},
-  tags:[...new Set(eligible.flatMap(c=>c.tags||[]))].sort(),shadow_old:shadowOld};
+  tags:[...new Set(eligible.flatMap(c=>c.tags||[]))].sort(),
+  shadow_old:shadowOld,arms:shadowArms};
  return{policy:SESSION_POLICY,shadow,level,promoted:level==='GOLD'||level==='PLATINUM',
   selections:selections.map(pub),
   alternatives:alts.map(pub),no_bet_reason:noBet,discarded_counts:counts,
