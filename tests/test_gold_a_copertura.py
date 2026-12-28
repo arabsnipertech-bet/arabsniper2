@@ -196,12 +196,21 @@ class NightRetryRoutes(unittest.TestCase):
             guard.record_completion(source, f'{today[0]}T02:20:00+01:00',
                                     f'{today[0]}T03:00:00+01:00')
             store = Store(source)
-            with redirect_stdout(io.StringIO()):
+            # Fixed midday clock: fixture completes 03:00 today, so the
+            # test must not depend on the wall time it runs at.
+            from datetime import datetime as _dt
+            class FixedDatetime(_dt):
+                @classmethod
+                def now(cls, tz=None):
+                    return _dt.fromisoformat(f'{today[0]}T12:00:00+01:00')
+            with redirect_stdout(io.StringIO()), \
+                    patch.object(guard, 'datetime', FixedDatetime):
                 self.assertEqual(gs.restore_night(store, 'test', target),
                                  'already_complete')
             # Marker materialized for the workflow guard; archive not restored.
             self.assertTrue((target / guard.MARKER).exists())
-            self.assertTrue(guard.completed_today(target))
+            with patch.object(guard, 'datetime', FixedDatetime):
+                self.assertTrue(guard.completed_today(target))
             self.assertFalse((target / 'data/arab_quote_extra_archive.json').exists())
 
     def test_restore_night_retries_whole_restore_once(self):
