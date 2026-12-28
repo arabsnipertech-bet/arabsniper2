@@ -53,7 +53,7 @@ researchPayload.matches[1].multimarket.markets.push({...market('over15_ht',2.2),
 const researchContext={...context,currentPayload:researchPayload,Map,
  document:{getElementById:()=>host}};
 vm.createContext(researchContext);
-vm.runInContext(html.slice(html.indexOf('    const RESEARCH_MARKET_OPTIONS ='),html.indexOf('    let activeRankingMarket =')),researchContext);
+vm.runInContext(html.slice(html.indexOf('    function formatPositive2('),html.indexOf('    let activeRankingMarket =')),researchContext);
 vm.runInContext('renderMatchResearch(currentPayload)',researchContext);
 assert(host.innerHTML.indexOf('Match earlier &lt;script&gt;')<host.innerHTML.indexOf('Match later &lt;script&gt;'));
 assert(!host.innerHTML.includes('Match started'));
