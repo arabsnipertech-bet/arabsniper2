@@ -274,7 +274,8 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
     paths['session']=session_policy.judge(cands,{
         'fav_vulnerable':fav_vulnerable,
         'favorite_movement_pp':favorite_movement,
-        'pt_volatility':field.get('pt_volatility')})
+        'pt_volatility':field.get('pt_volatility'),
+        'field_verdict':field.get('verdict')})
     result = {}
     for role, choice in zip(options, board):
         if choice:

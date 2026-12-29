@@ -37,9 +37,15 @@ relations. Relations are defined in advance and only these two promote:
   preference either: support hid the higher-fair opposite side
   (Under 2,5 46% main over Over 2,5 51% alternative, Melbourne
   29/12) and let group-5 markets replace higher-priority groups.
-  Only a true relation prefers inside a group; a strong contrary
-  movement ranks last inside its group instead of staying main
-  (Over 1,5 ST contrary hid Over 1,5 PT on a high-PT-rhythm match).
+  Only a true relation prefers inside a group. Ordering is a bounded
+  coherence score, revised 29/12 after the real Melbourne board:
+  fair + 10pp for a true relation + 5pp for a PT goal market when the
+  field reading is RITMO_PT_ALTO - contrary movement capped at 10pp.
+  Contrary movement therefore penalises without exiling a sensible
+  35-46% choice behind a 23% long shot (Over 1,5 PT 35%/-2,4pp and
+  Over 1,5 ST 46% contrary both lost to Over 2,5 ST 23%/-0,6pp when
+  vetoed ranked absolutely last). Bonuses order only: they never
+  create a relation, Gold level or automatic-multiple entry.
   The old
   rule (price+movement promotes) is recorded in shadow for the Boxing
   Day comparison and is never shown as Gold.
@@ -81,7 +87,7 @@ This module is the single judge: Fast (Python) and the proximity Worker
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20261222_V3'
+POLICY = 'SESSIONE_GIORNALIERA_20261229_V4'
 SHADOW_VERSION = 'SHADOW_EVIDENZA_20261227_V3'
 SHADOW_A_RELATION_TIE_PP = 2.0
 SHADOW_B_COMBO_FAIR_MIN = 0.48
@@ -94,6 +100,9 @@ MARGIN_MAX_PCT = 8.0
 COMBO_05_MARGIN_MAX_PCT = 10.5
 MOVEMENT_MIN_PP = 0.5
 MOVEMENT_VETO_PP = -1.0
+RELATION_ORDER_BONUS_PP = 10.0
+PT_RHYTHM_ORDER_BONUS_PP = 5.0
+CONTRARY_ORDER_PENALTY_CAP_PP = 10.0
 FAVORITE_DROP_MIN_PP = 1.0
 JOINT_KINDS = {'halves_total', 'pt_ft_total', 'pt_btts_ft_total', 'both_halves'}
 RELATION_LABELS = {
@@ -292,6 +301,17 @@ def judge(candidates, context=None):
         # Price+movement support is a label/tag, never precedence.
         candidate['preference'] = bool(relation_ids)
         candidate['vetoed'] = vetoed
+        # Bounded coherence score for ordering inside a group only.
+        score_pp = 100 * fair
+        if relation_ids:
+            score_pp += RELATION_ORDER_BONUS_PP
+        if (context.get('field_verdict') == 'RITMO_PT_ALTO'
+                and spec.get('period') == 'ht' and _goal_market(spec)):
+            score_pp += PT_RHYTHM_ORDER_BONUS_PP
+        movement = candidate.get('movement_pp')
+        if finite(movement) and movement < 0:
+            score_pp -= min(-movement, CONTRARY_ORDER_PENALTY_CAP_PP)
+        candidate['order_score_pp'] = score_pp
         candidate['level'] = _level(relation_ids)
         candidate['probability'] = fair
         if vetoed:
@@ -308,9 +328,12 @@ def judge(candidates, context=None):
         eligible.append(candidate)
 
     def rank(candidate):
-        # Inside a group: contrary movement last, true relation first,
-        # then fair probability.
-        return (1 if candidate.get('vetoed') else 0,
+        # Inside a group: bounded coherence score first (fair, true
+        # relation / PT-rhythm ordering bonuses, capped contrary
+        # penalty), then fair probability. A veto still blocks every
+        # promotion; it no longer exiles a sensible choice behind a
+        # low-probability long shot.
+        return (-candidate['order_score_pp'],
                 0 if candidate['preference'] else 1, -candidate['fair'],
                 candidate['odd'], str(candidate.get('market_id')))
 
@@ -349,7 +372,8 @@ def judge(candidates, context=None):
             elif weak:
                 target = weak[-1]
                 rest = [c for c in picked if c is not target]
-                if coherent([c['spec'] for c in rest] + [candidate['spec']]):
+                if (candidate['order_score_pp'] > target['order_score_pp']
+                        and coherent([c['spec'] for c in rest] + [candidate['spec']])):
                     picked[picked.index(target)] = candidate
                     if sink is not None:
                         sink.append({**target, 'discard_reason':
@@ -381,7 +405,7 @@ def judge(candidates, context=None):
             if coherent([c['spec'] for c in rest] + [candidate['spec']]):
                 alternatives.append(candidate)
                 break
-    alternatives.sort(key=lambda c: (1 if c.get('vetoed') else 0,
+    alternatives.sort(key=lambda c: (-c['order_score_pp'],
                                      0 if c['preference'] else 1,
                                      c['group'], -c['fair']))
     alternatives = alternatives[:3]

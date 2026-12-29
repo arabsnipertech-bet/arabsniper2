@@ -292,27 +292,64 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['shadow']['tags'], ['pt_volatilita'])
 
     def test_melbourne_coherence_20261229(self):
-        # Ritmo PT alto, media PT 1,42: Over 1,5 ST contrary movement
-        # must not hide Over 1,5 PT; Under 2,5 support 46% must not
-        # beat Over 2,5 51% nor replace the 1X2 slot.
+        # Real board 29/12 07:24, Melbourne Victory-Wellington:
+        # Over 1,5 PT 2,68 fair 35,1% movement -2,39pp, Over 1,5 ST
+        # 2,05 fair 46,1% contrary, Over 2,5 ST 4,10 fair 23,1%
+        # movement -0,59pp. Absolute veto-last made the 23% long shot
+        # main and hid PT entirely; bounded penalty must not.
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        over25st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 2.5}
         ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
         res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        res2 = {'kind': 'result', 'period': 'ft', 'side': '2'}
+        combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                 'line': .5, 'extra': .5}
         over25 = {'kind': 'total', 'period': 'ft', 'side': 'over', 'line': 2.5}
         under25 = {'kind': 'total', 'period': 'ft', 'side': 'under', 'line': 2.5}
         r = S.judge([
-            cand(OVER15PT, 'Over 1,5 PT', 2.80, .34),
-            cand(over15st, 'Over 1,5 ST', 2.05, .46, movement_pp=-1.5),
-            cand(ggst, 'GG ST', 3.00, .31),
-            cand(res1, '1 FT', 2.39, .40),
-            cand(over25, 'Over 2,5 FT', 1.87, .51),
+            cand(OVER15PT, 'Over 1,5 PT', 2.68, .3511,
+                 movement_pp=-2.391, margin_pct=6.279),
+            cand(over15st, 'Over 1,5 ST', 2.05, .4605,
+                 movement_pp=-1.17, margin_pct=5.923),
+            cand(over25st, 'Over 2,5 ST', 4.10, .2308,
+                 movement_pp=-.587, margin_pct=5.691),
+            cand(ggst, 'GG ST', 3.00, .3119, margin_pct=6.863),
+            cand(res1, '1 FT', 2.41, .4028,
+                 movement_pp=-.719, margin_pct=3.015),
+            cand(res2, '2 FT', 3.03, .3187,
+                 movement_pp=.364, margin_pct=3.568),
+            cand(combo, 'Over 0,5 PT + Over 0,5 ST', 1.70, .5491,
+                 movement_pp=None, margin_pct=7.133),
+            cand(over25, 'Over 2,5 FT', 1.87, .5130, margin_pct=4.237),
             cand(under25, 'Under 2,5 FT', 2.10, .46,
-                 movement_pp=.8, margin_pct=4.0)], {})
+                 movement_pp=.8, margin_pct=4.0)],
+            {'field_verdict': 'RITMO_PT_ALTO'})
         labels = [x['label'] for x in r['selections']]
-        self.assertEqual(labels, ['Over 1,5 PT', 'GG ST', '1 FT'])
+        self.assertEqual(labels, ['Over 1,5 ST', 'GG ST', '1 FT'])
         alt_labels = [x['label'] for x in r['alternatives']]
-        self.assertIn('Over 2,5 FT', alt_labels)
+        self.assertIn('Over 1,5 PT', alt_labels)
+        self.assertNotIn('Over 2,5 ST', labels + alt_labels)
         self.assertNotIn('Under 2,5 FT', labels)
+        # PT-rhythm ordering bonus is coherence only, never a relation.
+        pt_alt = [x for x in r['alternatives']
+                  if x['label'] == 'Over 1,5 PT'][0]
+        self.assertEqual(pt_alt['relations'], [])
+        self.assertNotIn(pt_alt['level'], ('GOLD', 'PLATINUM'))
+
+    def test_low_relation_does_not_replace_sensible_blu(self):
+        # Bounded relation bonus: a 23% group-5 relation must not
+        # replace a sensible 46% Blu main selection.
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        under = {'kind': 'total', 'period': 'ft', 'side': 'over', 'line': 3.5}
+        ctx = {'fav_vulnerable': True, 'favorite_movement_pp': 1.4}
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 2.05, .46),
+                     cand(ggst, 'GG ST', 3.00, .31),
+                     cand(res1, '1 FT', 2.41, .40),
+                     cand(under, 'Over 3,5 FT', 4.10, .23)], ctx)
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 ST', 'GG ST', '1 FT'])
 
     def test_probability_is_fair(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)], {})
