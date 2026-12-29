@@ -13,12 +13,14 @@ function inBand(q){
 }
 
 // Sessione giornaliera judge: exact parity with src/session_policy.py.
-export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261222_V3';
+export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261229_V4';
 // B 22/12/2026: prezzo+movimento is support only, never Gold/Platinum
 // alone or as second relation; labels honest, old rule in shadow_old.
 // 29/12/2026: support is not ordering precedence either (Under 46%
 // hid Over 51%); only a true relation prefers, contrary movement
-// ranks last in its group (Over ST contrary hid Over PT).
+// Bounded coherence score 29/12: fair +10pp true relation +5pp PT
+// goal market on RITMO_PT_ALTO - contrary movement capped 10pp.
+// Veto blocks promotion, never exiles 35-46% behind a 23% long shot.
 // Shadow evidence rev. 27/12/2026: A fair-first order, TRUE relation
 // only tie-break within 2pp (price+movement support earns no bonus, new
 // series version); B combo 0,5+0,5 fair>=48% odd<=1.95, combo never a
@@ -87,6 +89,9 @@ export function judgeSession(candidates,context={}){
   const[rels,vetoed,tags,support,oldRels]=sessionRelations(c,context);c.tags=tags;
   c.relations=rels;c.support=support;c.old_relations=oldRels;
   c.preference=rels.length>0;c.vetoed=vetoed;
+  c.order_score_pp=100*c.fair+(rels.length?10:0)+
+   (context.field_verdict==='RITMO_PT_ALTO'&&c.spec.period==='ht'&&goalMarket(c.spec)?5:0)-
+   (Number.isFinite(c.movement_pp)&&c.movement_pp<0?Math.min(-c.movement_pp,10):0);
   c.level=new Set(rels).size>=2?'PLATINUM':rels.length?'GOLD':'BLU';
   c.probability=c.fair;
   c.reason=vetoed?'Movimento contrario forte · proposta Blu':rels.length?
@@ -97,7 +102,7 @@ export function judgeSession(candidates,context={}){
   eligible.push(c);}
  const isCombo05=c=>c.spec.kind==='halves_total'&&c.spec.side==='over'&&
   c.spec.line===.5&&c.spec.extra===.5;
- const rank=(a,b)=>(a.vetoed?1:0)-(b.vetoed?1:0)||
+ const rank=(a,b)=>b.order_score_pp-a.order_score_pp||
   (a.preference?0:1)-(b.preference?0:1)||
   b.fair-a.fair||a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id));
  const byGroup={};for(const g of[1,2,3,4,5])byGroup[g]=eligible.filter(c=>c.group===g).sort(rank);
@@ -115,7 +120,8 @@ export function judgeSession(candidates,context={}){
     if(sessionCoherent([...picked.map(x=>x.spec),c.spec])){picked.push(c);break;}
    }else if(weak.length){const target=weak[weak.length-1];
     const rest=picked.filter(x=>x!==target);
-    if(sessionCoherent([...rest.map(x=>x.spec),c.spec])){
+    if(c.order_score_pp>target.order_score_pp&&
+     sessionCoherent([...rest.map(x=>x.spec),c.spec])){
      picked[picked.indexOf(target)]=c;
      if(sink)sink.push({...target,discard_reason:'Blu, sostituita da Altre con relazione'});break;}}}
   picked.sort((a,b)=>a.group-b.group);return picked;};
@@ -127,7 +133,7 @@ export function judgeSession(candidates,context={}){
   if(chosen.has(c))continue;
   const rest=selections.filter(x=>x.group!==g);
   if(sessionCoherent([...rest.map(x=>x.spec),c.spec])){alternatives.push(c);break;}}
- alternatives.sort((a,b)=>(a.vetoed?1:0)-(b.vetoed?1:0)||
+ alternatives.sort((a,b)=>b.order_score_pp-a.order_score_pp||
   (a.preference?0:1)-(b.preference?0:1)||a.group-b.group||b.fair-a.fair);
  const alts=alternatives.slice(0,3);
  for(const c of byGroup[4]){
@@ -262,7 +268,8 @@ export function sessionFromChoices(g,choices){
    reversal:!!q.trend?.reversal,campo:Number.isFinite(q.field)?q.field:null})),
   {fav_vulnerable:!!(g.fav_vulnerable||choices.some(q=>q.steam)),
    favorite_movement_pp:fav&&Number.isFinite(fav.delta)?fav.delta*100:null,
-   pt_volatility:g.pt_volatility||choices.find(q=>q.pt_volatility)?.pt_volatility||null});}
+   pt_volatility:g.pt_volatility||choices.find(q=>q.pt_volatility)?.pt_volatility||null,
+   field_verdict:g.field_verdict||null});}
 
 export function decide(g,choices,old,at,slot){
  const prev=old?.current||g.initial, pool=[];

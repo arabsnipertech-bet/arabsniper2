@@ -208,10 +208,23 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   {pt_volatility:pt});
  assert.deepEqual(r.selections[0].tags,['pt_volatilita']);
  assert.deepEqual(r.selections[0].relations,[]);assert.equal(r.level,'BLU');
+ // Real Melbourne 29/12: contrary 46%/35% must not lose to 23%.
+ const over25St={kind:'total',period:'sh',side:'over',line:2.5};
+ r=judgeSession([cand(over,'Over 1,5 PT',2.68,.3511,{movement_pp:-2.391,margin_pct:6.279}),
+  cand(overSt,'Over 1,5 ST',2.05,.4605,{movement_pp:-1.17,margin_pct:5.923}),
+  cand(over25St,'Over 2,5 ST',4.1,.2308,{movement_pp:-.587,margin_pct:5.691}),
+  cand(ggSt,'GG ST',3,.3119,{margin_pct:6.863}),
+  cand(res1,'1 FT',2.41,.4028,{movement_pp:-.719,margin_pct:3.015}),
+  cand(res2,'2 FT',3.03,.3187,{movement_pp:.364,margin_pct:3.568}),
+  cand(combo,'Over 0,5 PT + Over 0,5 ST',1.7,.5491,{movement_pp:null,margin_pct:7.133})],
+  {field_verdict:'RITMO_PT_ALTO'});
+ assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST','GG ST','1 FT']);
+ assert.ok(r.alternatives.some(x=>x.label==='Over 1,5 PT'));
+ assert.ok(![...r.selections,...r.alternatives].some(x=>x.label==='Over 2,5 ST'));
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);
- assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261222_V3');
+ assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261229_V4');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};

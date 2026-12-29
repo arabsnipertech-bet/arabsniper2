@@ -131,7 +131,8 @@ def proximity_watch(matches, now):
                                bet=q.get('bet_id'),
                                probability=prob if isinstance(prob, (int, float)) and 0 < prob < 1 else None,
                                label=rec.get('label') or key, session_watch=True))
-        pt_context=((v.get('decision_paths') or {}).get('field') or {}).get('pt_volatility')
+        field_context=(v.get('decision_paths') or {}).get('field') or {}
+        pt_context=field_context.get('pt_volatility')
         session=(v.get('decision_paths') or {}).get('session') or {}
         priority = priority or session.get('level') in ('GOLD', 'PLATINUM')
         fav_vulnerable=any(
@@ -153,6 +154,7 @@ def proximity_watch(matches, now):
             result[fid] = dict(kickoff=f['kickoff'], priority=priority, prices=prices,
                                favorite_gap=bool((v.get('decision_paths') or {}).get('favorite_gap')),
                                fav_vulnerable=bool(fav_vulnerable), pt_volatility=pt_context,
+                               field_verdict=field_context.get('verdict'),
                                session_level=session.get('level'),
                                initial=initial, captured=v.get('captured_at'), version=2)
     return result
