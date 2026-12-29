@@ -125,13 +125,13 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  r=judgeSession([cand(gg,'GG PT',4.5,.2),cand(res2,'2 FT',3.5,.25)],ctx);
  assert.equal(r.selections[0].level,'GOLD');
  assert.equal(r.selections.find(x=>x.label==='2 FT').level,'BLU');
- // Group 5 (Under FT) with support replaces a weak slot (preference
- // unchanged, label Blu); without support it fills an empty slot.
+ // Group 5 (Under FT) with support does NOT replace a higher
+ // priority slot (29/12); alone it fills an empty slot as Blu.
  const under={kind:'total',period:'ft',side:'under',line:2.5};
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),cand(gg,'GG PT',4.5,.2),
   cand(res2,'2 FT',3.5,.25),cand(under,'Under 2,5 FT',2.5,.38,{movement_pp:.8,margin_pct:4})],{});
  assert.equal(r.level,'BLU');
- assert.ok(r.selections.some(x=>x.label==='Under 2,5 FT'));
+ assert.ok(!r.selections.some(x=>x.label==='Under 2,5 FT'));
  r=judgeSession([cand(under,'Under 2,5 FT',2.5,.38)],{});
  assert.equal(r.level,'BLU');assert.equal(r.selections[0].label,'Under 2,5 FT');
  // Non-binary and out-of-band quotes are discarded with a reason.
@@ -143,17 +143,18 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // fair>=48% odd<=1.95, tags prospective. Visible unchanged, no promotion.
  r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),
   cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:.6,margin_pct:4})],{});
- assert.equal(r.selections[0].label,'Over 1,5 PT');assert.equal(r.level,'BLU');
+ // 29/12: support is not precedence, visible fair-first agrees with A.
+ assert.equal(r.selections[0].label,'Over 1,5 ST');assert.equal(r.level,'BLU');
  assert.equal(r.shadow.recording_only,true);
  assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261227_V3');
  assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
- assert.equal(r.shadow.shadow_a.differs_from_visible,true);
- assert.deepEqual(r.selections[0].tags,['prezzo_movimento']);
+ assert.equal(r.shadow.shadow_a.differs_from_visible,false);
+ assert.deepEqual(r.alternatives[0].tags,['prezzo_movimento']);
  // Support within 2pp earns no shadow A bonus since 27/12.
  r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),
   cand(over,'Over 1,5 PT',2.4,.45,{movement_pp:.6,margin_pct:4})],{});
  assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
- assert.equal(r.shadow.shadow_a.differs_from_visible,true);
+ assert.equal(r.shadow.shadow_a.differs_from_visible,false);
  assert.equal(r.shadow.shadow_old.differs_from_visible,true);
  // A true relation within 2pp still keeps the shadow A tie-break.
  r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),

@@ -15,8 +15,10 @@ function inBand(q){
 // Sessione giornaliera judge: exact parity with src/session_policy.py.
 export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261222_V3';
 // B 22/12/2026: prezzo+movimento is support only, never Gold/Platinum
-// alone or as second relation; visible choices unchanged (ordering
-// preference kept), labels honest, old rule recorded in shadow_old.
+// alone or as second relation; labels honest, old rule in shadow_old.
+// 29/12/2026: support is not ordering precedence either (Under 46%
+// hid Over 51%); only a true relation prefers, contrary movement
+// ranks last in its group (Over ST contrary hid Over PT).
 // Shadow evidence rev. 27/12/2026: A fair-first order, TRUE relation
 // only tie-break within 2pp (price+movement support earns no bonus, new
 // series version); B combo 0,5+0,5 fair>=48% odd<=1.95, combo never a
@@ -84,7 +86,7 @@ export function judgeSession(candidates,context={}){
   if(reason){discarded.push({...c,discard_reason:reason});continue;}
   const[rels,vetoed,tags,support,oldRels]=sessionRelations(c,context);c.tags=tags;
   c.relations=rels;c.support=support;c.old_relations=oldRels;
-  c.preference=oldRels.length>0;
+  c.preference=rels.length>0;c.vetoed=vetoed;
   c.level=new Set(rels).size>=2?'PLATINUM':rels.length?'GOLD':'BLU';
   c.probability=c.fair;
   c.reason=vetoed?'Movimento contrario forte · proposta Blu':rels.length?
@@ -95,7 +97,8 @@ export function judgeSession(candidates,context={}){
   eligible.push(c);}
  const isCombo05=c=>c.spec.kind==='halves_total'&&c.spec.side==='over'&&
   c.spec.line===.5&&c.spec.extra===.5;
- const rank=(a,b)=>(a.preference?0:1)-(b.preference?0:1)||
+ const rank=(a,b)=>(a.vetoed?1:0)-(b.vetoed?1:0)||
+  (a.preference?0:1)-(b.preference?0:1)||
   b.fair-a.fair||a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id));
  const byGroup={};for(const g of[1,2,3,4,5])byGroup[g]=eligible.filter(c=>c.group===g).sort(rank);
  const pick=(groups,sink=null)=>{const picked=[];
@@ -124,8 +127,8 @@ export function judgeSession(candidates,context={}){
   if(chosen.has(c))continue;
   const rest=selections.filter(x=>x.group!==g);
   if(sessionCoherent([...rest.map(x=>x.spec),c.spec])){alternatives.push(c);break;}}
- alternatives.sort((a,b)=>(a.preference?0:1)-(b.preference?0:1)||
-  a.group-b.group||b.fair-a.fair);
+ alternatives.sort((a,b)=>(a.vetoed?1:0)-(b.vetoed?1:0)||
+  (a.preference?0:1)-(b.preference?0:1)||a.group-b.group||b.fair-a.fair);
  const alts=alternatives.slice(0,3);
  for(const c of byGroup[4]){
   if(!(c.spec.kind==='halves_total'&&c.spec.side==='over'&&c.spec.line===.5&&c.spec.extra===.5)||chosen.has(c))continue;
