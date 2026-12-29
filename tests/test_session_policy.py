@@ -94,13 +94,18 @@ class SessionPolicy(unittest.TestCase):
 
     def test_relation_preferred_inside_group(self):
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        # Support alone is not precedence (29/12): higher fair wins.
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .4,
                           movement_pp=.6, margin_pct=4.0)], {})
-        # Preference unchanged: the support candidate still takes the
-        # slot (choices not hidden/swapped), now labelled Blu.
-        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
+        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
         self.assertEqual(r['level'], 'BLU')
+        # A true relation still prefers inside its group.
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                     cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)],
+                    {'pt_volatility': PT})
+        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
+        self.assertEqual(r['level'], 'GOLD')
 
     def test_group5_only_above_weak(self):
         under = {'kind': 'total', 'period': 'ft', 'side': 'under', 'line': 2.5}
@@ -110,7 +115,9 @@ class SessionPolicy(unittest.TestCase):
                      cand(under, 'Under 2,5 FT', 2.5, .38,
                           movement_pp=.8, margin_pct=4.0)], {})
         self.assertEqual(r['level'], 'BLU')  # support alone, not Gold
-        self.assertIn('Under 2,5 FT', [s['label'] for s in r['selections']])
+        # Support does not let group 5 replace a higher-priority group.
+        self.assertNotIn('Under 2,5 FT', [s['label'] for s in r['selections']])
+        self.assertIn('2 FT', [s['label'] for s in r['selections']])
         # Group-5 without relation still fills an empty slot as Blu:
         # a sensible binary quote always yields a proposal.
         r = S.judge([cand(under, 'Under 2,5 FT', 2.5, .38)], {})
@@ -148,10 +155,15 @@ class SessionPolicy(unittest.TestCase):
                           movement_pp=.6, margin_pct=4.0),
                      cand(RES2, '2 FT', 3.5, .25)], {})
         self.assertEqual(r['alternatives'][0]['level'], 'STUDIO')
-        self.assertEqual(r['alternatives'][0]['support'], ['prezzo_movimento'])
+        # Support no longer hides the higher-fair group mate: GG ST
+        # support is the main GG choice, GG PT is the alternative.
+        gg_main = [x for x in r['selections'] if x['group'] == 2][0]
+        self.assertEqual(gg_main['label'], 'GG ST')
+        self.assertEqual(gg_main['support'], ['prezzo_movimento'])
         self.assertEqual(r['alternatives'][1]['level'], 'OSSERVAZIONE')
-        self.assertEqual(
-            r['shadow']['shadow_old']['alternatives'][0]['level'], 'GOLD')
+        old_gg = [a for a in r['shadow']['shadow_old']['alternatives']
+                  if a['label'] == 'GG PT'][0]
+        self.assertEqual(old_gg['level'], 'GOLD')
 
     def test_combo_05_margin_cap_10_5_only(self):
         combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
@@ -204,12 +216,12 @@ class SessionPolicy(unittest.TestCase):
 
     def test_shadow_a_fair_first_relation_tiebreak_2pp(self):
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
-        # Support 7pp below the best fair: visible preference keeps it
-        # first (Blu), shadow A records the higher-fair Blu.
+        # Support 7pp below the best fair: since 29/12 visible order
+        # is fair-first too, so visible and shadow A agree here.
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .40,
                           movement_pp=.6, margin_pct=4.0)], {})
-        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
+        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
         self.assertEqual(r['level'], 'BLU')
         shadow = r['shadow']
         self.assertTrue(shadow['recording_only'])
@@ -217,7 +229,7 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(shadow['shadow_a']['selections'][0]['label'],
                          'Over 1,5 ST')
         self.assertEqual(shadow['shadow_a']['selections'][0]['level'], 'BLU')
-        self.assertTrue(shadow['shadow_a']['differs_from_visible'])
+        self.assertFalse(shadow['shadow_a']['differs_from_visible'])
         # V3: price+movement support earns no shadow A bonus, even
         # within 2pp: fair-first still records the higher-fair Blu.
         for fair in (.455, .45):
@@ -226,7 +238,7 @@ class SessionPolicy(unittest.TestCase):
                               movement_pp=.6, margin_pct=4.0)], {})
             self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
                              'Over 1,5 ST')
-            self.assertTrue(r['shadow']['shadow_a']['differs_from_visible'])
+            self.assertFalse(r['shadow']['shadow_a']['differs_from_visible'])
         # A true relation within 2pp keeps the tie-break bonus.
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .455)],
@@ -278,6 +290,29 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['selections'][0]['relations'], [])
         self.assertEqual(r['level'], 'BLU')
         self.assertEqual(r['shadow']['tags'], ['pt_volatilita'])
+
+    def test_melbourne_coherence_20261229(self):
+        # Ritmo PT alto, media PT 1,42: Over 1,5 ST contrary movement
+        # must not hide Over 1,5 PT; Under 2,5 support 46% must not
+        # beat Over 2,5 51% nor replace the 1X2 slot.
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        over25 = {'kind': 'total', 'period': 'ft', 'side': 'over', 'line': 2.5}
+        under25 = {'kind': 'total', 'period': 'ft', 'side': 'under', 'line': 2.5}
+        r = S.judge([
+            cand(OVER15PT, 'Over 1,5 PT', 2.80, .34),
+            cand(over15st, 'Over 1,5 ST', 2.05, .46, movement_pp=-1.5),
+            cand(ggst, 'GG ST', 3.00, .31),
+            cand(res1, '1 FT', 2.39, .40),
+            cand(over25, 'Over 2,5 FT', 1.87, .51),
+            cand(under25, 'Under 2,5 FT', 2.10, .46,
+                 movement_pp=.8, margin_pct=4.0)], {})
+        labels = [x['label'] for x in r['selections']]
+        self.assertEqual(labels, ['Over 1,5 PT', 'GG ST', '1 FT'])
+        alt_labels = [x['label'] for x in r['alternatives']]
+        self.assertIn('Over 2,5 FT', alt_labels)
+        self.assertNotIn('Under 2,5 FT', labels)
 
     def test_probability_is_fair(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)], {})

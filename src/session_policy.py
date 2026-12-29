@@ -32,9 +32,15 @@ relations. Relations are defined in advance and only these two promote:
   band, yet it dominated Gold (60/84 Gold/Platinum selections 20/12).
   Alone it stays BLU (STUDIO/OSSERVAZIONE as an alternative, by
   position); beside one true relation the choice is GOLD, never
-  PLATINUM from price+movement. It remains a visible secondary reason,
-  a prospective tag, and the ordering preference it already was, so the
-  visible choices do not change: only the labels get honest. The old
+  PLATINUM from price+movement. It remains a visible secondary reason
+  and a prospective tag. Since 29/12/2026 it is NOT an ordering
+  preference either: support hid the higher-fair opposite side
+  (Under 2,5 46% main over Over 2,5 51% alternative, Melbourne
+  29/12) and let group-5 markets replace higher-priority groups.
+  Only a true relation prefers inside a group; a strong contrary
+  movement ranks last inside its group instead of staying main
+  (Over 1,5 ST contrary hid Over 1,5 PT on a high-PT-rhythm match).
+  The old
   rule (price+movement promotes) is recorded in shadow for the Boxing
   Day comparison and is never shown as Gold.
 Generic statistics, Campo above fair, convergence and OCI never promote:
@@ -260,6 +266,7 @@ def judge(candidates, context=None):
         candidate['relations'] = []
         candidate['old_relations'] = []
         candidate['preference'] = False
+        candidate['vetoed'] = False
         candidate['group'] = group_of(spec)
         candidate['group_label'] = GROUP_LABELS[candidate['group']]
         odd, fair = candidate.get('odd'), candidate.get('fair')
@@ -281,10 +288,10 @@ def judge(candidates, context=None):
         candidate['relations'] = relation_ids
         candidate['support'] = support
         candidate['old_relations'] = old_ids
-        # Ordering preference is unchanged from the old rule (true
-        # relation or price+movement support first inside a group), so
-        # B cleans labels without hiding or swapping visible choices.
-        candidate['preference'] = bool(old_ids)
+        # Ordering preference: true relation only (29/12/2026).
+        # Price+movement support is a label/tag, never precedence.
+        candidate['preference'] = bool(relation_ids)
+        candidate['vetoed'] = vetoed
         candidate['level'] = _level(relation_ids)
         candidate['probability'] = fair
         if vetoed:
@@ -301,8 +308,10 @@ def judge(candidates, context=None):
         eligible.append(candidate)
 
     def rank(candidate):
-        # Inside a group: relation/support preference first, then fair.
-        return (0 if candidate['preference'] else 1, -candidate['fair'],
+        # Inside a group: contrary movement last, true relation first,
+        # then fair probability.
+        return (1 if candidate.get('vetoed') else 0,
+                0 if candidate['preference'] else 1, -candidate['fair'],
                 candidate['odd'], str(candidate.get('market_id')))
 
     def pick(by_group, sink=None):
@@ -372,7 +381,9 @@ def judge(candidates, context=None):
             if coherent([c['spec'] for c in rest] + [candidate['spec']]):
                 alternatives.append(candidate)
                 break
-    alternatives.sort(key=lambda c: (0 if c['preference'] else 1, c['group'], -c['fair']))
+    alternatives.sort(key=lambda c: (1 if c.get('vetoed') else 0,
+                                     0 if c['preference'] else 1,
+                                     c['group'], -c['fair']))
     alternatives = alternatives[:3]
     # The Over 0,5 PT + Over 0,5 ST combo is a named proposal: when it is
     # eligible and coherent it stays visible as an alternative instead of
