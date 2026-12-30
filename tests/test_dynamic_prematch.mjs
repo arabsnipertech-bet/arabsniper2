@@ -127,13 +127,12 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  assert.deepEqual(r.selections.map(x=>x.label),['2 FT','GG PT']);
  assert.equal(r.selections[1].level,'GOLD');
  assert.equal(r.selections.find(x=>x.label==='2 FT').level,'BLU');
- // Group 5 (Under FT) with support does NOT replace a higher
- // priority slot (29/12); alone it fills an empty slot as Blu.
+ // V6 unified list: group 5 competes by probability; support no bonus.
  const under={kind:'total',period:'ft',side:'under',line:2.5};
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),cand(gg,'GG PT',4.5,.2),
   cand(res2,'2 FT',3.5,.25),cand(under,'Under 2,5 FT',2.5,.38,{movement_pp:.8,margin_pct:4})],{});
  assert.equal(r.level,'BLU');
- assert.ok(!r.selections.some(x=>x.label==='Under 2,5 FT'));
+ assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 PT','Under 2,5 FT','2 FT']);
  r=judgeSession([cand(under,'Under 2,5 FT',2.5,.38)],{});
  assert.equal(r.level,'BLU');assert.equal(r.selections[0].label,'Under 2,5 FT');
  // Non-binary and out-of-band quotes are discarded with a reason.
@@ -148,10 +147,10 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // 29/12: support is not precedence, visible fair-first agrees with A.
  assert.equal(r.selections[0].label,'Over 1,5 ST');assert.equal(r.level,'BLU');
  assert.equal(r.shadow.recording_only,true);
- assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261230_V4');
+ assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261230_V5');
  assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
  assert.equal(r.shadow.shadow_a.differs_from_visible,false);
- assert.deepEqual(r.alternatives[0].tags,['prezzo_movimento']);
+ assert.deepEqual(r.selections[1].tags,['prezzo_movimento']);
  // Support within 2pp earns no shadow A bonus since 27/12.
  r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),
   cand(over,'Over 1,5 PT',2.4,.45,{movement_pp:.6,margin_pct:4})],{});
@@ -190,7 +189,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  const arms=Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]));
  assert.equal(r.shadow.arms.length,12);
  assert.ok(r.shadow.arms.every(a=>a.recording_only&&
-  a.version==='SHADOW_EVIDENZA_20261230_V4'));
+  a.version==='SHADOW_EVIDENZA_20261230_V5'));
  assert.equal(arms.over35_ft_campo_forte.selection.label,'Over 3,5 FT');
  assert.equal(arms.segno1_campo.selection.label,'1 FT');
  assert.ok(arms.combo_05_stretta.selection);
@@ -222,8 +221,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   cand(res2,'2 FT',3.03,.3187,{movement_pp:.364,margin_pct:3.568}),
   cand(combo,'Over 0,5 PT + Over 0,5 ST',1.7,.5491,{movement_pp:null,margin_pct:7.133})],
   {field_verdict:'RITMO_PT_ALTO'});
- assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST','1 FT','GG ST']);
- assert.ok(r.alternatives.some(x=>x.label==='Over 1,5 PT'));
+ assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST','1 FT','Over 1,5 PT']);
  assert.ok(![...r.selections,...r.alternatives].some(x=>x.label==='Over 2,5 ST'));
  // Brisbane-like 30/12 parity: probability order, weak GG not
  // second, contrary sign visible, drought unconfirmed, reading.
@@ -236,17 +234,17 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   cand({kind:'result',period:'ft',side:'x'},'X FT',3.6,.26),
   cand(res2,'2 FT',3.1,.30,{movement_pp:-1.4}),
   cand(combo,'Over 0,5 PT + Over 0,5 ST',1.85,.52,{margin_pct:10})],bx);
- assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST','1 FT','GG ST']);
+ assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST','1 FT','Over 1,5 PT']);
  assert.equal(r.level,'BLU');
  assert.match(r.selections[1].reason,/prudente 1X2/);
  assert.match(r.selections[1].reason,/non spingono/);
  const balts=Object.fromEntries(r.alternatives.map(x=>[x.label,x]));
  assert.match(balts['2 FT'].reason,/segno contrario visibile/);
  assert.match(balts['2 FT'].reason,/movimento contrario forte/);
- assert.match(balts['Over 1,5 PT'].reason,/digiuno senza conferma/);
- assert.match(balts['Over 1,5 PT'].reason,/Casa digiuno PT 2 gare/);
- assert.match(balts['Over 1,5 PT'].reason,/Ospite digiuno PT 1 gara/);
- assert.deepEqual(balts['Over 1,5 PT'].relations,[]);
+ assert.match(r.selections[2].reason,/digiuno senza conferma/);
+ assert.match(r.selections[2].reason,/Casa digiuno PT 2 gare/);
+ assert.match(r.selections[2].reason,/Ospite digiuno PT 1 gara/);
+ assert.deepEqual(r.selections[2].relations,[]);
  assert.equal(r.reading.label,'Primo tempo contrastante');
  const barms=Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]));
  assert.equal(barms.segno_contrario.selection.label,'2 FT');
@@ -264,10 +262,24 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);
- assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261230_V5');
+ assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261230_V6');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};
   assert.equal(run([bad]).current[role],undefined);
  }
+});
+
+test('Brisbane V6: Over 2,5 FT 55% main first, combo reserved, contrary visible',()=>{
+ const cand=(spec,label,odd,fair,extra={})=>({market_id:label,spec,label,odd,fair,margin_pct:5,movement_pp:0,campo:null,...extra});
+ const r=judgeSession([
+  cand({kind:'total',period:'ft',side:'over',line:2.5},'Over 2,5 FT',1.72,.55),
+  cand({kind:'total',period:'sh',side:'over',line:1.5},'Over 1,5 ST',2.05,.46),
+  cand({kind:'result',period:'ft',side:'1'},'1 FT',2.15,.44,{movement_pp:.8,margin_pct:4}),
+  cand({kind:'btts',period:'sh',side:'yes'},'GG ST',3.25,.29),
+  cand({kind:'result',period:'ft',side:'2'},'2 FT',3.1,.30,{movement_pp:-1.4}),
+  cand({kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5},'COMBO',1.85,.52,{margin_pct:10})],{});
+ assert.deepEqual(r.selections.map(x=>x.label),['Over 2,5 FT','Over 1,5 ST','1 FT']);
+ assert.ok(r.alternatives.some(x=>x.label==='COMBO'&&/riservata/.test(x.reason)));
+ assert.ok(r.alternatives.some(x=>x.label==='2 FT'&&/segno contrario/.test(x.reason)));
 });
