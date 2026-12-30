@@ -15,6 +15,11 @@ V6 unified probability list: no reserved group slots. Over 2,5 FT and
 every other binary market compete on equal terms; only incoherence,
 near-duplicate family, reserved combo and contrary sign are exceptions,
 with the reason written when an alternative outranks a main choice.
+V7 PT/ST rule: Over 1,5 ST normally first; Over 1,5 PT main only
+inside the agreed probability/odd/difference/ratio gate, PT Gold
+only both drought + both prolific peaks at 2,30-2,99, one strong
+drought without both peaks vetoes PT promotion, weak drought at
+2,60-2,99 is shadow only.
 
 GOLD = one specific proven relation, PLATINUM = two or more independent
 relations. Relations are defined in advance and only these two promote:
@@ -93,8 +98,23 @@ This module is the single judge: Fast (Python) and the proximity Worker
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20261230_V6'
-SHADOW_VERSION = 'SHADOW_EVIDENZA_20261230_V5'
+POLICY = 'SESSIONE_GIORNALIERA_20261230_V7'
+SHADOW_VERSION = 'SHADOW_EVIDENZA_20261230_V6'
+# 30/12/2026 PT/ST rule (Bruno): Over 1,5 ST is normally first.
+# Over 1,5 PT is a main choice only at fair >= 40%, odd 2,10-2,45,
+# no more than 12pp below the same-match Over 1,5 ST and paying at
+# least 1,30x the ST odd. PT Gold needs both teams in drought with
+# both prolific peaks at odd 2,30-2,99. PT 35-40% stays a visible
+# alternative; below 35% or 13pp+ below ST it is never main while
+# another sensible choice exists. One team in strong drought
+# without both peaks vetoes PT promotion. Weak drought at odd
+# 2,60-2,99 is a recording-only shadow arm.
+PT_MAIN_FAIR_MIN = 0.40
+PT_MAIN_ODD_MIN, PT_MAIN_ODD_MAX = 2.10, 2.45
+PT_MAIN_MAX_DIFF_PP = 12.0
+PT_MAIN_MIN_ODD_RATIO = 1.30
+PT_GOLD_ODD_MIN, PT_GOLD_ODD_MAX = 2.30, 2.99
+PT_ALT_FAIR_MIN = 0.35
 SHADOW_A_RELATION_TIE_PP = 2.0
 SHADOW_B_COMBO_FAIR_MIN = 0.48
 SHADOW_B_COMBO_ODD_MAX = 1.95
@@ -188,6 +208,11 @@ def coherent(specs):
                for score in product(range(5), repeat=4))
 
 
+def is_over15(spec, period):
+    return (spec.get('kind') == 'total' and spec.get('period') == period
+            and spec.get('side') == 'over' and spec.get('line') == 1.5)
+
+
 def _goal_market(spec):
     return ((spec.get('kind') == 'total' and spec.get('side') == 'over')
             or (spec.get('kind') == 'btts' and spec.get('side') == 'yes')
@@ -246,6 +271,14 @@ def drought_detail(context):
         'peak_teams': peak_teams,
         'confirmed': bool(both and peak_teams >= 1),
         'strong': bool(both and peak_teams >= 2),
+        'both_peak': bool(peak_teams >= 2),
+        'one_strong': bool(
+            sum(1 for v in sides.values()
+                if v['drought'] is not None and v['drought'] >= 2) == 1),
+        'weak_any': bool(
+            any(v['drought'] == 1 for v in sides.values())
+            and not any(v['drought'] is not None and v['drought'] >= 2
+                        for v in sides.values())),
         'text': (who + ' · ' + peak_text) if who else None,
     }
 
@@ -323,10 +356,24 @@ def relations(candidate, context):
     # PT book margin is structurally ~5.5-7%, so the price guard is
     # margin <= 7% instead of the generic edge >= 0.95 that never fires.
     pt = context.get('pt_volatility') or {}
-    if (spec.get('period') == 'ht' and _goal_market(spec)
+    drought = drought_detail(context)
+    if is_over15(spec, 'ht'):
+        # V7: PT Gold only both drought + both prolific peaks,
+        # in the historic 2,30-2,99 band.
+        if (drought['both_drought'] and drought['both_peak']
+                and finite(odd) and PT_GOLD_ODD_MIN <= odd <= PT_GOLD_ODD_MAX
+                and finite(margin) and margin <= 7.0):
+            found.append('pt_volatilita')
+    elif (spec.get('period') == 'ht' and _goal_market(spec)
             and pt.get('both_drought') and (pt.get('peak_teams') or 0) >= 1
             and finite(margin) and margin <= 7.0):
         found.append('pt_volatilita')
+    # One team in strong drought without both peaks: sterility,
+    # not a release. It vetoes Over 1,5 PT promotion entirely;
+    # the prospective tag below still records the context.
+    pt_promotion_veto = bool(is_over15(spec, 'ht')
+                             and drought['one_strong']
+                             and not drought['both_peak'])
     # Coherent price + movement: SUPPORT only since 22/12/2026 (B).
     # Margin <= 6.5% (fair*odd >= ~0.94) keeps PT/GG markets reachable
     # while still discriminating against high-margin books.
@@ -339,11 +386,17 @@ def relations(candidate, context):
     # Prospective evidence tags survive a veto: the tag is recorded and
     # settled on its own, it just earns no promotion here.
     tags = [r for r in found + support if r in EVIDENCE_TAGS]
+    if (is_over15(spec, 'ht') and drought['both_drought']
+            and drought['peak_teams'] >= 1
+            and 'pt_volatilita' not in tags):
+        tags.append('pt_volatilita')
     old_relations = found + support
     # A strong contrary movement vetoes every promotion: the market is
     # moving against the pick right now, whatever the context says.
     if finite(movement) and movement <= MOVEMENT_VETO_PP:
         return [], True, tags, [], []
+    if pt_promotion_veto:
+        return [], False, tags, support, old_relations
     return found, False, tags, support, old_relations
 
 
@@ -368,7 +421,7 @@ def _public(candidate):
     return {key: candidate.get(key) for key in (
         'market_id', 'label', 'group', 'group_label', 'odd', 'fair', 'probability',
         'campo', 'margin_pct', 'movement_pp', 'level', 'relations',
-        'support', 'tags', 'reason', 'drought')}
+        'support', 'tags', 'reason', 'drought', 'pt_st')}
 
 
 def judge(candidates, context=None):
@@ -381,6 +434,21 @@ def judge(candidates, context=None):
     context = context or {}
     drought = drought_detail(context)
     reading = pt_reading(candidates, context)
+    # Same-match Over 1,5 ST reference for the V7 PT/ST rule: the
+    # most probable sensible ST quote, if one exists.
+    st_ref = None
+    for raw in candidates or []:
+        if not isinstance(raw, dict) or not isinstance(raw.get('spec'), dict):
+            continue
+        if not is_over15(raw['spec'], 'sh'):
+            continue
+        odd, fair = raw.get('odd'), raw.get('fair')
+        if (finite(odd) and ODD_MIN <= odd <= ODD_MAX
+                and finite(fair) and 0 < fair < 1
+                and not (finite(raw.get('margin_pct'))
+                         and raw['margin_pct'] > MARGIN_MAX_PCT)
+                and (st_ref is None or fair > st_ref['fair'])):
+            st_ref = {'odd': odd, 'fair': fair}
     eligible, discarded = [], []
     for raw in candidates or []:
         if not isinstance(raw, dict) or not isinstance(raw.get('spec'), dict):
@@ -396,6 +464,7 @@ def judge(candidates, context=None):
         candidate['group'] = group_of(spec)
         candidate['group_label'] = GROUP_LABELS[candidate['group']]
         candidate['drought'] = None
+        candidate['pt_st'] = None
         odd, fair = candidate.get('odd'), candidate.get('fair')
         reason = None
         if not is_binary(spec):
@@ -428,6 +497,30 @@ def judge(candidates, context=None):
         candidate['order_score_pp'] = score_pp
         candidate['level'] = _level(relation_ids)
         candidate['probability'] = fair
+        if is_over15(spec, 'ht'):
+            diff_pp = (100 * (st_ref['fair'] - fair)
+                       if st_ref else None)
+            ratio = odd / st_ref['odd'] if st_ref else None
+            main_allowed = bool(
+                fair >= PT_MAIN_FAIR_MIN
+                and PT_MAIN_ODD_MIN <= odd <= PT_MAIN_ODD_MAX
+                and (diff_pp is None or diff_pp <= PT_MAIN_MAX_DIFF_PP)
+                and (ratio is None or ratio >= PT_MAIN_MIN_ODD_RATIO))
+            candidate['pt_st'] = {
+                'st_odd': st_ref['odd'] if st_ref else None,
+                'st_fair': st_ref['fair'] if st_ref else None,
+                'diff_pp': round(diff_pp, 4) if diff_pp is not None else None,
+                'odd_ratio': round(ratio, 4) if ratio is not None else None,
+                'main_allowed': main_allowed,
+                'gold_relation': 'pt_volatilita' in relation_ids,
+                'one_strong_drought_veto': bool(
+                    drought['one_strong'] and not drought['both_peak']),
+            }
+            # ST normally first: a non-Gold PT never outranks the
+            # same-match ST on the relation bonus alone.
+            if st_ref and 'pt_volatilita' not in relation_ids:
+                candidate['order_score_pp'] = min(
+                    candidate['order_score_pp'], 100 * st_ref['fair'] - 0.01)
         # Drought in full on PT goal markets: who, how many, peak.
         pt_goal = spec.get('period') == 'ht' and _goal_market(spec)
         if pt_goal and drought['text']:
@@ -463,6 +556,34 @@ def judge(candidates, context=None):
             candidate['reason'] += (' · digiuno senza conferma: '
                                     + drought['text']
                                     + ', non è un segnale')
+        if candidate['pt_st']:
+            pt_st = candidate['pt_st']
+            if pt_st['one_strong_drought_veto'] and drought['text']:
+                candidate['reason'] += (
+                    ' · digiuno forte di una sola squadra senza picco '
+                    'di entrambe: niente promozione PT · '
+                    + drought['text'])
+            if not pt_st['main_allowed']:
+                if fair < PT_ALT_FAIR_MIN:
+                    candidate['reason'] += (
+                        ' · Over 1,5 PT sotto 35%: non principale, '
+                        'il secondo tempo resta davanti')
+                elif fair < PT_MAIN_FAIR_MIN:
+                    diff_text = (
+                        f", probabilità circa {pt_st['diff_pp']:.0f} punti "
+                        'più bassa del secondo tempo'
+                        if pt_st['diff_pp'] is not None else '')
+                    candidate['reason'] += (
+                        ' · Over 1,5 PT in alternativa: quota più alta'
+                        + diff_text)
+                elif pt_st['diff_pp'] is not None and pt_st['diff_pp'] >= 13:
+                    candidate['reason'] += (
+                        ' · Over 1,5 PT non principale: circa '
+                        f"{pt_st['diff_pp']:.0f} punti sotto il secondo tempo")
+                else:
+                    candidate['reason'] += (
+                        ' · Over 1,5 PT non principale per quota o '
+                        'rapporto quota col secondo tempo')
         eligible.append(candidate)
 
     def rank(candidate):
@@ -480,7 +601,7 @@ def judge(candidates, context=None):
             return (spec.get('kind'), spec.get('line'), spec.get('extra'))
         return (spec.get('kind'), spec.get('period'), spec.get('side'))
 
-    def pick(ordered, sink=None):
+    def pick(ordered, sink=None, apply_pt_rule=True):
         # 30/12/2026 V6: one unified probability list. No reserved
         # group slots: Over 2,5 FT competes on equal terms with
         # Over PT/ST, GG and 1X2. Greedy by order score (fair + max
@@ -493,6 +614,13 @@ def judge(candidates, context=None):
             if len(picked) >= 3:
                 break
             if is_combo_05(candidate['spec']) and not combo_sole:
+                continue
+            # V7 PT/ST: Over 1,5 PT main only inside the agreed
+            # probability/odd/difference/ratio gate, unless it is
+            # the sole sensible quote (propose always).
+            if (apply_pt_rule and candidate.get('pt_st')
+                    and not candidate['pt_st']['main_allowed']
+                    and len(eligible) > 1):
                 continue
             if family(candidate) in families:
                 continue
@@ -561,6 +689,22 @@ def judge(candidates, context=None):
                 'lettura Ritmo PT alto: scelta PT visibile')
             alternatives.append(candidate)
             break
+    # V7: a PT choice kept out of the mains by the PT/ST gate
+    # (35-40%, or Gold relation outside the main gate) stays a
+    # visible reserved alternative with the reason on the card.
+    for candidate in ordered:
+        if not candidate.get('pt_st') or id(candidate) in chosen_ids:
+            continue
+        if candidate['pt_st']['main_allowed']:
+            continue
+        if candidate['fair'] < PT_ALT_FAIR_MIN and not candidate['relations']:
+            continue
+        candidate['reserved_reason'] = (
+            'Over 1,5 PT alternativa per regola PT/ST: secondo '
+            'tempo principale')
+        if candidate not in alternatives:
+            alternatives.append(candidate)
+        break
     # Combo reserved alternative, reason written.
     for candidate in ordered:
         if not is_combo_05(candidate['spec']) or id(candidate) in chosen_ids:
@@ -606,6 +750,21 @@ def judge(candidates, context=None):
             candidate['level'] = 'OSSERVAZIONE'
             candidate['reason'] = 'Alternativa in osservazione' + support_note
     for candidate in alternatives:
+        if candidate.get('pt_st') and not candidate['pt_st']['main_allowed']:
+            if candidate['fair'] < PT_MAIN_FAIR_MIN:
+                diff = candidate['pt_st']['diff_pp']
+                candidate['reason'] += (
+                    ' · Over 1,5 PT: quota più alta'
+                    + (f", probabilità circa {diff:.0f} punti più bassa "
+                       'del secondo tempo' if diff is not None else ''))
+            else:
+                candidate['reason'] += (
+                    ' · Over 1,5 PT non principale per quota, '
+                    'differenza o rapporto quota col secondo tempo')
+            if candidate['pt_st']['one_strong_drought_veto']:
+                candidate['reason'] += (
+                    ' · digiuno forte di una sola squadra senza picco '
+                    'di entrambe: niente promozione PT')
         if candidate.get('reserved_reason'):
             candidate['reason'] += ' · ' + candidate['reserved_reason']
         if candidate.get('contrary_sign'):
@@ -653,7 +812,7 @@ def judge(candidates, context=None):
     for candidate in eligible:
         candidate['order_score_pp'] = 100 * candidate['fair']
     try:
-        shadow_a = pick(shadow_ordered)
+        shadow_a = pick(shadow_ordered, apply_pt_rule=False)
     finally:
         for candidate in eligible:
             candidate['order_score_pp'] = saved_scores[id(candidate)]
@@ -775,6 +934,12 @@ def judge(candidates, context=None):
          'entrambe le squadre',
          lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
          and drought['strong'], {'drought': drought}),
+        ('digiuno_debole_quota_260_299',
+         'Over 1,5 PT: digiuno debole (una gara) senza digiuno '
+         'forte, quota 2,60-2,99, solo shadow',
+         lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
+         and drought['weak_any'] and 2.60 <= c['odd'] <= 2.99,
+         {'drought': drought}),
         ('segno_contrario',
          'Segno 1X2 contrario alla selezione (o movimento contrario '
          'forte), sempre visibile in alternativa',
