@@ -93,7 +93,7 @@ class SessionPolicy(unittest.TestCase):
                      cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(GGPT, 'GG PT', 4.5, .2)], {})
         self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
-        self.assertEqual(r['alternatives'][0]['label'], 'Over 1,5 PT')
+        self.assertEqual([x['label'] for x in r['selections']], ['Over 1,5 ST', 'Over 1,5 PT', 'GG PT'])
 
     def test_relation_preferred_inside_group(self):
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
@@ -109,15 +109,15 @@ class SessionPolicy(unittest.TestCase):
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)],
                     {'pt_volatility': PT})
         self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
-        self.assertEqual(r['alternatives'][0]['label'], 'Over 1,5 PT')
-        self.assertEqual(r['alternatives'][0]['level'], 'GOLD')
+        self.assertEqual(r['selections'][1]['label'], 'Over 1,5 PT')
+        self.assertEqual(r['selections'][1]['level'], 'GOLD')
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .46)],
                     {'pt_volatility': PT})
         self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
         self.assertEqual(r['level'], 'GOLD')
 
-    def test_group5_only_above_weak(self):
+    def test_group5_competes_by_probability(self):
         under = {'kind': 'total', 'period': 'ft', 'side': 'under', 'line': 2.5}
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
                      cand(GGPT, 'GG PT', 4.5, .2),
@@ -125,9 +125,10 @@ class SessionPolicy(unittest.TestCase):
                      cand(under, 'Under 2,5 FT', 2.5, .38,
                           movement_pp=.8, margin_pct=4.0)], {})
         self.assertEqual(r['level'], 'BLU')  # support alone, not Gold
-        # Support does not let group 5 replace a higher-priority group.
-        self.assertNotIn('Under 2,5 FT', [s['label'] for s in r['selections']])
-        self.assertIn('2 FT', [s['label'] for s in r['selections']])
+        # V6 unified list: 38% Under FT beats weaker GG/2 on
+        # probability alone; support gives no bonus.
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 PT', 'Under 2,5 FT', '2 FT'])
         # Group-5 without relation still fills an empty slot as Blu:
         # a sensible binary quote always yields a proposal.
         r = S.judge([cand(under, 'Under 2,5 FT', 2.5, .38)], {})
@@ -235,7 +236,7 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'BLU')
         shadow = r['shadow']
         self.assertTrue(shadow['recording_only'])
-        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261230_V4')
+        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261230_V5')
         self.assertEqual(shadow['shadow_a']['selections'][0]['label'],
                          'Over 1,5 ST')
         self.assertEqual(shadow['shadow_a']['selections'][0]['level'], 'BLU')
@@ -338,8 +339,9 @@ class SessionPolicy(unittest.TestCase):
                  movement_pp=.8, margin_pct=4.0)],
             {'field_verdict': 'RITMO_PT_ALTO'})
         labels = [x['label'] for x in r['selections']]
-        # Probability order 30/12: 46% / 40% / 31%.
-        self.assertEqual(labels, ['Over 1,5 ST', '1 FT', 'GG ST'])
+        # V6 unified probability: Over 2,5 FT 51% is first, not an
+        # alternative below weaker choices.
+        self.assertEqual(labels, ['Over 2,5 FT', 'Over 1,5 ST', '1 FT'])
         alt_labels = [x['label'] for x in r['alternatives']]
         self.assertIn('Over 1,5 PT', alt_labels)
         self.assertNotIn('Over 2,5 ST', labels + alt_labels)
@@ -377,6 +379,7 @@ class SessionPolicy(unittest.TestCase):
         resx = {'kind': 'result', 'period': 'ft', 'side': 'x'}
         combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
                  'line': .5, 'extra': .5}
+        over25 = {'kind': 'total', 'period': 'ft', 'side': 'over', 'line': 2.5}
         ctx = {'pt_volatility': {
             'both_drought': True, 'peak_teams': 0, 'lambda_pt': 0.9,
             'home': {'drought': 2, 'peak': False},
@@ -390,11 +393,13 @@ class SessionPolicy(unittest.TestCase):
             cand(resx, 'X FT', 3.6, .26),
             cand(RES2, '2 FT', 3.1, .30, movement_pp=-1.4),
             cand(combo, 'Over 0,5 PT + Over 0,5 ST', 1.85, .52,
-                 margin_pct=10.0)], ctx)
+                 margin_pct=10.0),
+            cand(over25, 'Over 2,5 FT', 1.72, .55)], ctx)
+        # Brisbane regression: Over 2,5 FT 55% main first.
         self.assertEqual([x['label'] for x in r['selections']],
-                         ['Over 1,5 ST', '1 FT', 'GG ST'])
+                         ['Over 2,5 FT', 'Over 1,5 ST', '1 FT'])
         self.assertEqual(r['level'], 'BLU')
-        one = r['selections'][1]
+        one = r['selections'][2]
         self.assertIn('prudente 1X2', one['reason'])
         self.assertIn('non spingono', one['reason'])
         alts = {x['label']: x for x in r['alternatives']}
@@ -418,7 +423,7 @@ class SessionPolicy(unittest.TestCase):
         self.assertIsNone(arms['digiuno_forte_picco']['selection'])
         self.assertEqual(
             arms['ordine_probabilita_pura']['selection']['label'],
-            'Over 0,5 PT + Over 0,5 ST')
+            'Over 2,5 FT')
 
     def test_drought_strong_peak_full_text_and_shadow(self):
         ctx = {'pt_volatility': {

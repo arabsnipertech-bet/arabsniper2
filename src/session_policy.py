@@ -11,11 +11,10 @@ alternatives with a relation keep GOLD/PLATINUM.
 
 Per match every available API quote is read. The probability shown is the
 same-book fair probability (executable odd cleaned of the book margin).
-Market priority groups: 1 Over PT/ST, 2 GG PT/ST, 3 1X2, 4 combo,
-5 other binary markets (only above a weak/NO BET slot). Inside a group the
-highest fair probability with an executable odd in 1.70-5.00 wins; a
-candidate carrying a proven relation is preferred inside its group so the
-relation is never hidden behind a slightly higher weak fair.
+V6 unified probability list: no reserved group slots. Over 2,5 FT and
+every other binary market compete on equal terms; only incoherence,
+near-duplicate family, reserved combo and contrary sign are exceptions,
+with the reason written when an alternative outranks a main choice.
 
 GOLD = one specific proven relation, PLATINUM = two or more independent
 relations. Relations are defined in advance and only these two promote:
@@ -43,11 +42,8 @@ relations. Relations are defined in advance and only these two promote:
   only; price+movement support earns no bonus, the PT-rhythm bonus
   and the contrary-movement penalty are gone (a contrary movement
   still vetoes promotion and is written in the reason, it no longer
-  reorders by itself). Main selections: the Over PT/ST group keeps
-  the first slot, the other two slots go to the most probable
-  coherent group representatives, so a weak GG drops to the
-  alternatives instead of being the obligatory second choice, and
-  selections are shown in probability order. 1X2 is prudent: price
+  reorders by itself). Main selections are the three most probable coherent choices from the
+  unified list, shown in probability order; weak GG drops naturally. 1X2 is prudent: price
   and movement neither push a sign nor hide the contrary sign,
   which stays visible in the alternatives. Drought is written in
   full (who, how many matches, peak); drought without a peak is
@@ -97,8 +93,8 @@ This module is the single judge: Fast (Python) and the proximity Worker
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20261230_V5'
-SHADOW_VERSION = 'SHADOW_EVIDENZA_20261230_V4'
+POLICY = 'SESSIONE_GIORNALIERA_20261230_V6'
+SHADOW_VERSION = 'SHADOW_EVIDENZA_20261230_V5'
 SHADOW_A_RELATION_TIE_PP = 2.0
 SHADOW_B_COMBO_FAIR_MIN = 0.48
 SHADOW_B_COMBO_ODD_MAX = 1.95
@@ -476,91 +472,42 @@ def judge(candidates, context=None):
                 0 if candidate['preference'] else 1, -candidate['fair'],
                 candidate['odd'], str(candidate.get('market_id')))
 
-    def pick(by_group, sink=None):
-        # 30/12/2026: Over PT/ST keeps the first slot; the other
-        # slots go to the most probable coherent representatives of
-        # GG / 1X2 / combo (one per group), so a weak GG drops to
-        # the alternatives instead of being the obligatory second
-        # choice. Group-5 markets keep the old guard: they fill an
-        # empty slot, or replace a weak Blu only with a true
-        # relation and a higher score. Selections are shown in
-        # probability order. sink=None (shadow) records no discards.
-        # Combo Over 0,5 PT + Over 0,5 ST (27/12/2026): never a main
-        # selection while another sensible quote exists; it stays
-        # the reserved alternative below. Sole quote: main Blu.
-        picked = []
+    def family(candidate):
+        spec = candidate['spec']
+        if spec.get('kind') == 'result':
+            return ('result', spec.get('period'))
+        if spec.get('kind') in JOINT_KINDS:
+            return (spec.get('kind'), spec.get('line'), spec.get('extra'))
+        return (spec.get('kind'), spec.get('period'), spec.get('side'))
+
+    def pick(ordered, sink=None):
+        # 30/12/2026 V6: one unified probability list. No reserved
+        # group slots: Over 2,5 FT competes on equal terms with
+        # Over PT/ST, GG and 1X2. Greedy by order score (fair + max
+        # 2pp true relation), skipping only incoherent choices and
+        # near-duplicates of the same market family. Combo Over 0,5
+        # PT + Over 0,5 ST stays reserved alternative unless sole.
+        picked, families = [], set()
         combo_sole = len(eligible) == 1
-
-        def try_group(group):
-            for candidate in by_group[group]:
-                if is_combo_05(candidate['spec']) and not combo_sole:
-                    continue
-                if coherent([c['spec'] for c in picked]
-                            + [candidate['spec']]):
-                    picked.append(candidate)
-                    return candidate
-                if sink is not None:
-                    sink.append({**candidate,
-                                 'discard_reason': 'incoerente con le selezioni'})
-            return None
-
-        if by_group[1]:
-            try_group(1)
-        # Remaining group representatives, most probable first;
-        # group priority only breaks a score tie.
-        representatives = []
-        for group in (2, 3, 4):
-            for candidate in by_group[group]:
-                if is_combo_05(candidate['spec']) and not combo_sole:
-                    continue
-                representatives.append(candidate)
-                break
-        representatives.sort(key=lambda c: (-c['order_score_pp'],
-                                           c['group'], -c['fair'],
-                                           c['odd'],
-                                           str(c.get('market_id'))))
-        for candidate in representatives:
+        for candidate in ordered:
             if len(picked) >= 3:
                 break
-            if coherent([c['spec'] for c in picked]
-                        + [candidate['spec']]):
+            if is_combo_05(candidate['spec']) and not combo_sole:
+                continue
+            if family(candidate) in families:
+                continue
+            if coherent([c['spec'] for c in picked] + [candidate['spec']]):
                 picked.append(candidate)
-            else:
-                # Representative incoherent: try its group mates.
-                try_group(candidate['group'])
-        # Group 5: fill an empty slot as Blu (propose always), or
-        # replace the weakest Blu only with a true relation and a
-        # higher probability score.
-        for candidate in by_group[5]:
-            if len(picked) < 3:
-                if coherent([c['spec'] for c in picked]
-                            + [candidate['spec']]):
-                    picked.append(candidate)
-                    break
-            elif candidate['preference']:
-                weak = [c for c in picked if not c['preference']]
-                if not weak:
-                    break
-                target = min(weak, key=lambda c: c['order_score_pp'])
-                rest = [c for c in picked if c is not target]
-                if (candidate['order_score_pp'] > target['order_score_pp']
-                        and coherent([c['spec'] for c in rest]
-                                     + [candidate['spec']])):
-                    picked[picked.index(target)] = candidate
-                    if sink is not None:
-                        sink.append({**target, 'discard_reason':
-                                     'Blu, sostituita da Altre con relazione'})
-                    break
-            else:
-                break
-        picked.sort(key=lambda c: (-c['order_score_pp'], c['group'],
-                                   -c['fair'], c['odd'],
-                                   str(c.get('market_id'))))
+                families.add(family(candidate))
+            elif sink is not None:
+                sink.append({**candidate,
+                             'discard_reason': 'incoerente con le selezioni'})
         return picked
 
     by_group = {group: sorted((c for c in eligible if c['group'] == group), key=rank)
                 for group in (1, 2, 3, 4, 5)}
-    selections = pick(by_group, discarded)
+    ordered = sorted(eligible, key=rank)
+    selections = pick(ordered, discarded)
     for candidate in selections:
         if is_combo_05(candidate['spec']):
             # Sole sensible quote exception: propose always, but Blu
@@ -572,51 +519,57 @@ def judge(candidates, context=None):
                                    '+ Over 0,5 secondo tempo, unica quota sensata')
 
     chosen_ids = {id(c) for c in selections}
-    alternatives = []
-    for group in (1, 2, 3, 4, 5):
-        for candidate in by_group[group]:
-            if id(candidate) in chosen_ids:
+    alternatives, alt_families = [], {family(c) for c in selections}
+    for candidate in ordered:
+        if len(alternatives) >= 3:
+            break
+        if id(candidate) in chosen_ids or family(candidate) in alt_families:
+            continue
+        if is_combo_05(candidate['spec']) and len(eligible) > 1:
+            continue
+        if coherent([c['spec'] for c in selections] + [candidate['spec']]):
+            alternatives.append(candidate)
+            alt_families.add(family(candidate))
+    # A more probable choice skipped only for incoherence / family
+    # duplicate stays visible as reserved alternative, reason written,
+    # never silently below weaker main choices.
+    weakest = min((c['order_score_pp'] for c in selections), default=None)
+    if weakest is not None:
+        for candidate in ordered:
+            if id(candidate) in chosen_ids or candidate in alternatives:
                 continue
-            rest = [c for c in selections if c['group'] != group]
-            if coherent([c['spec'] for c in rest] + [candidate['spec']]):
-                alternatives.append(candidate)
+            if candidate['order_score_pp'] <= weakest:
                 break
-    alternatives.sort(key=lambda c: (-c['order_score_pp'],
-                                     0 if c['preference'] else 1,
-                                     c['group'], -c['fair']))
-    alternatives = alternatives[:3]
-    # The Over 0,5 PT + Over 0,5 ST combo is a named proposal: when it is
-    # eligible and coherent it stays visible as an alternative instead of
-    # being cut by the three-alternative slice.
-    for candidate in by_group[4]:
+            if is_combo_05(candidate['spec']) and len(eligible) > 1:
+                continue
+            candidate['reserved_reason'] = (
+                'alternativa più probabile ma incoerente o duplicato '
+                'di famiglia con le principali')
+            alternatives.append(candidate)
+            break
+    # Combo reserved alternative, reason written.
+    for candidate in ordered:
         if not is_combo_05(candidate['spec']) or id(candidate) in chosen_ids:
             continue
-        if candidate in alternatives:
-            break
-        rest = [c for c in selections if c['group'] != 4]
-        if coherent([c['spec'] for c in rest] + [candidate['spec']]):
+        candidate['reserved_reason'] = (
+            'COMBO riservata in alternativa per regola')
+        if candidate not in alternatives:
             alternatives.append(candidate)
         break
-    # 1X2 prudent (30/12/2026): the contrary sign stays visible.
-    # Opposite of the selected 1/2 (or a vetoed 1X2 sign when the
-    # selection is X / absent) is a reserved alternative, never cut
-    # by the slice and never hidden by price+movement on the other
-    # sign.
+    # Contrary 1X2 sign visible.
     selected_sign = next((c['spec'].get('side') for c in selections
                           if c['group'] == 3), None)
     opposite = {'1': '2', '2': '1'}.get(selected_sign)
     contrary_sign = None
-    for candidate in by_group[3]:
-        if id(candidate) in chosen_ids:
+    for candidate in ordered:
+        if candidate['group'] != 3 or id(candidate) in chosen_ids:
             continue
         if opposite and candidate['spec'].get('side') != opposite:
             continue
         if not opposite and not candidate.get('vetoed'):
             continue
-        rest = [c for c in selections if c['group'] != 3]
-        if coherent([c['spec'] for c in rest] + [candidate['spec']]):
-            contrary_sign = candidate
-            break
+        contrary_sign = candidate
+        break
     if contrary_sign is not None:
         contrary_sign['contrary_sign'] = True
         if contrary_sign not in alternatives:
@@ -639,6 +592,8 @@ def judge(candidates, context=None):
             candidate['level'] = 'OSSERVAZIONE'
             candidate['reason'] = 'Alternativa in osservazione' + support_note
     for candidate in alternatives:
+        if candidate.get('reserved_reason'):
+            candidate['reason'] += ' · ' + candidate['reserved_reason']
         if candidate.get('contrary_sign'):
             candidate['reason'] += ' · segno contrario visibile'
             if candidate.get('vetoed'):
@@ -652,13 +607,12 @@ def judge(candidates, context=None):
                                         + drought['text']
                                         + ', non è un segnale')
 
-    for group in (1, 2, 3, 4, 5):
-        for candidate in by_group[group]:
-            if id(candidate) not in chosen_ids and candidate not in alternatives:
-                if not any(d is candidate or d.get('market_id') == candidate.get('market_id')
-                           and d.get('discard_reason') for d in discarded):
-                    discarded.append({**candidate,
-                                      'discard_reason': 'gruppo già rappresentato o alternativa più debole'})
+    for candidate in ordered:
+        if id(candidate) not in chosen_ids and candidate not in alternatives:
+            if not any(d.get('market_id') == candidate.get('market_id')
+                       and d.get('discard_reason') for d in discarded):
+                discarded.append({**candidate,
+                                  'discard_reason': 'alternativa più debole o duplicato di famiglia'})
     discarded.sort(key=lambda c: -(c['fair'] if finite(c.get('fair')) else 0))
     discard_counts = {}
     for candidate in discarded:
@@ -680,14 +634,12 @@ def judge(candidates, context=None):
         return (-candidate['fair'], candidate['odd'],
                 str(candidate.get('market_id')))
 
-    shadow_by_group = {group: sorted((c for c in eligible if c['group'] == group),
-                                     key=shadow_a_rank)
-                       for group in (1, 2, 3, 4, 5)}
+    shadow_ordered = sorted(eligible, key=shadow_a_rank)
     saved_scores = {id(c): c['order_score_pp'] for c in eligible}
     for candidate in eligible:
         candidate['order_score_pp'] = 100 * candidate['fair']
     try:
-        shadow_a = pick(shadow_by_group)
+        shadow_a = pick(shadow_ordered)
     finally:
         for candidate in eligible:
             candidate['order_score_pp'] = saved_scores[id(candidate)]

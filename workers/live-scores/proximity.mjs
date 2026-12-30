@@ -13,7 +13,7 @@ function inBand(q){
 }
 
 // Sessione giornaliera judge: exact parity with src/session_policy.py.
-export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261230_V5';
+export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261230_V6';
 // B 22/12/2026: prezzo+movimento is support only, never Gold/Platinum
 // alone or as second relation; labels honest, old rule in shadow_old.
 // 30/12/2026 (Bruno, Brisbane): probability first, order score =
@@ -35,7 +35,7 @@ export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261230_V5';
 // main selection while another sensible quote exists (reserved
 // alternative, sole-quote main Blu); versioned recording-only arms;
 // tags prospective. No shadow arm ever promotes or shows in Gold.
-export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261230_V4';
+export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261230_V5';
 const JOINT=new Set(['halves_total','pt_ft_total','pt_btts_ft_total','both_halves']);
 const REL_LABELS={favorita_vulnerabile:'Favorita in calo, difesa vulnerabile',
  pt_volatilita:'PT Volatilità: digiuno e picco',prezzo_movimento:'Prezzo e movimento coerenti'};
@@ -165,65 +165,44 @@ export function judgeSession(candidates,context={}){
  const rank=(a,b)=>b.order_score_pp-a.order_score_pp||
   (a.preference?0:1)-(b.preference?0:1)||
   b.fair-a.fair||a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id));
- const byGroup={};for(const g of[1,2,3,4,5])byGroup[g]=eligible.filter(c=>c.group===g).sort(rank);
- const pick=(groups,sink=null)=>{const picked=[];
+ const family=c=>c.spec.kind==='result'?`result|${c.spec.period}`:
+  JOINT.has(c.spec.kind)?`${c.spec.kind}|${c.spec.line}|${c.spec.extra}`:
+  `${c.spec.kind}|${c.spec.period}|${c.spec.side}`;
+ const ordered=[...eligible].sort(rank);
+ const pick=(list,sink=null)=>{const picked=[],families=new Set();
   const comboSole=eligible.length===1;
-  const tryGroup=g=>{for(const c of groups[g]){
-    if(isCombo05(c)&&!comboSole)continue;
-    if(sessionCoherent([...picked.map(x=>x.spec),c.spec])){picked.push(c);return c;}
-    if(sink)sink.push({...c,discard_reason:'incoerente con le selezioni'});}
-   return null;};
-  if(groups[1].length)tryGroup(1);
-  const representatives=[];
-  for(const g of[2,3,4])for(const c of groups[g]){
+  for(const c of list){if(picked.length>=3)break;
    if(isCombo05(c)&&!comboSole)continue;
-   representatives.push(c);break;}
-  representatives.sort((a,b)=>b.order_score_pp-a.order_score_pp||a.group-b.group||
-   b.fair-a.fair||a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id)));
-  for(const c of representatives){if(picked.length>=3)break;
-   if(sessionCoherent([...picked.map(x=>x.spec),c.spec]))picked.push(c);
-   else tryGroup(c.group);}
-  for(const c of groups[5]){
-   if(picked.length<3){
-    if(sessionCoherent([...picked.map(x=>x.spec),c.spec])){picked.push(c);break;}
-   }else if(c.preference){
-    const weak=picked.filter(x=>!x.preference);
-    if(!weak.length)break;
-    const target=weak.reduce((m,x)=>x.order_score_pp<m.order_score_pp?x:m,weak[0]);
-    const rest=picked.filter(x=>x!==target);
-    if(c.order_score_pp>target.order_score_pp&&
-     sessionCoherent([...rest.map(x=>x.spec),c.spec])){
-     picked[picked.indexOf(target)]=c;
-     if(sink)sink.push({...target,discard_reason:'Blu, sostituita da Altre con relazione'});break;}
-   }else break;}
-  picked.sort((a,b)=>b.order_score_pp-a.order_score_pp||a.group-b.group||
-   b.fair-a.fair||a.odd-b.odd||String(a.market_id).localeCompare(String(b.market_id)));
+   if(families.has(family(c)))continue;
+   if(sessionCoherent([...picked.map(x=>x.spec),c.spec])){
+    picked.push(c);families.add(family(c));}
+   else if(sink)sink.push({...c,discard_reason:'incoerente con le selezioni'});}
   return picked;};
- const selections=pick(byGroup,discarded);
+ const selections=pick(ordered,discarded);
  for(const c of selections)if(isCombo05(c)){c.combo_sole_blu=true;c.level='BLU';
   c.reason='Proposta Blu: COMBO Over 0,5 primo tempo + Over 0,5 secondo tempo, unica quota sensata';}
- const chosen=new Set(selections),alternatives=[];
- for(const g of[1,2,3,4,5])for(const c of byGroup[g]){
-  if(chosen.has(c))continue;
-  const rest=selections.filter(x=>x.group!==g);
-  if(sessionCoherent([...rest.map(x=>x.spec),c.spec])){alternatives.push(c);break;}}
- alternatives.sort((a,b)=>b.order_score_pp-a.order_score_pp||
-  (a.preference?0:1)-(b.preference?0:1)||a.group-b.group||b.fair-a.fair);
- const alts=alternatives.slice(0,3);
- for(const c of byGroup[4]){
-  if(!(c.spec.kind==='halves_total'&&c.spec.side==='over'&&c.spec.line===.5&&c.spec.extra===.5)||chosen.has(c))continue;
-  if(!alts.includes(c)){
-   const rest=selections.filter(x=>x.group!==4);
-   if(sessionCoherent([...rest.map(x=>x.spec),c.spec]))alts.push(c);}
-  break;}
+ const chosen=new Set(selections),alts=[],altFamilies=new Set(selections.map(family));
+ for(const c of ordered){if(alts.length>=3)break;
+  if(chosen.has(c)||altFamilies.has(family(c)))continue;
+  if(isCombo05(c)&&eligible.length>1)continue;
+  if(sessionCoherent([...selections.map(x=>x.spec),c.spec])){
+   alts.push(c);altFamilies.add(family(c));}}
+ const weakest=selections.length?Math.min(...selections.map(c=>c.order_score_pp)):null;
+ if(weakest!==null)for(const c of ordered){
+  if(chosen.has(c)||alts.includes(c))continue;
+  if(c.order_score_pp<=weakest)break;
+  if(isCombo05(c)&&eligible.length>1)continue;
+  c.reserved_reason='alternativa più probabile ma incoerente o duplicato di famiglia con le principali';
+  alts.push(c);break;}
+ for(const c of ordered){if(!isCombo05(c)||chosen.has(c))continue;
+  c.reserved_reason='COMBO riservata in alternativa per regola';
+  if(!alts.includes(c))alts.push(c);break;}
  const selectedSign=selections.find(c=>c.group===3)?.spec.side;
  const opposite={'1':'2','2':'1'}[selectedSign];
  let contrarySign=null;
- for(const c of byGroup[3]){if(chosen.has(c))continue;
+ for(const c of ordered){if(c.group!==3||chosen.has(c))continue;
   if(opposite&&c.spec.side!==opposite)continue;
-  if(!opposite&&!c.vetoed)continue;
-  const rest=selections.filter(x=>x.group!==3);
-  if(sessionCoherent([...rest.map(x=>x.spec),c.spec])){contrarySign=c;break;}}
+  if(!opposite&&!c.vetoed)continue;contrarySign=c;break;}
  if(contrarySign){contrarySign.contrary_sign=true;
   if(!alts.includes(contrarySign))alts.push(contrarySign);}
  let weakSeen=0;
@@ -233,6 +212,7 @@ export function judgeSession(candidates,context={}){
   if(weakSeen===1){c.level='STUDIO';c.reason='Alternativa Studio'+note;}
   else{c.level='OSSERVAZIONE';c.reason='Alternativa in osservazione'+note;}}
  for(const c of alts){
+  if(c.reserved_reason)c.reason+=' · '+c.reserved_reason;
   if(c.contrary_sign){c.reason+=' · segno contrario visibile';
    if(c.vetoed)c.reason+=' · movimento contrario forte';}
   if(c.drought&&drought.text){
@@ -240,10 +220,10 @@ export function judgeSession(candidates,context={}){
     if(!c.reason.includes(drought.text))c.reason+=' · '+drought.text;}
    else if(drought.both_drought&&!drought.confirmed)
     c.reason+=' · digiuno senza conferma: '+drought.text+', non è un segnale';}}
- for(const g of[1,2,3,4,5])for(const c of byGroup[g]){
+ for(const c of ordered){
   if(chosen.has(c)||alts.includes(c))continue;
   if(!discarded.some(d=>d.market_id===c.market_id&&d.discard_reason))
-   discarded.push({...c,discard_reason:'gruppo già rappresentato o alternativa più debole'});}
+   discarded.push({...c,discard_reason:'alternativa più debole o duplicato di famiglia'});}
  discarded.sort((a,b)=>(Number.isFinite(b.fair)?b.fair:0)-(Number.isFinite(a.fair)?a.fair:0));
  const counts={};for(const d of discarded)counts[d.discard_reason]=(counts[d.discard_reason]||0)+1;
  const pub=c=>({market_id:c.market_id,label:c.label,group:c.group,group_label:c.group_label,
@@ -259,11 +239,10 @@ export function judgeSession(candidates,context={}){
   noBet='NO BET: nessuna quota binaria sensata in fascia 1,70–5,00 con fair verificabile e aggio in soglia';
  const shadowRank=(a,b)=>b.fair-a.fair||a.odd-b.odd||
   String(a.market_id).localeCompare(String(b.market_id));
- const shadowByGroup={};for(const g of[1,2,3,4,5])
-  shadowByGroup[g]=eligible.filter(c=>c.group===g).sort(shadowRank);
+ const shadowOrdered=[...eligible].sort(shadowRank);
  const savedScores=new Map(eligible.map(c=>[c,c.order_score_pp]));
  for(const c of eligible)c.order_score_pp=100*c.fair;
- let shadowA;try{shadowA=pick(shadowByGroup);}
+ let shadowA;try{shadowA=pick(shadowOrdered);}
  finally{for(const c of eligible)c.order_score_pp=savedScores.get(c);}
  const shadowB=eligible.filter(c=>isCombo05(c)&&c.fair>=.48&&c.odd<=1.95)
   .sort((a,b)=>b.fair-a.fair||a.odd-b.odd||
