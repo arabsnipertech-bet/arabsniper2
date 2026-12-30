@@ -954,7 +954,14 @@ assert.match(meansHtml,/Media PT<\/b> Casa 0,80 · Trasferta 0,50 · Totale 1,30
 assert.match(meansHtml,/Media FT<\/b> Casa 1,80 · Trasferta 1,10 · Totale 2,90/);
 assert.match(meansHtml,/Media ST<\/b> Casa 1,00 · Trasferta 0,60 · Totale 1,60/);
 assert(!meansHtml.includes('λ'));
-assert.match(api.matchTags(meansFixture,{movement_pp:.7}),/Equilibrata[\s\S]*Digiuno PT[\s\S]*Picco entrambe[\s\S]*Mercato in movimento/);
+assert.match(api.matchTags(meansFixture,{movement_pp:.7}),/Equilibrata[\s\S]*Casa digiuno PT 1 gara · Ospite digiuno PT 2 gare · picco Casa\+Ospite[\s\S]*Mercato in movimento/);
+// 30/12: low PT means never 'PT chiuso'; contrastante if market open,
+// drought without peak is unconfirmed, not a signal.
+const lowMeans={home:{ht:{trimmed_scored:.4,trimmed_conceded:.3,drought:2,peak:false},st:{trimmed_scored:.8,trimmed_conceded:.6},ft:{trimmed_scored:1.2,trimmed_conceded:.9}},away:{ht:{trimmed_scored:.3,trimmed_conceded:.4,drought:1,peak:false},st:{trimmed_scored:.7,trimmed_conceded:.8},ft:{trimmed_scored:1,trimmed_conceded:1.2}}};
+assert.match(api.matchTags(lowMeans,{}),/Medie PT basse/);
+assert.doesNotMatch(api.matchTags(lowMeans,{}),/PT chiuso/);
+assert.match(api.matchTags(lowMeans,{selections:[{label:'Over 1,5 PT',fair:.38}]}),/Primo tempo contrastante/);
+assert.match(api.matchTags(lowMeans,{}),/Digiuno senza conferma: Casa digiuno PT 2 gare · Ospite digiuno PT 1 gara · nessun picco, non è un segnale/);
 assert.match(api.meansSummary({}),/Media PT[\s\S]*Media ST[\s\S]*Media FT/);
 assert.match(api.meansSummary({home:{ht:{trimmed_scored:.8,trimmed_conceded:.4}},away:{ht:{trimmed_conceded:.8}}}),/Trasferta — · Totale —/);
 const matchMeansBlock=api.matchMeansBlock(meansFixture,{movement_pp:.7,tags:['PT Volatilità']});

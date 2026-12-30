@@ -37,15 +37,25 @@ relations. Relations are defined in advance and only these two promote:
   preference either: support hid the higher-fair opposite side
   (Under 2,5 46% main over Over 2,5 51% alternative, Melbourne
   29/12) and let group-5 markets replace higher-priority groups.
-  Only a true relation prefers inside a group. Ordering is a bounded
-  coherence score, revised 29/12 after the real Melbourne board:
-  fair + 10pp for a true relation + 5pp for a PT goal market when the
-  field reading is RITMO_PT_ALTO - contrary movement capped at 10pp.
-  Contrary movement therefore penalises without exiling a sensible
-  35-46% choice behind a 23% long shot (Over 1,5 PT 35%/-2,4pp and
-  Over 1,5 ST 46% contrary both lost to Over 2,5 ST 23%/-0,6pp when
-  vetoed ranked absolutely last). Bonuses order only: they never
-  create a relation, Gold level or automatic-multiple entry.
+  Only a true relation prefers inside a group. Ordering revised
+  30/12/2026 (Bruno, Brisbane lesson): probability first. The order
+  score is fair probability + a small 2pp bonus for a true relation
+  only; price+movement support earns no bonus, the PT-rhythm bonus
+  and the contrary-movement penalty are gone (a contrary movement
+  still vetoes promotion and is written in the reason, it no longer
+  reorders by itself). Main selections: the Over PT/ST group keeps
+  the first slot, the other two slots go to the most probable
+  coherent group representatives, so a weak GG drops to the
+  alternatives instead of being the obligatory second choice, and
+  selections are shown in probability order. 1X2 is prudent: price
+  and movement neither push a sign nor hide the contrary sign,
+  which stays visible in the alternatives. Drought is written in
+  full (who, how many matches, peak); drought without a peak is
+  'digiuno senza conferma', never a signal. Low PT means are
+  'medie PT basse', and 'primo tempo contrastante' when the market
+  prices the first half less closed than the means. Bonuses order
+  only: they never create a relation, Gold level or
+  automatic-multiple entry.
   The old
   rule (price+movement promotes) is recorded in shadow for the Boxing
   Day comparison and is never shown as Gold.
@@ -87,8 +97,8 @@ This module is the single judge: Fast (Python) and the proximity Worker
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20261229_V4'
-SHADOW_VERSION = 'SHADOW_EVIDENZA_20261227_V3'
+POLICY = 'SESSIONE_GIORNALIERA_20261230_V5'
+SHADOW_VERSION = 'SHADOW_EVIDENZA_20261230_V4'
 SHADOW_A_RELATION_TIE_PP = 2.0
 SHADOW_B_COMBO_FAIR_MIN = 0.48
 SHADOW_B_COMBO_ODD_MAX = 1.95
@@ -100,9 +110,13 @@ MARGIN_MAX_PCT = 8.0
 COMBO_05_MARGIN_MAX_PCT = 10.5
 MOVEMENT_MIN_PP = 0.5
 MOVEMENT_VETO_PP = -1.0
-RELATION_ORDER_BONUS_PP = 10.0
-PT_RHYTHM_ORDER_BONUS_PP = 5.0
-CONTRARY_ORDER_PENALTY_CAP_PP = 10.0
+# 30/12/2026: probability first, a true relation is a small bonus.
+RELATION_ORDER_BONUS_PP = 2.0
+# Market prices the first half less closed than low PT means when
+# Over 1,5 PT fair reaches this (or Over 0,5 PT fair >= 68%).
+PT_MARKET_OPEN_OVER15_FAIR = 0.35
+PT_MARKET_OPEN_OVER05_FAIR = 0.68
+PT_MEANS_LOW_MAX = 0.95
 FAVORITE_DROP_MIN_PP = 1.0
 JOINT_KINDS = {'halves_total', 'pt_ft_total', 'pt_btts_ft_total', 'both_halves'}
 RELATION_LABELS = {
@@ -184,6 +198,111 @@ def _goal_market(spec):
             or spec.get('kind') in JOINT_KINDS)
 
 
+def drought_detail(context):
+    """Full drought picture: who, how many matches, peak (30/12/2026).
+
+    Reads the pt_volatility context (home/away sample, drought, peak).
+    confirmed = both drought with at least one peak team (the proven
+    PT Volatilità relation); unconfirmed = both drought without a
+    peak, written as 'digiuno senza conferma', never a signal.
+    """
+    pt = context.get('pt_volatility') or {}
+    sides = {}
+    for side, label in (('home', 'Casa'), ('away', 'Ospite')):
+        entry = pt.get(side) or {}
+        drought = entry.get('drought')
+        sides[side] = {
+            'label': label,
+            'drought': int(drought) if finite(drought) else None,
+            'peak': bool(entry.get('peak')),
+        }
+    both = bool(pt.get('both_drought'))
+    peak_teams = pt.get('peak_teams')
+    peak_teams = int(peak_teams) if finite(peak_teams) else sum(
+        1 for v in sides.values() if v['peak'])
+    if both and all(v['drought'] is not None for v in sides.values()):
+        who = ' · '.join(
+            f"{v['label']} digiuno PT {v['drought']} "
+            + ('gara' if v['drought'] == 1 else 'gare')
+            for v in sides.values())
+    elif both:
+        who = 'entrambe digiuno PT (gare non disponibili)'
+    else:
+        dry = [v for v in sides.values()
+               if v['drought'] is not None and v['drought'] >= 1]
+        who = (' · '.join(
+            f"{v['label']} digiuno PT {v['drought']} "
+            + ('gara' if v['drought'] == 1 else 'gare') for v in dry)
+            if dry else None)
+    peak_who = [v['label'] for v in sides.values() if v['peak']]
+    if peak_who:
+        peak_text = 'picco storia prolifica ' + '+'.join(peak_who)
+    elif peak_teams:
+        peak_text = f'picco storia prolifica {peak_teams} squadre'
+    else:
+        peak_text = 'nessun picco'
+    return {
+        'both_drought': both,
+        'home_drought': sides['home']['drought'],
+        'away_drought': sides['away']['drought'],
+        'home_peak': sides['home']['peak'],
+        'away_peak': sides['away']['peak'],
+        'peak_teams': peak_teams,
+        'confirmed': bool(both and peak_teams >= 1),
+        'strong': bool(both and peak_teams >= 2),
+        'text': (who + ' · ' + peak_text) if who else None,
+    }
+
+
+def pt_reading(candidates, context):
+    """First-half reading (30/12/2026): never 'PT chiuso'.
+
+    Low PT means (context pt_means_total, else the statistical PT
+    lambda) read 'medie PT basse'; when the market prices Over PT
+    less closed than those means, 'primo tempo contrastante'.
+    """
+    pt = context.get('pt_volatility') or {}
+    means = context.get('pt_means_total')
+    if not finite(means):
+        means = pt.get('lambda_pt')
+    over15 = over05 = None
+    for candidate in candidates or []:
+        if not isinstance(candidate, dict):
+            continue
+        spec = candidate.get('spec') or {}
+        fair = candidate.get('fair')
+        if not finite(fair):
+            continue
+        if (spec.get('kind') == 'total' and spec.get('period') == 'ht'
+                and spec.get('side') == 'over'):
+            if spec.get('line') == 1.5:
+                over15 = fair if over15 is None else max(over15, fair)
+            elif spec.get('line') == 0.5:
+                over05 = fair if over05 is None else max(over05, fair)
+    market_open = bool(
+        (over15 is not None and over15 >= PT_MARKET_OPEN_OVER15_FAIR)
+        or (over05 is not None and over05 >= PT_MARKET_OPEN_OVER05_FAIR))
+    low = finite(means) and means <= PT_MEANS_LOW_MAX
+    if low and market_open:
+        label = 'Primo tempo contrastante'
+        text = ('Primo tempo contrastante: medie PT basse, '
+                'mercato meno chiuso')
+    elif low:
+        label = 'Medie PT basse'
+        text = 'Medie PT basse'
+    elif finite(means) and means >= 1.35:
+        label = 'Ritmo PT alto'
+        text = 'Ritmo PT alto'
+    else:
+        label = None
+        text = None
+    return {'label': label, 'text': text,
+            'pt_means_total': means if finite(means) else None,
+            'market_open': market_open,
+            'over15_pt_fair': over15, 'over05_pt_fair': over05,
+            'contrastante': bool(low and market_open)}
+
+
 def relations(candidate, context):
     """True promoting relations, plus price+movement as support only.
 
@@ -253,7 +372,7 @@ def _public(candidate):
     return {key: candidate.get(key) for key in (
         'market_id', 'label', 'group', 'group_label', 'odd', 'fair', 'probability',
         'campo', 'margin_pct', 'movement_pp', 'level', 'relations',
-        'support', 'tags', 'reason')}
+        'support', 'tags', 'reason', 'drought')}
 
 
 def judge(candidates, context=None):
@@ -264,6 +383,8 @@ def judge(candidates, context=None):
     context: fav_vulnerable, favorite_movement_pp, pt_volatility.
     """
     context = context or {}
+    drought = drought_detail(context)
+    reading = pt_reading(candidates, context)
     eligible, discarded = [], []
     for raw in candidates or []:
         if not isinstance(raw, dict) or not isinstance(raw.get('spec'), dict):
@@ -278,6 +399,7 @@ def judge(candidates, context=None):
         candidate['vetoed'] = False
         candidate['group'] = group_of(spec)
         candidate['group_label'] = GROUP_LABELS[candidate['group']]
+        candidate['drought'] = None
         odd, fair = candidate.get('odd'), candidate.get('fair')
         reason = None
         if not is_binary(spec):
@@ -297,89 +419,143 @@ def judge(candidates, context=None):
         candidate['relations'] = relation_ids
         candidate['support'] = support
         candidate['old_relations'] = old_ids
-        # Ordering preference: true relation only (29/12/2026).
-        # Price+movement support is a label/tag, never precedence.
+        # Ordering preference: true relation only. Price+movement
+        # support is a label/tag, never precedence or bonus.
         candidate['preference'] = bool(relation_ids)
         candidate['vetoed'] = vetoed
-        # Bounded coherence score for ordering inside a group only.
+        # 30/12/2026 probability first: fair + small true-relation
+        # bonus only. No support bonus, no PT-rhythm bonus, no
+        # contrary-movement penalty (veto still blocks promotion).
         score_pp = 100 * fair
         if relation_ids:
             score_pp += RELATION_ORDER_BONUS_PP
-        if (context.get('field_verdict') == 'RITMO_PT_ALTO'
-                and spec.get('period') == 'ht' and _goal_market(spec)):
-            score_pp += PT_RHYTHM_ORDER_BONUS_PP
-        movement = candidate.get('movement_pp')
-        if finite(movement) and movement < 0:
-            score_pp -= min(-movement, CONTRARY_ORDER_PENALTY_CAP_PP)
         candidate['order_score_pp'] = score_pp
         candidate['level'] = _level(relation_ids)
         candidate['probability'] = fair
+        # Drought in full on PT goal markets: who, how many, peak.
+        pt_goal = spec.get('period') == 'ht' and _goal_market(spec)
+        if pt_goal and drought['text']:
+            candidate['drought'] = drought
+        relation_text = []
+        for relation_id in relation_ids:
+            if relation_id == 'pt_volatilita' and drought['text']:
+                relation_text.append('PT Volatilità: ' + drought['text'])
+            else:
+                relation_text.append(RELATION_LABELS[relation_id])
         if vetoed:
             candidate['reason'] = 'Movimento contrario forte · proposta Blu'
+            if 'pt_volatilita' in tags and drought['text']:
+                candidate['reason'] += ' · ' + drought['text']
         elif relation_ids:
             candidate['reason'] = ' + '.join(
-                [RELATION_LABELS[r] for r in relation_ids]
+                relation_text
                 + ['supporto: ' + RELATION_LABELS[r].lower() for r in support])
+        elif candidate['group'] == 3:
+            # 1X2 prudent: price/movement neither push nor hide.
+            candidate['reason'] = (
+                'Proposta Blu prudente 1X2: probabilità prima'
+                + ('; prezzo e movimento solo supporto, non spingono'
+                   if support else '; nessuna relazione provata'))
         elif support:
             candidate['reason'] = ('Proposta Blu: ' + RELATION_LABELS[support[0]].lower()
                                    + ' (supporto, non Gold)')
         else:
             candidate['reason'] = 'Proposta Blu: nessuna relazione provata'
+        if (pt_goal and drought['both_drought']
+                and not drought['confirmed'] and not vetoed):
+            # Drought without a peak is not a signal.
+            candidate['reason'] += (' · digiuno senza conferma: '
+                                    + drought['text']
+                                    + ', non è un segnale')
         eligible.append(candidate)
 
     def rank(candidate):
-        # Inside a group: bounded coherence score first (fair, true
-        # relation / PT-rhythm ordering bonuses, capped contrary
-        # penalty), then fair probability. A veto still blocks every
-        # promotion; it no longer exiles a sensible choice behind a
-        # low-probability long shot.
+        # Inside a group: probability first (fair + 2pp true
+        # relation), then fair. A veto blocks promotion only.
         return (-candidate['order_score_pp'],
                 0 if candidate['preference'] else 1, -candidate['fair'],
                 candidate['odd'], str(candidate.get('market_id')))
 
     def pick(by_group, sink=None):
-        # Groups 1-4 in priority order, one coherent candidate each.
-        # Other markets: with a relation they replace a Blu slot (never a
-        # Gold/Platinum one); without a relation they still fill an empty
-        # slot as Blu, so a sensible quote always yields a proposal.
-        # sink=None (shadow) records no discards: shadow never pollutes
-        # the visible discarded counts.
-        picked = []
+        # 30/12/2026: Over PT/ST keeps the first slot; the other
+        # slots go to the most probable coherent representatives of
+        # GG / 1X2 / combo (one per group), so a weak GG drops to
+        # the alternatives instead of being the obligatory second
+        # choice. Group-5 markets keep the old guard: they fill an
+        # empty slot, or replace a weak Blu only with a true
+        # relation and a higher score. Selections are shown in
+        # probability order. sink=None (shadow) records no discards.
         # Combo Over 0,5 PT + Over 0,5 ST (27/12/2026): never a main
-        # selection while another sensible quote exists; it stays the
-        # reserved alternative below. Sole sensible quote: main Blu.
+        # selection while another sensible quote exists; it stays
+        # the reserved alternative below. Sole quote: main Blu.
+        picked = []
         combo_sole = len(eligible) == 1
-        for group in (1, 2, 3, 4):
-            if len(picked) >= 3:
-                break
+
+        def try_group(group):
             for candidate in by_group[group]:
                 if is_combo_05(candidate['spec']) and not combo_sole:
                     continue
-                if coherent([c['spec'] for c in picked] + [candidate['spec']]):
+                if coherent([c['spec'] for c in picked]
+                            + [candidate['spec']]):
                     picked.append(candidate)
-                    break
+                    return candidate
                 if sink is not None:
                     sink.append({**candidate,
                                  'discard_reason': 'incoerente con le selezioni'})
-        for candidate in by_group[5]:
-            if len(picked) >= 3 and not candidate['preference']:
+            return None
+
+        if by_group[1]:
+            try_group(1)
+        # Remaining group representatives, most probable first;
+        # group priority only breaks a score tie.
+        representatives = []
+        for group in (2, 3, 4):
+            for candidate in by_group[group]:
+                if is_combo_05(candidate['spec']) and not combo_sole:
+                    continue
+                representatives.append(candidate)
                 break
-            weak = [c for c in picked if not c['preference']]
+        representatives.sort(key=lambda c: (-c['order_score_pp'],
+                                           c['group'], -c['fair'],
+                                           c['odd'],
+                                           str(c.get('market_id'))))
+        for candidate in representatives:
+            if len(picked) >= 3:
+                break
+            if coherent([c['spec'] for c in picked]
+                        + [candidate['spec']]):
+                picked.append(candidate)
+            else:
+                # Representative incoherent: try its group mates.
+                try_group(candidate['group'])
+        # Group 5: fill an empty slot as Blu (propose always), or
+        # replace the weakest Blu only with a true relation and a
+        # higher probability score.
+        for candidate in by_group[5]:
             if len(picked) < 3:
-                if coherent([c['spec'] for c in picked] + [candidate['spec']]):
+                if coherent([c['spec'] for c in picked]
+                            + [candidate['spec']]):
                     picked.append(candidate)
                     break
-            elif weak:
-                target = weak[-1]
+            elif candidate['preference']:
+                weak = [c for c in picked if not c['preference']]
+                if not weak:
+                    break
+                target = min(weak, key=lambda c: c['order_score_pp'])
                 rest = [c for c in picked if c is not target]
                 if (candidate['order_score_pp'] > target['order_score_pp']
-                        and coherent([c['spec'] for c in rest] + [candidate['spec']])):
+                        and coherent([c['spec'] for c in rest]
+                                     + [candidate['spec']])):
                     picked[picked.index(target)] = candidate
                     if sink is not None:
                         sink.append({**target, 'discard_reason':
                                      'Blu, sostituita da Altre con relazione'})
                     break
-        picked.sort(key=lambda c: c['group'])
+            else:
+                break
+        picked.sort(key=lambda c: (-c['order_score_pp'], c['group'],
+                                   -c['fair'], c['odd'],
+                                   str(c.get('market_id'))))
         return picked
 
     by_group = {group: sorted((c for c in eligible if c['group'] == group), key=rank)
@@ -421,6 +597,30 @@ def judge(candidates, context=None):
         if coherent([c['spec'] for c in rest] + [candidate['spec']]):
             alternatives.append(candidate)
         break
+    # 1X2 prudent (30/12/2026): the contrary sign stays visible.
+    # Opposite of the selected 1/2 (or a vetoed 1X2 sign when the
+    # selection is X / absent) is a reserved alternative, never cut
+    # by the slice and never hidden by price+movement on the other
+    # sign.
+    selected_sign = next((c['spec'].get('side') for c in selections
+                          if c['group'] == 3), None)
+    opposite = {'1': '2', '2': '1'}.get(selected_sign)
+    contrary_sign = None
+    for candidate in by_group[3]:
+        if id(candidate) in chosen_ids:
+            continue
+        if opposite and candidate['spec'].get('side') != opposite:
+            continue
+        if not opposite and not candidate.get('vetoed'):
+            continue
+        rest = [c for c in selections if c['group'] != 3]
+        if coherent([c['spec'] for c in rest] + [candidate['spec']]):
+            contrary_sign = candidate
+            break
+    if contrary_sign is not None:
+        contrary_sign['contrary_sign'] = True
+        if contrary_sign not in alternatives:
+            alternatives.append(contrary_sign)
     # Alternatives without a true relation: first STUDIO, then
     # OSSERVAZIONE (price+movement support alone lands here, by
     # position). With a true relation they keep GOLD/PLATINUM.
@@ -438,6 +638,19 @@ def judge(candidates, context=None):
         else:
             candidate['level'] = 'OSSERVAZIONE'
             candidate['reason'] = 'Alternativa in osservazione' + support_note
+    for candidate in alternatives:
+        if candidate.get('contrary_sign'):
+            candidate['reason'] += ' · segno contrario visibile'
+            if candidate.get('vetoed'):
+                candidate['reason'] += ' · movimento contrario forte'
+        if candidate.get('drought') and drought['text']:
+            if drought['confirmed'] and 'pt_volatilita' in candidate.get('tags', []):
+                if drought['text'] not in candidate['reason']:
+                    candidate['reason'] += ' · ' + drought['text']
+            elif drought['both_drought'] and not drought['confirmed']:
+                candidate['reason'] += (' · digiuno senza conferma: '
+                                        + drought['text']
+                                        + ', non è un segnale')
 
     for group in (1, 2, 3, 4, 5):
         for candidate in by_group[group]:
@@ -460,24 +673,24 @@ def judge(candidates, context=None):
         no_bet_reason = ('NO BET: nessuna quota binaria sensata in fascia 1,70–5,00 '
                          'con fair verificabile e aggio in soglia')
     # --- Shadow evidence (recording only, 21/12/2026, rev. 27/12) ---
-    # A: fair orders first inside a group; a TRUE proven relation is
-    # only a 2pp tie-break (adjusted fair = fair + 2pp with a true
-    # relation, relation first on an exact tie). Price+movement support
-    # earns no bonus since 27/12 (new shadow series version). Same
-    # groups/coherence/group-5/combo rule as the visible pick, so A vs
-    # visible isolates the ordering alone.
+    # A (30/12/2026): pure probability order, no bonus at all, same
+    # pick shape as visible, so A vs visible isolates the small
+    # true-relation bonus alone. New shadow series version.
     def shadow_a_rank(candidate):
-        true_relation = bool(candidate['relations'])
-        adjusted = candidate['fair'] + (SHADOW_A_RELATION_TIE_PP / 100
-                                         if true_relation else 0)
-        return (-adjusted, 0 if true_relation else 1,
-                -candidate['fair'], candidate['odd'],
+        return (-candidate['fair'], candidate['odd'],
                 str(candidate.get('market_id')))
 
     shadow_by_group = {group: sorted((c for c in eligible if c['group'] == group),
                                      key=shadow_a_rank)
                        for group in (1, 2, 3, 4, 5)}
-    shadow_a = pick(shadow_by_group)
+    saved_scores = {id(c): c['order_score_pp'] for c in eligible}
+    for candidate in eligible:
+        candidate['order_score_pp'] = 100 * candidate['fair']
+    try:
+        shadow_a = pick(shadow_by_group)
+    finally:
+        for candidate in eligible:
+            candidate['order_score_pp'] = saved_scores[id(candidate)]
     # B: combo Over 0,5 PT + Over 0,5 ST, fair >= 48% and odd <= 1.95.
     # It stays where the visible judge put it (reserved alternative, or
     # sole-quote main Blu); B only records the subset prospectively.
@@ -586,6 +799,25 @@ def judge(candidates, context=None):
          lambda c: _spec_is(c, 'btts', 'ht', 'yes')
          and finite(c.get('campo')) and gg_frequency_ok,
          {'gg_pt_last8': gg_last8}),
+        # 30/12/2026 recording only: probability order, strong
+        # drought+peak, contrary sign, low means / open market.
+        ('ordine_probabilita_pura',
+         'Scelta più probabile in assoluto, probabilità pura senza bonus',
+         lambda c: any(c is e for e in eligible), None),
+        ('digiuno_forte_picco',
+         'Over 1,5 PT: entrambe digiuno PT e picco storia prolifica '
+         'entrambe le squadre',
+         lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
+         and drought['strong'], {'drought': drought}),
+        ('segno_contrario',
+         'Segno 1X2 contrario alla selezione (o movimento contrario '
+         'forte), sempre visibile in alternativa',
+         lambda c: c is contrary_sign, None),
+        ('medie_basse_mercato_aperto',
+         'Over 1,5 PT: medie PT basse ma mercato meno chiuso '
+         '(primo tempo contrastante)',
+         lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
+         and reading['contrastante'], {'reading': reading}),
     ]
     shadow_arms = []
     for arm_id, rule, predicate, extra in arm_defs:
@@ -646,8 +878,8 @@ def judge(candidates, context=None):
         'version': SHADOW_VERSION,
         'recording_only': True,
         'shadow_a': {
-            'rule': 'ordine fair, solo relazione vera spareggio entro 2pp '
-                    '(supporto prezzo+movimento senza bonus)',
+            'rule': 'ordine probabilità pura, nessun bonus '
+                    '(visibile: relazione vera +2pp, supporto nessun bonus)',
             'selections': [shadow_public(c) for c in shadow_a],
             'differs_from_visible': ([c.get('market_id') for c in shadow_a]
                                      != [c.get('market_id') for c in selections]),
@@ -665,6 +897,8 @@ def judge(candidates, context=None):
     }
     return {
         'policy': POLICY,
+        'reading': reading,
+        'drought': drought,
         'shadow': shadow,
         'level': level,
         'promoted': level in ('GOLD', 'PLATINUM'),

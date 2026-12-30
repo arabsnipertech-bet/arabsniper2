@@ -154,6 +154,7 @@ def proximity_watch(matches, now):
             result[fid] = dict(kickoff=f['kickoff'], priority=priority, prices=prices,
                                favorite_gap=bool((v.get('decision_paths') or {}).get('favorite_gap')),
                                fav_vulnerable=bool(fav_vulnerable), pt_volatility=pt_context,
+                               pt_means_total=field_context.get('lambda_pt'),
                                field_verdict=field_context.get('verdict'),
                                session_level=session.get('level'),
                                initial=initial, captured=v.get('captured_at'), version=2)

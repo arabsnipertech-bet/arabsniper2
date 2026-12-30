@@ -1916,13 +1916,26 @@
   const v=meanValues(means),total=(h,a)=>h!==null&&a!==null?h+a:null;
   const pt=total(v.homePt,v.awayPt),ft=total(v.homeFt,v.awayFt),tags=[];
   if(ft!==null)tags.push(ft>=3?'Aperta':ft<=2.2?'Chiusa':'Equilibrata');
-  if(pt!==null&&pt>=1.35)tags.push('Ritmo PT alto');else if(pt!==null&&pt<=.95)tags.push('PT chiuso');
+  // 30/12: never 'PT chiuso'. Low means read 'Medie PT basse', and
+  // 'Primo tempo contrastante' when the market prices PT less closed
+  // (session reading, or Over 1,5 PT fair >=35% among choices).
+  const marketOpen=signal.reading?.contrastante||
+   [...(signal.selections||[]),...(signal.alternatives||[])].some(x=>
+    /Over 1,5 PT/.test(x.label||'')&&(x.probability??x.fair)>=.35);
+  if(pt!==null&&pt>=1.35)tags.push('Ritmo PT alto');
+  else if(pt!==null&&pt<=.95)tags.push(marketOpen?'Primo tempo contrastante':'Medie PT basse');
+  else if(signal.reading?.label)tags.push(signal.reading.label);
   if(ft>0&&v.homeFt/ft>=.62)tags.push('Casa forte');
   if(ft>0&&v.awayFt/ft>=.55)tags.push('Trasferta pericolosa');
   const drought=[means?.home?.ht?.drought,means?.away?.ht?.drought];
-  if(drought.every(x=>Number.isFinite(x)&&x>=1))tags.push('Digiuno PT');
-  const peaks=[means?.home?.ht?.peak,means?.away?.ht?.peak].filter(Boolean).length;
-  if(peaks)tags.push(peaks===2?'Picco entrambe':'Picco');
+  const peakSides=[['Casa',means?.home?.ht?.peak],['Ospite',means?.away?.ht?.peak]]
+   .filter(([,v])=>v).map(([k])=>k);
+  if(drought.every(x=>Number.isFinite(x)&&x>=1)){
+   const who='Casa digiuno PT '+drought[0]+(drought[0]===1?' gara':' gare')+
+    ' · Ospite digiuno PT '+drought[1]+(drought[1]===1?' gara':' gare');
+   tags.push(peakSides.length?who+' · picco '+peakSides.join('+'):
+    'Digiuno senza conferma: '+who+' · nessun picco, non è un segnale');
+  }else if(peakSides.length)tags.push('Picco '+peakSides.join('+'));
   const move=signal.movement_pp??signal.shadow?.movement_pp;
   if(Number.isFinite(move)&&move>=.5)tags.push('Mercato in movimento');
   else if(Number.isFinite(move)&&move<=-.5)tags.push('Quota in salita');
@@ -2006,10 +2019,13 @@
     return '<li data-session-alternative data-level="'+esc(a.level||'BLU')+'" data-outcome="'+outcomeOf(a)+'">'+
      '<span class="mx-alt-level">'+altLevel(a)+'</span><b>'+esc(a.label||'')+'</b>'+
      '<span class="mx-alt-odd">'+num(a.odd,2)+' · '+pct(a.probability??a.fair)+'</span>'+
+     (a.reason?'<small class="mx-alt-reason">'+esc(a.reason)+'</small>':'')+
      (match&&spec?triadOutcomeSlot(match,spec,false):'')+'</li>';}).join('')+'</ul></div>':'';
   const signal=session.selections.find(s=>['GOLD','PLATINUM'].includes(s.level))||session.selections[0]||{};
   return matchMeansBlock(means,{movement_pp:signal.movement_pp,probability:signal.probability,
-   fair:signal.fair,tags:(signal.relations||[]).includes('pt_volatilita')?['PT Volatilità']:[]},lambda)+
+   fair:signal.fair,reading:session.reading||null,
+   selections:session.selections||[],alternatives:session.alternatives||[],
+   tags:(signal.relations||[]).includes('pt_volatilita')?['PT Volatilità']:[]},lambda)+
    head+noBet+'<ul class="mx-ranked-board mx-session-board" data-scan="'+esc(v.captured_at||'')+
    '" data-means="'+esc(JSON.stringify(means))+'" data-lambda="'+esc(JSON.stringify(lambda))+
    '" data-ko="'+esc(v.kickoff||'')+'" data-session-level="'+esc(session.level||'NO_BET')+

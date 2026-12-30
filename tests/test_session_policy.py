@@ -72,7 +72,10 @@ class SessionPolicy(unittest.TestCase):
     def test_favorite_vulnerable_goal_markets_only(self):
         ctx = {'fav_vulnerable': True, 'favorite_movement_pp': 1.4}
         r = S.judge([cand(GGPT, 'GG PT', 4.5, .2), cand(RES2, '2 FT', 3.5, .25)], ctx)
-        self.assertEqual(r['selections'][0]['level'], 'GOLD')
+        # Probability order: 2 FT 25% before GG PT 20%+2pp relation.
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['2 FT', 'GG PT'])
+        self.assertEqual(r['selections'][1]['level'], 'GOLD')
         self.assertEqual([s for s in r['selections'] if s['label'] == '2 FT'][0]['level'],
                          'BLU')
         # No strong favourite drop: no relation, Blu proposal.
@@ -100,9 +103,16 @@ class SessionPolicy(unittest.TestCase):
                           movement_pp=.6, margin_pct=4.0)], {})
         self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
         self.assertEqual(r['level'], 'BLU')
-        # A true relation still prefers inside its group.
+        # 30/12: a true relation is only a small +2pp bonus, it does
+        # not hide a 7pp more probable choice; within 2pp it wins.
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)],
+                    {'pt_volatility': PT})
+        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
+        self.assertEqual(r['alternatives'][0]['label'], 'Over 1,5 PT')
+        self.assertEqual(r['alternatives'][0]['level'], 'GOLD')
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                     cand(OVER15PT, 'Over 1,5 PT', 2.4, .46)],
                     {'pt_volatility': PT})
         self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
         self.assertEqual(r['level'], 'GOLD')
@@ -225,7 +235,7 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'BLU')
         shadow = r['shadow']
         self.assertTrue(shadow['recording_only'])
-        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261227_V3')
+        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261230_V4')
         self.assertEqual(shadow['shadow_a']['selections'][0]['label'],
                          'Over 1,5 ST')
         self.assertEqual(shadow['shadow_a']['selections'][0]['level'], 'BLU')
@@ -239,12 +249,15 @@ class SessionPolicy(unittest.TestCase):
             self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
                              'Over 1,5 ST')
             self.assertFalse(r['shadow']['shadow_a']['differs_from_visible'])
-        # A true relation within 2pp keeps the tie-break bonus.
+        # 30/12 shadow A is pure probability, no bonus: visible
+        # +2pp relation wins, shadow A records the higher fair.
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .455)],
                     {'pt_volatility': PT})
+        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
         self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
-                         'Over 1,5 PT')
+                         'Over 1,5 ST')
+        self.assertTrue(r['shadow']['shadow_a']['differs_from_visible'])
 
     def test_shadow_b_combo_thresholds_visible_alternative_unchanged(self):
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
@@ -325,7 +338,8 @@ class SessionPolicy(unittest.TestCase):
                  movement_pp=.8, margin_pct=4.0)],
             {'field_verdict': 'RITMO_PT_ALTO'})
         labels = [x['label'] for x in r['selections']]
-        self.assertEqual(labels, ['Over 1,5 ST', 'GG ST', '1 FT'])
+        # Probability order 30/12: 46% / 40% / 31%.
+        self.assertEqual(labels, ['Over 1,5 ST', '1 FT', 'GG ST'])
         alt_labels = [x['label'] for x in r['alternatives']]
         self.assertIn('Over 1,5 PT', alt_labels)
         self.assertNotIn('Over 2,5 ST', labels + alt_labels)
@@ -349,7 +363,118 @@ class SessionPolicy(unittest.TestCase):
                      cand(res1, '1 FT', 2.41, .40),
                      cand(under, 'Over 3,5 FT', 4.10, .23)], ctx)
         self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 ST', '1 FT', 'GG ST'])
+
+    def test_brisbane_20261230_probability_gg_contrary_drought_reading(self):
+        # Brisbane-like board 30/12: low PT means but market less
+        # closed, both drought without peak, second-half choices
+        # pushed, 1 FT supported while 2 FT moved contrary and was
+        # only in Studio. New rule: probability order, weak GG not
+        # second, contrary sign visible, drought unconfirmed.
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        resx = {'kind': 'result', 'period': 'ft', 'side': 'x'}
+        combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                 'line': .5, 'extra': .5}
+        ctx = {'pt_volatility': {
+            'both_drought': True, 'peak_teams': 0, 'lambda_pt': 0.9,
+            'home': {'drought': 2, 'peak': False},
+            'away': {'drought': 1, 'peak': False}}}
+        r = S.judge([
+            cand(OVER15PT, 'Over 1,5 PT', 2.5, .38),
+            cand(over15st, 'Over 1,5 ST', 2.05, .46),
+            cand(GGPT, 'GG PT', 4.4, .21),
+            cand(ggst, 'GG ST', 3.25, .29),
+            cand(res1, '1 FT', 2.15, .44, movement_pp=.8, margin_pct=4.0),
+            cand(resx, 'X FT', 3.6, .26),
+            cand(RES2, '2 FT', 3.1, .30, movement_pp=-1.4),
+            cand(combo, 'Over 0,5 PT + Over 0,5 ST', 1.85, .52,
+                 margin_pct=10.0)], ctx)
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 ST', '1 FT', 'GG ST'])
+        self.assertEqual(r['level'], 'BLU')
+        one = r['selections'][1]
+        self.assertIn('prudente 1X2', one['reason'])
+        self.assertIn('non spingono', one['reason'])
+        alts = {x['label']: x for x in r['alternatives']}
+        self.assertIn('2 FT', alts)  # contrary sign never hidden
+        self.assertIn('segno contrario visibile', alts['2 FT']['reason'])
+        self.assertIn('movimento contrario forte', alts['2 FT']['reason'])
+        self.assertIn('Over 1,5 PT', alts)
+        self.assertIn('digiuno senza conferma', alts['Over 1,5 PT']['reason'])
+        self.assertIn('Casa digiuno PT 2 gare', alts['Over 1,5 PT']['reason'])
+        self.assertIn('Ospite digiuno PT 1 gara', alts['Over 1,5 PT']['reason'])
+        self.assertIn('nessun picco', alts['Over 1,5 PT']['reason'])
+        self.assertEqual(alts['Over 1,5 PT']['relations'], [])
+        self.assertEqual(r['reading']['label'], 'Primo tempo contrastante')
+        self.assertTrue(r['reading']['contrastante'])
+        arms = {a['arm']: a for a in r['shadow']['arms']}
+        self.assertEqual(len(arms), 12)
+        self.assertEqual(arms['segno_contrario']['selection']['label'], '2 FT')
+        self.assertEqual(
+            arms['medie_basse_mercato_aperto']['selection']['label'],
+            'Over 1,5 PT')
+        self.assertIsNone(arms['digiuno_forte_picco']['selection'])
+        self.assertEqual(
+            arms['ordine_probabilita_pura']['selection']['label'],
+            'Over 0,5 PT + Over 0,5 ST')
+
+    def test_drought_strong_peak_full_text_and_shadow(self):
+        ctx = {'pt_volatility': {
+            'both_drought': True, 'peak_teams': 2, 'lambda_pt': 0.9,
+            'home': {'drought': 3, 'peak': True},
+            'away': {'drought': 1, 'peak': True}}}
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.5, .38)], ctx)
+        self.assertEqual(r['level'], 'GOLD')
+        reason = r['selections'][0]['reason']
+        self.assertIn('Casa digiuno PT 3 gare', reason)
+        self.assertIn('Ospite digiuno PT 1 gara', reason)
+        self.assertIn('picco storia prolifica Casa+Ospite', reason)
+        self.assertTrue(r['drought']['strong'])
+        arms = {a['arm']: a for a in r['shadow']['arms']}
+        self.assertEqual(arms['digiuno_forte_picco']['selection']['label'],
+                         'Over 1,5 PT')
+        # Low means + market open (fair 38%): contrastante, not closed.
+        self.assertEqual(r['reading']['label'], 'Primo tempo contrastante')
+        # Market also closed: medie PT basse only.
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 3.4, .27)], ctx)
+        self.assertEqual(r['reading']['label'], 'Medie PT basse')
+
+    def test_gg_strong_stays_second_weak_drops(self):
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
+                 'line': .5, 'extra': .5}
+        # Strong GG 38% is second on probability.
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 2.05, .46),
+                     cand(ggst, 'GG ST', 2.5, .38),
+                     cand(res1, '1 FT', 3.1, .30)], {})
+        self.assertEqual([x['label'] for x in r['selections']],
                          ['Over 1,5 ST', 'GG ST', '1 FT'])
+        # Weak GG 21% drops behind 1X2 and combo-other slot fill:
+        # here 1X2 44% and the combo stays alternative, GG third.
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 2.05, .46),
+                     cand(GGPT, 'GG PT', 4.4, .21),
+                     cand(res1, '1 FT', 2.15, .44),
+                     cand(combo, 'Over 0,5 PT + Over 0,5 ST', 1.85, .52,
+                          margin_pct=10.0)], {})
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 ST', '1 FT', 'GG PT'])
+
+    def test_1x2_support_no_bonus_contrary_sign_visible(self):
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        # Support on 1 does not push it over a more probable 2;
+        # the supported 1 stays visible as contrary alternative.
+        r = S.judge([cand(res1, '1 FT', 2.35, .40,
+                          movement_pp=.9, margin_pct=4.0),
+                     cand(RES2, '2 FT', 2.3, .41, movement_pp=-1.2)], {})
+        self.assertEqual([x['label'] for x in r['selections']], ['2 FT'])
+        self.assertEqual(r['selections'][0]['level'], 'BLU')
+        alts = {x['label']: x for x in r['alternatives']}
+        self.assertIn('1 FT', alts)
+        self.assertIn('segno contrario visibile', alts['1 FT']['reason'])
 
     def test_probability_is_fair(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)], {})

@@ -239,11 +239,22 @@
       const ftTotal=homeFt!==null&&awayFt!==null?homeFt+awayFt:null,ptTotal=homePt!==null&&awayPt!==null?homePt+awayPt:null;
       const x=Object.values(d.current||{}).find(Boolean)||{};
       const tags=[];if(ftTotal!==null)tags.push(ftTotal>=3?'Aperta':ftTotal<=2.2?'Chiusa':'Equilibrata');
-      if(ptTotal!==null&&ptTotal>=1.35)tags.push('Ritmo PT alto');else if(ptTotal!==null&&ptTotal<=.95)tags.push('PT chiuso');
+      const marketOpen=d.session?.reading?.contrastante||
+       [...(d.session?.selections||[]),...(d.session?.alternatives||[])].some(x=>
+        /Over 1,5 PT/.test(x.label||'')&&(x.probability??x.fair)>=.35);
+      if(ptTotal!==null&&ptTotal>=1.35)tags.push('Ritmo PT alto');
+      else if(ptTotal!==null&&ptTotal<=.95)tags.push(marketOpen?'Primo tempo contrastante':'Medie PT basse');
+      else if(d.session?.reading?.label)tags.push(d.session.reading.label);
       if(ftTotal>0&&homeFt/ftTotal>=.62)tags.push('Casa forte');if(ftTotal>0&&awayFt/ftTotal>=.55)tags.push('Trasferta pericolosa');
-      if([means?.home?.ht?.drought,means?.away?.ht?.drought].every(v=>Number.isFinite(v)&&v>=1))tags.push('Digiuno PT');
-      const peaks=[means?.home?.ht?.peak,means?.away?.ht?.peak].filter(Boolean).length;
-      if(peaks)tags.push(peaks===2?'Picco entrambe':'Picco');
+      const drought=[means?.home?.ht?.drought,means?.away?.ht?.drought];
+      const peakSides=[['Casa',means?.home?.ht?.peak],['Ospite',means?.away?.ht?.peak]]
+       .filter(([,v])=>v).map(([k])=>k);
+      if(drought.every(v=>Number.isFinite(v)&&v>=1)){
+       const who='Casa digiuno PT '+drought[0]+(drought[0]===1?' gara':' gare')+
+        ' · Ospite digiuno PT '+drought[1]+(drought[1]===1?' gara':' gare');
+       tags.push(peakSides.length?who+' · picco '+peakSides.join('+'):
+        'Digiuno senza conferma: '+who+' · nessun picco, non è un segnale');
+      }else if(peakSides.length)tags.push('Picco '+peakSides.join('+'));
       const ip=d.interceptor?.pick,best=d.interceptor?.alternatives?.[0];
       if((ip?.tags||[]).includes('PT Volatilità')||ip?.pt_volatility?.active||(best?.tags||[]).includes('PT Volatilità')||best?.pt_volatility?.active)tags.push('PT Volatilità');
       if(Number.isFinite(x.delta)&&x.delta*100>=.5)tags.push('Mercato in movimento');
