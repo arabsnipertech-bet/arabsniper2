@@ -13,7 +13,7 @@ function inBand(q){
 }
 
 // Sessione giornaliera judge: exact parity with src/session_policy.py.
-export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261230_V6';
+export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261230_V7';
 // B 22/12/2026: prezzo+movimento is support only, never Gold/Platinum
 // alone or as second relation; labels honest, old rule in shadow_old.
 // 30/12/2026 (Bruno, Brisbane): probability first, order score =
@@ -35,7 +35,7 @@ export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261230_V6';
 // main selection while another sensible quote exists (reserved
 // alternative, sole-quote main Blu); versioned recording-only arms;
 // tags prospective. No shadow arm ever promotes or shows in Gold.
-export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261230_V5';
+export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261230_V6';
 const JOINT=new Set(['halves_total','pt_ft_total','pt_btts_ft_total','both_halves']);
 const REL_LABELS={favorita_vulnerabile:'Favorita in calo, difesa vulnerabile',
  pt_volatilita:'PT Volatilità: digiuno e picco',prezzo_movimento:'Prezzo e movimento coerenti'};
@@ -72,16 +72,24 @@ function goalMarket(spec){return(spec.kind==='total'&&spec.side==='over')||
 function sessionRelations(c,ctx){const spec=c.spec,found=[];
  if(goalMarket(spec)&&ctx.fav_vulnerable&&Number.isFinite(ctx.favorite_movement_pp)&&
     ctx.favorite_movement_pp>=1)found.push('favorita_vulnerabile');
- const pt=ctx.pt_volatility||{};
- if(spec.period==='ht'&&goalMarket(spec)&&pt.both_drought&&(pt.peak_teams||0)>=1&&
+ const pt=ctx.pt_volatility||{},drought=droughtDetail(ctx);
+ const over15ht=spec.kind==='total'&&spec.period==='ht'&&spec.side==='over'&&spec.line===1.5;
+ if(over15ht){if(drought.both_drought&&drought.both_peak&&Number.isFinite(c.odd)&&
+    c.odd>=2.30&&c.odd<=2.99&&Number.isFinite(c.margin_pct)&&c.margin_pct<=7)
+   found.push('pt_volatilita');}
+ else if(spec.period==='ht'&&goalMarket(spec)&&pt.both_drought&&(pt.peak_teams||0)>=1&&
     Number.isFinite(c.margin_pct)&&c.margin_pct<=7)found.push('pt_volatilita');
+ const ptVeto=over15ht&&drought.one_strong&&!drought.both_peak;
  const support=[];
  if(Number.isFinite(c.movement_pp)&&c.movement_pp>=.5&&!c.reversal&&
     Number.isFinite(c.margin_pct)&&c.margin_pct<=6.5&&
     Number.isFinite(c.fair)&&Number.isFinite(c.odd)&&c.fair*c.odd>=.94)
   support.push('prezzo_movimento');
  const tags=[...found,...support].filter(r=>['prezzo_movimento','pt_volatilita'].includes(r));
+ if(over15ht&&drought.both_drought&&drought.peak_teams>=1&&!tags.includes('pt_volatilita'))
+  tags.push('pt_volatilita');
  if(Number.isFinite(c.movement_pp)&&c.movement_pp<=-1)return[[],true,tags,[],[]];
+ if(ptVeto)return[[],false,tags,support,[...found,...support]];
  return[found,false,tags,support,[...found,...support]];}
 export function droughtDetail(context={}){
  const pt=context.pt_volatility||{},sides={};
@@ -105,7 +113,10 @@ export function droughtDetail(context={}){
  return{both_drought:both,home_drought:sides.home.drought,
   away_drought:sides.away.drought,home_peak:sides.home.peak,
   away_peak:sides.away.peak,peak_teams:peakTeams,
-  confirmed:both&&peakTeams>=1,strong:both&&peakTeams>=2,
+  confirmed:both&&peakTeams>=1,strong:both&&peakTeams>=2,both_peak:peakTeams>=2,
+  one_strong:Object.values(sides).filter(v=>v.drought!==null&&v.drought>=2).length===1,
+  weak_any:Object.values(sides).some(v=>v.drought===1)&&
+   !Object.values(sides).some(v=>v.drought!==null&&v.drought>=2),
   text:who?who+' · '+peakText:null};}
 export function ptReading(candidates,context={}){
  const pt=context.pt_volatility||{};
@@ -128,9 +139,15 @@ export function ptReading(candidates,context={}){
   over15_pt_fair:over15,over05_pt_fair:over05,contrastante:low&&marketOpen};}
 export function judgeSession(candidates,context={}){
  const drought=droughtDetail(context),reading=ptReading(candidates,context);
+ let stRef=null;
+ for(const raw of candidates||[]){const spec=raw?.spec||{};
+  if(spec.kind==='total'&&spec.period==='sh'&&spec.side==='over'&&spec.line===1.5&&
+   Number.isFinite(raw.odd)&&raw.odd>=1.7&&raw.odd<=5&&Number.isFinite(raw.fair)&&
+   raw.fair>0&&raw.fair<1&&!(Number.isFinite(raw.margin_pct)&&raw.margin_pct>8)&&
+   (!stRef||raw.fair>stRef.fair))stRef={odd:raw.odd,fair:raw.fair};}
  const eligible=[],discarded=[];
  for(const raw of candidates||[]){if(!raw||!raw.spec)continue;
-  const c={...raw,group:sessionGroup(raw.spec)};c.group_label=GROUP_LABELS[c.group];c.drought=null;
+  const c={...raw,group:sessionGroup(raw.spec)};c.group_label=GROUP_LABELS[c.group];c.drought=null;c.pt_st=null;
   let reason=null;
   const cap=c.spec.kind==='halves_total'&&c.spec.side==='over'&&c.spec.line===.5&&c.spec.extra===.5?10.5:8;
   if(!sessionBinary(c.spec))reason='mercato non binario: fair non è probabilità di vincita';
@@ -144,6 +161,18 @@ export function judgeSession(candidates,context={}){
   c.order_score_pp=100*c.fair+(rels.length?2:0);
   c.level=new Set(rels).size>=2?'PLATINUM':rels.length?'GOLD':'BLU';
   c.probability=c.fair;
+  if(c.spec.kind==='total'&&c.spec.period==='ht'&&c.spec.side==='over'&&c.spec.line===1.5){
+   const diffPp=stRef?100*(stRef.fair-c.fair):null;
+   const ratio=stRef?c.odd/stRef.odd:null;
+   const mainAllowed=c.fair>=.40&&c.odd>=2.10&&c.odd<=2.45&&
+    (diffPp===null||diffPp<=12)&&(ratio===null||ratio>=1.30);
+   c.pt_st={st_odd:stRef?stRef.odd:null,st_fair:stRef?stRef.fair:null,
+    diff_pp:diffPp===null?null:Math.round(diffPp*10000)/10000,
+    odd_ratio:ratio===null?null:Math.round(ratio*10000)/10000,
+    main_allowed:mainAllowed,gold_relation:rels.includes('pt_volatilita'),
+    one_strong_drought_veto:drought.one_strong&&!drought.both_peak};
+   if(stRef&&!rels.includes('pt_volatilita'))
+    c.order_score_pp=Math.min(c.order_score_pp,100*stRef.fair-.01);}
   const ptGoal=c.spec.period==='ht'&&goalMarket(c.spec);
   if(ptGoal&&drought.text)c.drought=drought;
   const relText=rels.map(r=>r==='pt_volatilita'&&drought.text?
@@ -159,6 +188,16 @@ export function judgeSession(candidates,context={}){
     ' (supporto, non Gold)':'Proposta Blu: nessuna relazione provata';
   if(ptGoal&&drought.both_drought&&!drought.confirmed&&!vetoed)
    c.reason+=' · digiuno senza conferma: '+drought.text+', non è un segnale';
+  if(c.pt_st){
+   if(c.pt_st.one_strong_drought_veto&&drought.text)
+    c.reason+=' · digiuno forte di una sola squadra senza picco di entrambe: niente promozione PT · '+drought.text;
+   if(!c.pt_st.main_allowed){
+    if(c.fair<.35)c.reason+=' · Over 1,5 PT sotto 35%: non principale, il secondo tempo resta davanti';
+    else if(c.fair<.40)c.reason+=' · Over 1,5 PT in alternativa: quota più alta'+
+     (c.pt_st.diff_pp!==null?', probabilità circa '+c.pt_st.diff_pp.toFixed(0)+' punti più bassa del secondo tempo':'');
+    else if(c.pt_st.diff_pp!==null&&c.pt_st.diff_pp>=13)
+     c.reason+=' · Over 1,5 PT non principale: circa '+c.pt_st.diff_pp.toFixed(0)+' punti sotto il secondo tempo';
+    else c.reason+=' · Over 1,5 PT non principale per quota o rapporto quota col secondo tempo';}}
   eligible.push(c);}
  const isCombo05=c=>c.spec.kind==='halves_total'&&c.spec.side==='over'&&
   c.spec.line===.5&&c.spec.extra===.5;
@@ -169,10 +208,11 @@ export function judgeSession(candidates,context={}){
   JOINT.has(c.spec.kind)?`${c.spec.kind}|${c.spec.line}|${c.spec.extra}`:
   `${c.spec.kind}|${c.spec.period}|${c.spec.side}`;
  const ordered=[...eligible].sort(rank);
- const pick=(list,sink=null)=>{const picked=[],families=new Set();
+ const pick=(list,sink=null,applyPtRule=true)=>{const picked=[],families=new Set();
   const comboSole=eligible.length===1;
   for(const c of list){if(picked.length>=3)break;
    if(isCombo05(c)&&!comboSole)continue;
+   if(applyPtRule&&c.pt_st&&!c.pt_st.main_allowed&&eligible.length>1)continue;
    if(families.has(family(c)))continue;
    if(sessionCoherent([...picked.map(x=>x.spec),c.spec])){
     picked.push(c);families.add(family(c));}
@@ -199,6 +239,10 @@ export function judgeSession(candidates,context={}){
   for(const c of ordered){if(c.spec.period!=='ht'||chosen.has(c))continue;
    c.reserved_reason='lettura Ritmo PT alto: scelta PT visibile';
    alts.push(c);break;}
+ for(const c of ordered){if(!c.pt_st||chosen.has(c)||c.pt_st.main_allowed)continue;
+  if(c.fair<.35&&!c.relations.length)continue;
+  c.reserved_reason='Over 1,5 PT alternativa per regola PT/ST: secondo tempo principale';
+  if(!alts.includes(c))alts.push(c);break;}
  for(const c of ordered){if(!isCombo05(c)||chosen.has(c))continue;
   c.reserved_reason='COMBO riservata in alternativa per regola';
   if(!alts.includes(c))alts.push(c);break;}
@@ -217,6 +261,12 @@ export function judgeSession(candidates,context={}){
   if(weakSeen===1){c.level='STUDIO';c.reason='Alternativa Studio'+note;}
   else{c.level='OSSERVAZIONE';c.reason='Alternativa in osservazione'+note;}}
  for(const c of alts){
+  if(c.pt_st&&!c.pt_st.main_allowed){
+   if(c.fair<.40)c.reason+=' · Over 1,5 PT: quota più alta'+
+    (c.pt_st.diff_pp!==null?', probabilità circa '+c.pt_st.diff_pp.toFixed(0)+' punti più bassa del secondo tempo':'');
+   else c.reason+=' · Over 1,5 PT non principale per quota, differenza o rapporto quota col secondo tempo';
+   if(c.pt_st.one_strong_drought_veto)
+    c.reason+=' · digiuno forte di una sola squadra senza picco di entrambe: niente promozione PT';}
   if(c.reserved_reason)c.reason+=' · '+c.reserved_reason;
   if(c.contrary_sign){c.reason+=' · segno contrario visibile';
    if(c.vetoed)c.reason+=' · movimento contrario forte';}
@@ -235,7 +285,7 @@ export function judgeSession(candidates,context={}){
   odd:c.odd,fair:c.fair,probability:c.probability,campo:c.campo??null,
   margin_pct:c.margin_pct,movement_pp:c.movement_pp,level:c.level,
   relations:c.relations,support:c.support||[],tags:c.tags||[],reason:c.reason,
-  drought:c.drought??null});
+  drought:c.drought??null,pt_st:c.pt_st??null});
  const levels=selections.map(c=>c.level);
  const level=levels.includes('PLATINUM')?'PLATINUM':levels.includes('GOLD')?'GOLD':
   selections.length?'BLU':'NO_BET';
@@ -247,7 +297,7 @@ export function judgeSession(candidates,context={}){
  const shadowOrdered=[...eligible].sort(shadowRank);
  const savedScores=new Map(eligible.map(c=>[c,c.order_score_pp]));
  for(const c of eligible)c.order_score_pp=100*c.fair;
- let shadowA;try{shadowA=pick(shadowOrdered);}
+ let shadowA;try{shadowA=pick(shadowOrdered,null,false);}
  finally{for(const c of eligible)c.order_score_pp=savedScores.get(c);}
  const shadowB=eligible.filter(c=>isCombo05(c)&&c.fair>=.48&&c.odd<=1.95)
   .sort((a,b)=>b.fair-a.fair||a.odd-b.odd||
@@ -305,6 +355,9 @@ export function judgeSession(candidates,context={}){
   ['digiuno_forte_picco',
    'Over 1,5 PT: entrambe digiuno PT e picco storia prolifica entrambe le squadre',
    c=>specIs(c,'total','ht','over',1.5)&&drought.strong,{drought}],
+  ['digiuno_debole_quota_260_299',
+   'Over 1,5 PT: digiuno debole (una gara) senza digiuno forte, quota 2,60-2,99, solo shadow',
+   c=>specIs(c,'total','ht','over',1.5)&&drought.weak_any&&c.odd>=2.60&&c.odd<=2.99,{drought}],
   ['segno_contrario',
    'Segno 1X2 contrario alla selezione (o movimento contrario forte), sempre visibile in alternativa',
    c=>c===contrarySign,null],

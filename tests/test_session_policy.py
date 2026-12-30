@@ -93,7 +93,11 @@ class SessionPolicy(unittest.TestCase):
                      cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(GGPT, 'GG PT', 4.5, .2)], {})
         self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
-        self.assertEqual([x['label'] for x in r['selections']], ['Over 1,5 ST', 'Over 1,5 PT', 'GG PT'])
+        # V7 PT/ST: PT 40% quota 2,4 vs ST quota 2,0 rapporto 1,20
+        # sotto 1,30: PT alternativa visibile, non principale.
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 ST', 'GG PT'])
+        self.assertIn('Over 1,5 PT', [x['label'] for x in r['alternatives']])
 
     def test_relation_preferred_inside_group(self):
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
@@ -109,13 +113,17 @@ class SessionPolicy(unittest.TestCase):
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)],
                     {'pt_volatility': PT})
         self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
-        self.assertEqual(r['selections'][1]['label'], 'Over 1,5 PT')
-        self.assertEqual(r['selections'][1]['level'], 'GOLD')
+        self.assertEqual(r['alternatives'][0]['label'], 'Over 1,5 PT')
+        self.assertEqual(r['alternatives'][0]['level'], 'GOLD')
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .46)],
                     {'pt_volatility': PT})
-        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
-        self.assertEqual(r['level'], 'GOLD')
+        # V7: rapporto quota 1,20 < 1,30, ST principale e PT
+        # alternativa Gold visibile, mai davanti allo ST.
+        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
+        self.assertEqual(r['alternatives'][0]['label'], 'Over 1,5 PT')
+        self.assertEqual(r['alternatives'][0]['level'], 'GOLD')
+        self.assertEqual(r['level'], 'BLU')
 
     def test_group5_competes_by_probability(self):
         under = {'kind': 'total', 'period': 'ft', 'side': 'under', 'line': 2.5}
@@ -236,11 +244,13 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'BLU')
         shadow = r['shadow']
         self.assertTrue(shadow['recording_only'])
-        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261230_V5')
+        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261230_V6')
         self.assertEqual(shadow['shadow_a']['selections'][0]['label'],
                          'Over 1,5 ST')
         self.assertEqual(shadow['shadow_a']['selections'][0]['level'], 'BLU')
-        self.assertFalse(shadow['shadow_a']['differs_from_visible'])
+        # V7: visible keeps PT alternative, shadow A pure
+        # probability records it main, so they differ.
+        self.assertTrue(shadow['shadow_a']['differs_from_visible'])
         # V3: price+movement support earns no shadow A bonus, even
         # within 2pp: fair-first still records the higher-fair Blu.
         for fair in (.455, .45):
@@ -249,13 +259,15 @@ class SessionPolicy(unittest.TestCase):
                               movement_pp=.6, margin_pct=4.0)], {})
             self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
                              'Over 1,5 ST')
-            self.assertFalse(r['shadow']['shadow_a']['differs_from_visible'])
-        # 30/12 shadow A is pure probability, no bonus: visible
-        # +2pp relation wins, shadow A records the higher fair.
+            self.assertTrue(r['shadow']['shadow_a']['differs_from_visible'])
+        # V7 shadow A is pure probability, no bonus and no PT/ST
+        # gate: visible ST main + PT Gold alternative, shadow A
+        # records PT main on probability.
         r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(OVER15PT, 'Over 1,5 PT', 2.4, .455)],
                     {'pt_volatility': PT})
-        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 PT')
+        self.assertEqual(r['selections'][0]['label'], 'Over 1,5 ST')
+        self.assertEqual(r['alternatives'][0]['label'], 'Over 1,5 PT')
         self.assertEqual(r['shadow']['shadow_a']['selections'][0]['label'],
                          'Over 1,5 ST')
         self.assertTrue(r['shadow']['shadow_a']['differs_from_visible'])
@@ -415,7 +427,7 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['reading']['label'], 'Primo tempo contrastante')
         self.assertTrue(r['reading']['contrastante'])
         arms = {a['arm']: a for a in r['shadow']['arms']}
-        self.assertEqual(len(arms), 12)
+        self.assertEqual(len(arms), 13)
         self.assertEqual(arms['segno_contrario']['selection']['label'], '2 FT')
         self.assertEqual(
             arms['medie_basse_mercato_aperto']['selection']['label'],
@@ -502,3 +514,85 @@ class PtAltoVisible(unittest.TestCase):
         self.assertEqual(r['reading']['label'], 'Ritmo PT alto')
         visible = r['selections'] + r['alternatives']
         self.assertIn('Over 1,5 PT', [x['label'] for x in visible])
+
+
+class PtStRuleV7(unittest.TestCase):
+    OVER15ST = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+
+    def test_pt_main_only_inside_gate_st_first(self):
+        # PT 42% quota 2,45, ST 50% quota 1,85: diff 8pp,
+        # rapporto 1,32: PT principale ma ST davanti.
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.45, .42),
+                     cand(self.OVER15ST, 'Over 1,5 ST', 1.85, .50)], {})
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 ST', 'Over 1,5 PT'])
+        self.assertTrue(r['selections'][1]['pt_st']['main_allowed'])
+        # Rapporto sotto 1,30: PT alternativa con motivo.
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .42),
+                     cand(self.OVER15ST, 'Over 1,5 ST', 2.0, .47)], {})
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 ST'])
+        self.assertEqual(r['alternatives'][0]['label'], 'Over 1,5 PT')
+        self.assertIn('regola PT/ST', r['alternatives'][0]['reason'])
+
+    def test_pt_35_40_alternative_below_35_never_main(self):
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.65, .37),
+                     cand(self.OVER15ST, 'Over 1,5 ST', 1.9, .49)], {})
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Over 1,5 ST'])
+        alt = r['alternatives'][0]
+        self.assertEqual(alt['label'], 'Over 1,5 PT')
+        self.assertIn('quota più alta', alt['reason'])
+        self.assertIn('12 punti più bassa', alt['reason'])
+        # Sotto 35% e 13pp+ sotto ST: mai principale.
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 3.1, .31),
+                     cand(self.OVER15ST, 'Over 1,5 ST', 1.9, .49),
+                     cand(RES2, '2 FT', 3.5, .25)], {})
+        self.assertNotIn('Over 1,5 PT',
+                         [x['label'] for x in r['selections']])
+
+    def test_pt_gold_only_both_drought_both_peak_band(self):
+        both_peak = {'pt_volatility': {
+            'both_drought': True, 'peak_teams': 2,
+            'home': {'drought': 2, 'peak': True},
+            'away': {'drought': 1, 'peak': True}}}
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.5, .38),
+                     cand(self.OVER15ST, 'Over 1,5 ST', 1.9, .49)],
+                    both_peak)
+        alt = r['alternatives'][0]
+        self.assertEqual(alt['label'], 'Over 1,5 PT')
+        self.assertEqual(alt['level'], 'GOLD')
+        # Una sola squadra con picco: niente Gold PT.
+        one_peak = {'pt_volatility': {
+            'both_drought': True, 'peak_teams': 1,
+            'home': {'drought': 1, 'peak': True},
+            'away': {'drought': 1, 'peak': False}}}
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.5, .38)], one_peak)
+        self.assertEqual(r['level'], 'BLU')
+        # Fuori fascia 2,30-2,99: niente Gold PT.
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 3.1, .31)], both_peak)
+        self.assertEqual(r['level'], 'BLU')
+
+    def test_one_strong_drought_veto_and_weak_shadow(self):
+        ctx = {'pt_volatility': {
+            'both_drought': False, 'peak_teams': 0,
+            'home': {'drought': 3, 'peak': False},
+            'away': {'drought': 0, 'peak': False}},
+            'fav_vulnerable': True, 'favorite_movement_pp': 1.4}
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.5, .38)], ctx)
+        self.assertEqual(r['level'], 'BLU')
+        self.assertEqual(r['selections'][0]['relations'], [])
+        self.assertIn('niente promozione PT',
+                      r['selections'][0]['reason'])
+        weak = {'pt_volatility': {
+            'both_drought': False, 'peak_teams': 0,
+            'home': {'drought': 1, 'peak': False},
+            'away': {'drought': 0, 'peak': False}}}
+        r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.8, .34)], weak)
+        arms = {a['arm']: a for a in r['shadow']['arms']}
+        self.assertEqual(
+            arms['digiuno_debole_quota_260_299']['selection']['label'],
+            'Over 1,5 PT')
+        self.assertTrue(
+            arms['digiuno_debole_quota_260_299']['recording_only'])
+        self.assertEqual(r['level'], 'BLU')
