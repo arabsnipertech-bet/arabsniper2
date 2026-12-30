@@ -68,8 +68,17 @@ def _pt_volatility(key,odd,fair,context):
     active=bool(context.get('both_drought') and (context.get('peak_teams') or 0)>=1
                 and price_edge is not None and price_edge>=0.95
                 and finite(lam) and lam>=floor)
+    home,away=context.get('home') or {},context.get('away') or {}
+    def _dry(side,label):
+        n=side.get('drought')
+        return f"{label} digiuno PT {int(n)} {'gara' if n==1 else 'gare'}" if finite(n) else None
+    who=[x for x in (_dry(home,'Casa'),_dry(away,'Ospite')) if x]
+    peak_who=[label for label,side in (('Casa',home),('Ospite',away)) if side.get('peak')]
+    drought_text=(' · '.join(who)+' · '+(('picco storia prolifica '+'+'.join(peak_who)) if peak_who else 'nessun picco')) if who else None
     return {'active':active,'strong':bool(active and context.get('peak_teams')==2),
             'both_drought':bool(context.get('both_drought')),'peak_teams':context.get('peak_teams'),
+            'drought_text':drought_text,
+            'unconfirmed':bool(context.get('both_drought') and not (context.get('peak_teams') or 0)),
             'lambda_pt':lam if finite(lam) else None,'lambda_source':context.get('lambda_source'),'lambda_floor':floor,
             'price_edge':round(price_edge,4) if price_edge is not None else None,
             'home':context.get('home'),'away':context.get('away')}
@@ -160,14 +169,14 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     pt_vol=_pt_volatility(key,odd,fair,pt_context)
     if pt_vol and pt_vol['active']:
         score+=2 if pt_vol['strong'] else 1.5
-        proofs.append('PT Volatilità forte: entrambe digiuno PT e storia prolifica' if pt_vol['strong'] else 'PT Volatilità: entrambe digiuno PT, storia prolifica')
+        proofs.append(('PT Volatilità forte: ' if pt_vol['strong'] else 'PT Volatilità: ')+(pt_vol.get('drought_text') or 'entrambe digiuno PT, storia prolifica'))
         families.add('pt_volatility')
     elif key in ('gg_ht','over25_ht') and pt_vol and pt_vol.get('both_drought') and (pt_vol.get('peak_teams') or 0)>=1:
         # Digiuno+picco context without the lambda/edge floor that made
         # PT Volatilità unreachable on GG/Over 2,5 PT; second proof and
         # the Campo veto below keep it from validating alone.
         score+=1.5;v8_points+=1.5;v8_families.add('pt_volatility')
-        proofs.append('PT Volatilità contesto: entrambe digiuno PT, storia prolifica');families.add('pt_volatility')
+        proofs.append('PT Volatilità contesto: '+(pt_vol.get('drought_text') or 'entrambe digiuno PT, storia prolifica'));families.add('pt_volatility')
     # V5 PT engine: Campo above fair is not a PT proof (trap in study);
     # lambda PT is only the volatility floor above, never a rising score.
     if campo_diff is not None and key not in PT_MARKETS:

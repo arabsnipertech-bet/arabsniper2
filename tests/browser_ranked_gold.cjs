@@ -102,7 +102,7 @@ async function run(){
      assert.match(await panes.innerText(),/GG FT.*Convergenza.*entrambe le squadre a segno.*EV neutro/s);
      assert.doesNotMatch(await panes.innerText(),/λ PT/);
      assert.equal(await page.locator('.mx-match-means').count(),1);
-     assert.match(await page.locator('.mx-match-means').innerText(),/Media PT Casa 0,80 · Trasferta 0,50 · Totale 1,30[\s\S]*Media ST[\s\S]*Media FT Casa 1,80 · Trasferta 1,10 · Totale 2,90[\s\S]*Attesi λ Campo PT 1,30 · FT 2,90[\s\S]*Digiuno PT[\s\S]*Picco entrambe/);
+     assert.match(await page.locator('.mx-match-means').innerText(),/Media PT Casa 0,80 · Trasferta 0,50 · Totale 1,30[\s\S]*Media ST[\s\S]*Media FT Casa 1,80 · Trasferta 1,10 · Totale 2,90[\s\S]*Attesi λ Campo PT 1,30 · FT 2,90[\s\S]*Casa digiuno PT 1 gara · Ospite digiuno PT 2 gare · picco Casa\+Ospite/);
      assert.equal(await panes.getByRole('meter').getAttribute('aria-valuetext'),'59,0%');
      assert.equal(await panes.getByText('✕ PERSA').evaluate(el=>getComputedStyle(el).color),'rgb(254, 226, 226)');
      assert.equal(await slot.evaluate(el=>el.clientHeight),height);
@@ -151,7 +151,7 @@ async function run(){
    assert.match(await live.innerText(),/2ª di 3.*Linea 2.*Motivo 2.*Campo.*Mercato.*Aggio.*OCI 22/s);
    assert.doesNotMatch(await live.innerText(),/λ PT/);
    assert.equal(await page.locator('.mx-match-means').count(),1);
-   assert.match(await page.locator('.mx-match-means').innerText(),/Media PT[\s\S]*Media ST[\s\S]*Media FT[\s\S]*Digiuno PT[\s\S]*Picco/);
+   assert.match(await page.locator('.mx-match-means').innerText(),/Media PT[\s\S]*Media ST[\s\S]*Media FT[\s\S]*Casa digiuno PT 1 gara · Ospite digiuno PT 1 gara · picco Casa/);
    await live.getByRole('button',{name:'Scelta successiva'}).click();
    assert.match(await live.innerText(),/Linea 3.*Motivo 3/s);
    assert.equal(await page.locator('[data-fast-archive]').count(),1);

@@ -123,7 +123,9 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // Favourite dropping + vulnerable defence promotes goal markets only.
  const ctx={fav_vulnerable:true,favorite_movement_pp:1.4};
  r=judgeSession([cand(gg,'GG PT',4.5,.2),cand(res2,'2 FT',3.5,.25)],ctx);
- assert.equal(r.selections[0].level,'GOLD');
+ // Probability order 30/12: 2 FT 25% before GG PT 20%+2pp.
+ assert.deepEqual(r.selections.map(x=>x.label),['2 FT','GG PT']);
+ assert.equal(r.selections[1].level,'GOLD');
  assert.equal(r.selections.find(x=>x.label==='2 FT').level,'BLU');
  // Group 5 (Under FT) with support does NOT replace a higher
  // priority slot (29/12); alone it fills an empty slot as Blu.
@@ -146,7 +148,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // 29/12: support is not precedence, visible fair-first agrees with A.
  assert.equal(r.selections[0].label,'Over 1,5 ST');assert.equal(r.level,'BLU');
  assert.equal(r.shadow.recording_only,true);
- assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261227_V3');
+ assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261230_V4');
  assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
  assert.equal(r.shadow.shadow_a.differs_from_visible,false);
  assert.deepEqual(r.alternatives[0].tags,['prezzo_movimento']);
@@ -156,11 +158,13 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
  assert.equal(r.shadow.shadow_a.differs_from_visible,false);
  assert.equal(r.shadow.shadow_old.differs_from_visible,true);
- // A true relation within 2pp still keeps the shadow A tie-break.
+ // 30/12 shadow A pure probability: visible +2pp relation wins,
+ // shadow A records the higher fair.
  r=judgeSession([cand(overSt,'Over 1,5 ST',2,.47),
   cand(over,'Over 1,5 PT',2.4,.45,{})],{pt_volatility:pt});
- assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 PT');
- assert.equal(r.shadow.shadow_a.differs_from_visible,false);
+ assert.equal(r.selections[0].label,'Over 1,5 PT');
+ assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
+ assert.equal(r.shadow.shadow_a.differs_from_visible,true);
  // Combo never main while another sensible quote exists; sole quote
  // is a main Blu proposal, never promoted.
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4),
@@ -184,9 +188,9 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
    home:{gg_pt_last8:{sample:8,frequency:.5}},
    away:{gg_pt_last8:{sample:7,frequency:.57}}}});
  const arms=Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]));
- assert.equal(r.shadow.arms.length,8);
+ assert.equal(r.shadow.arms.length,12);
  assert.ok(r.shadow.arms.every(a=>a.recording_only&&
-  a.version==='SHADOW_EVIDENZA_20261227_V3'));
+  a.version==='SHADOW_EVIDENZA_20261230_V4'));
  assert.equal(arms.over35_ft_campo_forte.selection.label,'Over 3,5 FT');
  assert.equal(arms.segno1_campo.selection.label,'1 FT');
  assert.ok(arms.combo_05_stretta.selection);
@@ -218,13 +222,49 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   cand(res2,'2 FT',3.03,.3187,{movement_pp:.364,margin_pct:3.568}),
   cand(combo,'Over 0,5 PT + Over 0,5 ST',1.7,.5491,{movement_pp:null,margin_pct:7.133})],
   {field_verdict:'RITMO_PT_ALTO'});
- assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST','GG ST','1 FT']);
+ assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST','1 FT','GG ST']);
  assert.ok(r.alternatives.some(x=>x.label==='Over 1,5 PT'));
  assert.ok(![...r.selections,...r.alternatives].some(x=>x.label==='Over 2,5 ST'));
+ // Brisbane-like 30/12 parity: probability order, weak GG not
+ // second, contrary sign visible, drought unconfirmed, reading.
+ const bx={pt_volatility:{both_drought:true,peak_teams:0,lambda_pt:.9,
+  home:{drought:2,peak:false},away:{drought:1,peak:false}}};
+ r=judgeSession([cand(over,'Over 1,5 PT',2.5,.38),
+  cand(overSt,'Over 1,5 ST',2.05,.46),cand(gg,'GG PT',4.4,.21),
+  cand(ggSt,'GG ST',3.25,.29),
+  cand(res1,'1 FT',2.15,.44,{movement_pp:.8,margin_pct:4}),
+  cand({kind:'result',period:'ft',side:'x'},'X FT',3.6,.26),
+  cand(res2,'2 FT',3.1,.30,{movement_pp:-1.4}),
+  cand(combo,'Over 0,5 PT + Over 0,5 ST',1.85,.52,{margin_pct:10})],bx);
+ assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST','1 FT','GG ST']);
+ assert.equal(r.level,'BLU');
+ assert.match(r.selections[1].reason,/prudente 1X2/);
+ assert.match(r.selections[1].reason,/non spingono/);
+ const balts=Object.fromEntries(r.alternatives.map(x=>[x.label,x]));
+ assert.match(balts['2 FT'].reason,/segno contrario visibile/);
+ assert.match(balts['2 FT'].reason,/movimento contrario forte/);
+ assert.match(balts['Over 1,5 PT'].reason,/digiuno senza conferma/);
+ assert.match(balts['Over 1,5 PT'].reason,/Casa digiuno PT 2 gare/);
+ assert.match(balts['Over 1,5 PT'].reason,/Ospite digiuno PT 1 gara/);
+ assert.deepEqual(balts['Over 1,5 PT'].relations,[]);
+ assert.equal(r.reading.label,'Primo tempo contrastante');
+ const barms=Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]));
+ assert.equal(barms.segno_contrario.selection.label,'2 FT');
+ assert.equal(barms.medie_basse_mercato_aperto.selection.label,'Over 1,5 PT');
+ assert.equal(barms.digiuno_forte_picco.selection,null);
+ // Strong drought+peak both: full text, Gold, shadow arm fires.
+ r=judgeSession([cand(over,'Over 1,5 PT',2.5,.38)],
+  {pt_volatility:{both_drought:true,peak_teams:2,lambda_pt:.9,
+   home:{drought:3,peak:true},away:{drought:1,peak:true}}});
+ assert.equal(r.level,'GOLD');
+ assert.match(r.selections[0].reason,/Casa digiuno PT 3 gare/);
+ assert.match(r.selections[0].reason,/picco storia prolifica Casa\+Ospite/);
+ assert.equal(Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]))
+  .digiuno_forte_picco.selection.label,'Over 1,5 PT');
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);
- assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261229_V4');
+ assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261230_V5');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};
