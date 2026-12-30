@@ -547,6 +547,20 @@ def judge(candidates, context=None):
                 'di famiglia con le principali')
             alternatives.append(candidate)
             break
+    # Ritmo PT alto: a PT choice must be visible (main or reserved
+    # alternative with reason), never hidden behind ST choices.
+    if reading.get('label') == 'Ritmo PT alto' and not any(
+            c['spec'].get('period') == 'ht'
+            for c in selections + alternatives):
+        for candidate in ordered:
+            if candidate['spec'].get('period') != 'ht':
+                continue
+            if id(candidate) in chosen_ids:
+                continue
+            candidate['reserved_reason'] = (
+                'lettura Ritmo PT alto: scelta PT visibile')
+            alternatives.append(candidate)
+            break
     # Combo reserved alternative, reason written.
     for candidate in ordered:
         if not is_combo_05(candidate['spec']) or id(candidate) in chosen_ids:

@@ -488,3 +488,17 @@ class SessionPolicy(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class PtAltoVisible(unittest.TestCase):
+    def test_ritmo_pt_alto_pt_visible(self):
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over', 'line': 1.5}
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 2.0, .47),
+                     cand(res1, '1 FT', 2.2, .44),
+                     cand(ggst, 'GG ST', 3.0, .31),
+                     cand(OVER15PT, 'Over 1,5 PT', 3.4, .27)],
+                    {'pt_means_total': 1.5})
+        self.assertEqual(r['reading']['label'], 'Ritmo PT alto')
+        visible = r['selections'] + r['alternatives']
+        self.assertIn('Over 1,5 PT', [x['label'] for x in visible])

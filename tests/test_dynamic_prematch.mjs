@@ -283,3 +283,15 @@ test('Brisbane V6: Over 2,5 FT 55% main first, combo reserved, contrary visible'
  assert.ok(r.alternatives.some(x=>x.label==='COMBO'&&/riservata/.test(x.reason)));
  assert.ok(r.alternatives.some(x=>x.label==='2 FT'&&/segno contrario/.test(x.reason)));
 });
+
+test('Ritmo PT alto: PT choice visible',()=>{
+ const cand=(spec,label,odd,fair)=>({market_id:label,spec,label,odd,fair,margin_pct:5,movement_pp:0});
+ const r=judgeSession([
+  cand({kind:'total',period:'sh',side:'over',line:1.5},'Over 1,5 ST',2,.47),
+  cand({kind:'result',period:'ft',side:'1'},'1 FT',2.2,.44),
+  cand({kind:'btts',period:'sh',side:'yes'},'GG ST',3,.31),
+  cand({kind:'total',period:'ht',side:'over',line:1.5},'Over 1,5 PT',3.4,.27)],
+  {pt_means_total:1.5});
+ assert.equal(r.reading.label,'Ritmo PT alto');
+ assert.ok([...r.selections,...r.alternatives].some(x=>x.label==='Over 1,5 PT'));
+});
