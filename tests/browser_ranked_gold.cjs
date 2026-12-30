@@ -151,7 +151,7 @@ async function run(){
    assert.match(await live.innerText(),/2ª di 3.*Linea 2.*Motivo 2.*Campo.*Mercato.*Aggio.*OCI 22/s);
    assert.doesNotMatch(await live.innerText(),/λ PT/);
    assert.equal(await page.locator('.mx-match-means').count(),1);
-   assert.match(await page.locator('.mx-match-means').innerText(),/Media PT[\s\S]*Media ST[\s\S]*Media FT[\s\S]*digiuno PT[\s\S]*picco Casa\+Ospite/);
+   assert.match(await page.locator('.mx-match-means').innerText(),/Media PT[\s\S]*Media ST[\s\S]*Media FT[\s\S]*Casa digiuno PT 1 gara · Ospite digiuno PT 1 gara · picco Casa/);
    await live.getByRole('button',{name:'Scelta successiva'}).click();
    assert.match(await live.innerText(),/Linea 3.*Motivo 3/s);
    assert.equal(await page.locator('[data-fast-archive]').count(),1);
