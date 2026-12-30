@@ -194,6 +194,11 @@ export function judgeSession(candidates,context={}){
   if(isCombo05(c)&&eligible.length>1)continue;
   c.reserved_reason='alternativa più probabile ma incoerente o duplicato di famiglia con le principali';
   alts.push(c);break;}
+ if(reading.label==='Ritmo PT alto'&&
+  ![...selections,...alts].some(c=>c.spec.period==='ht'))
+  for(const c of ordered){if(c.spec.period!=='ht'||chosen.has(c))continue;
+   c.reserved_reason='lettura Ritmo PT alto: scelta PT visibile';
+   alts.push(c);break;}
  for(const c of ordered){if(!isCombo05(c)||chosen.has(c))continue;
   c.reserved_reason='COMBO riservata in alternativa per regola';
   if(!alts.includes(c))alts.push(c);break;}
