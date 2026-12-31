@@ -74,7 +74,10 @@ def _pt_volatility(key,odd,fair,context):
         return f"{label} digiuno PT {int(n)} {'gara' if n==1 else 'gare'}" if finite(n) else None
     who=[x for x in (_dry(home,'Casa'),_dry(away,'Ospite')) if x]
     peak_who=[label for label,side in (('Casa',home),('Ospite',away)) if side.get('peak')]
-    drought_text=(' · '.join(who)+' · '+(('picco storia prolifica '+'+'.join(peak_who)) if peak_who else 'nessun picco')) if who else None
+    peak_text=('Entrambe hanno già fatto partite con tanti gol' if len(peak_who)>=2
+               else f'{peak_who[0]} ha già fatto partite con tanti gol' if peak_who
+               else 'Nessuna storia con tanti gol')
+    drought_text=(' · '.join(who)+' · '+peak_text) if who else None
     return {'active':active,'strong':bool(active and context.get('peak_teams')==2),
             'both_drought':bool(context.get('both_drought')),'peak_teams':context.get('peak_teams'),
             'drought_text':drought_text,
@@ -96,9 +99,9 @@ def _missing(key,score,proofs,campo,fair,margin_pct,movement_pp,price_support,pt
     if key=='over25_ft' and score<4:
         return 'Over 2,5 FT secondario: Forte solo eccezionale con punteggio 4 e cancelli'
     if key in PT_MARKETS and not over15_gate and not (pt_vol and pt_vol.get('active')):
-        if not pt_vol:return 'manca PT Volatilità: digiuno PT e storia prolifica non verificabili'
+        if not pt_vol:return 'manca PT Volatilità: digiuno PT e partite con tanti gol nella storia non verificabili'
         if not pt_vol.get('both_drought'):return 'manca PT Volatilità: entrambe digiuno PT'
-        if not pt_vol.get('peak_teams'):return 'manca PT Volatilità: storia prolifica/picco'
+        if not pt_vol.get('peak_teams'):return 'manca PT Volatilità: nessuna partita con tanti gol nella storia'
         if pt_vol.get('price_edge') is None or pt_vol['price_edge']<0.95:return 'manca PT Volatilità: prezzo fair×quota sotto 0,95'
         return 'manca PT Volatilità: lambda PT sotto soglia minima'
     if finite(campo) and finite(fair):
@@ -169,14 +172,14 @@ def score_candidate(spec,odd,fair,campo,margin_pct=None,movement_pp=None,steam=F
     pt_vol=_pt_volatility(key,odd,fair,pt_context)
     if pt_vol and pt_vol['active']:
         score+=2 if pt_vol['strong'] else 1.5
-        proofs.append(('PT Volatilità forte: ' if pt_vol['strong'] else 'PT Volatilità: ')+(pt_vol.get('drought_text') or 'entrambe digiuno PT, storia prolifica'))
+        proofs.append(('PT Volatilità forte: ' if pt_vol['strong'] else 'PT Volatilità: ')+(pt_vol.get('drought_text') or 'entrambe digiuno PT, partite con tanti gol nella storia'))
         families.add('pt_volatility')
     elif key in ('gg_ht','over25_ht') and pt_vol and pt_vol.get('both_drought') and (pt_vol.get('peak_teams') or 0)>=1:
         # Digiuno+picco context without the lambda/edge floor that made
         # PT Volatilità unreachable on GG/Over 2,5 PT; second proof and
         # the Campo veto below keep it from validating alone.
         score+=1.5;v8_points+=1.5;v8_families.add('pt_volatility')
-        proofs.append('PT Volatilità contesto: '+(pt_vol.get('drought_text') or 'entrambe digiuno PT, storia prolifica'));families.add('pt_volatility')
+        proofs.append('PT Volatilità contesto: '+(pt_vol.get('drought_text') or 'entrambe digiuno PT, partite con tanti gol nella storia'));families.add('pt_volatility')
     # V5 PT engine: Campo above fair is not a PT proof (trap in study);
     # lambda PT is only the volatility floor above, never a rising score.
     if campo_diff is not None and key not in PT_MARKETS:

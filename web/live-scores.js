@@ -252,9 +252,12 @@
       const dry=[['Casa',drought[0]],['Ospite',drought[1]]]
        .filter(([,v])=>Number.isFinite(v)&&v>=1)
        .map(([k,v])=>k+' digiuno PT '+v+(v===1?' gara':' gare'));
-      if(dry.length)tags.push(dry.join(' · ')+' · '+
-       (peakSides.length?'picco '+peakSides.join('+'):'nessun picco'));
-      else if(peakSides.length)tags.push('Picco '+peakSides.join('+'));
+      const peakText=peakSides.length>=2?
+       'Entrambe hanno già fatto partite con tanti gol':
+       peakSides.length?peakSides[0]+' ha già fatto partite con tanti gol':
+       'Nessuna storia con tanti gol';
+      if(dry.length)tags.push(dry.join(' · ')+' · '+peakText);
+      else if(peakSides.length)tags.push(peakText);
       const ip=d.interceptor?.pick,best=d.interceptor?.alternatives?.[0];
       if((ip?.tags||[]).includes('PT Volatilità')||ip?.pt_volatility?.active||(best?.tags||[]).includes('PT Volatilità')||best?.pt_volatility?.active)tags.push('PT Volatilità');
       if(Number.isFinite(x.delta)&&x.delta*100>=.5)tags.push('Mercato in movimento');

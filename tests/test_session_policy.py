@@ -165,14 +165,15 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'BLU')
         self.assertEqual([a['level'] for a in r['alternatives']],
                          ['STUDIO', 'OSSERVAZIONE', 'OSSERVAZIONE'])
-        # 31/12/2026 short card text: Studio/Osservazione say what
-        # to do, no internal explanation.
+        # 31/12/2026: Studio = da valutare (incomplete positive
+        # signal, here the PT gate), Osservazione = non consigliata
+        # only with no signal.
         self.assertTrue(r['alternatives'][0]['reason'].startswith(
-            'Alternativa debole'))
+            'Da valutare'))
         self.assertTrue(all(a['reason'].startswith('Non consigliata')
                             for a in r['alternatives'][1:]))
-        # Alternative with support only: Studio by position (first weak
-        # alternative), never Gold; old rule Gold in shadow.
+        # Alternative with support only: incomplete positive signal,
+        # Studio da valutare, never Gold; old rule Gold in shadow.
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
                      cand(over15st, 'Over 1,5 ST', 2.0, .47),
                      cand(GGPT, 'GG PT', 4.0, .24,
@@ -186,10 +187,52 @@ class SessionPolicy(unittest.TestCase):
         gg_main = [x for x in r['selections'] if x['group'] == 2][0]
         self.assertEqual(gg_main['label'], 'GG ST')
         self.assertEqual(gg_main['support'], ['prezzo_movimento'])
-        self.assertEqual(r['alternatives'][1]['level'], 'OSSERVAZIONE')
+        self.assertEqual(r['alternatives'][1]['level'], 'STUDIO')
+        self.assertTrue(r['alternatives'][1]['reason'].startswith(
+            'Da valutare'))
         old_gg = [a for a in r['shadow']['shadow_old']['alternatives']
                   if a['label'] == 'GG PT'][0]
         self.assertEqual(old_gg['level'], 'GOLD')
+
+    def test_studio_incomplete_positive_osservazione_no_signal(self):
+        over15st = {'kind': 'total', 'period': 'sh', 'side': 'over',
+                    'line': 1.5}
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        # Drought with a goal history on a PT goal market without a
+        # true relation: incomplete positive signal, Studio da
+        # valutare, drought detail in full, plain goal-history words.
+        ctx = {'pt_volatility': {
+            'both_drought': True, 'peak_teams': 2,
+            'home': {'drought': 2, 'peak': True},
+            'away': {'drought': 1, 'peak': True}}}
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 1.9, .49),
+                     cand(ggst, 'GG ST', 2.9, .33),
+                     cand(res1, '1 FT', 2.2, .44),
+                     cand(OVER15PT, 'Over 1,5 PT', 3.1, .31)], ctx)
+        alt = [a for a in r['alternatives']
+               if a['label'] == 'Over 1,5 PT'][0]
+        self.assertEqual(alt['level'], 'STUDIO')
+        self.assertTrue(alt['reason'].startswith('Da valutare'))
+        self.assertIn('Casa digiuno PT 2 gare', alt['reason'])
+        self.assertIn('Ospite digiuno PT 1 gara', alt['reason'])
+        self.assertIn('Entrambe hanno già fatto partite con tanti gol',
+                      alt['reason'])
+        # Drought without a goal history: no signal, Osservazione
+        # non consigliata.
+        ctx = {'pt_volatility': {
+            'both_drought': True, 'peak_teams': 0,
+            'home': {'drought': 2, 'peak': False},
+            'away': {'drought': 1, 'peak': False}}}
+        r = S.judge([cand(over15st, 'Over 1,5 ST', 1.9, .49),
+                     cand(ggst, 'GG ST', 2.9, .33),
+                     cand(res1, '1 FT', 2.2, .44),
+                     cand(OVER15PT, 'Over 1,5 PT', 3.1, .31)], ctx)
+        alt = [a for a in r['alternatives']
+               if a['label'] == 'Over 1,5 PT'][0]
+        self.assertEqual(alt['level'], 'OSSERVAZIONE')
+        self.assertTrue(alt['reason'].startswith('Non consigliata'))
+        self.assertIn('Nessuna storia con tanti gol', alt['reason'])
 
     def test_combo_05_margin_cap_10_5_only(self):
         combo = {'kind': 'halves_total', 'period': 'ft', 'side': 'over',
@@ -226,6 +269,13 @@ class SessionPolicy(unittest.TestCase):
                           margin_pct=10.0)], {})
         labels = [a['label'] for a in r['alternatives']]
         self.assertIn('Over 0,5 PT + Over 0,5 ST', labels)
+        # Reserved combo is an incomplete positive signal: Studio.
+        combo_alt = [a for a in r['alternatives']
+                     if a['label'] == 'Over 0,5 PT + Over 0,5 ST'][0]
+        self.assertEqual(combo_alt['level'], 'STUDIO')
+        self.assertTrue(combo_alt['reason'].startswith('Da valutare'))
+        # Last alternative is the contrary 2 FT, with no signal.
+        self.assertEqual(r['alternatives'][-1]['label'], '2 FT')
         self.assertEqual(r['alternatives'][-1]['level'], 'OSSERVAZIONE')
 
     def test_no_bet_only_without_sensible_quote(self):
@@ -430,12 +480,13 @@ class SessionPolicy(unittest.TestCase):
         self.assertNotIn('senza conferma', alts['Over 1,5 PT']['reason'])
         self.assertIn('Casa digiuno PT 2 gare', alts['Over 1,5 PT']['reason'])
         self.assertIn('Ospite digiuno PT 1 gara', alts['Over 1,5 PT']['reason'])
-        self.assertIn('nessun picco', alts['Over 1,5 PT']['reason'])
+        self.assertIn('Nessuna storia con tanti gol',
+                      alts['Over 1,5 PT']['reason'])
         for entry in r['selections'] + r['alternatives']:
             # Real words only: '·' separators are not words. The
             # detailed drought text is the longest allowed reason.
             words = [w for w in entry['reason'].split() if w != '·']
-            self.assertLessEqual(len(words), 14)
+            self.assertLessEqual(len(words), 17)
         self.assertEqual(alts['Over 1,5 PT']['relations'], [])
         self.assertEqual(r['reading']['label'], 'Primo tempo contrastante')
         self.assertTrue(r['reading']['contrastante'])
@@ -460,7 +511,8 @@ class SessionPolicy(unittest.TestCase):
         reason = r['selections'][0]['reason']
         self.assertIn('Casa digiuno PT 3 gare', reason)
         self.assertIn('Ospite digiuno PT 1 gara', reason)
-        self.assertIn('picco storia prolifica Casa+Ospite', reason)
+        self.assertIn('Entrambe hanno già fatto partite con tanti gol',
+                      reason)
         self.assertTrue(r['drought']['strong'])
         arms = {a['arm']: a for a in r['shadow']['arms']}
         self.assertEqual(arms['digiuno_forte_picco']['selection']['label'],

@@ -108,8 +108,12 @@ export function droughtDetail(context={}){
  else{const dry=Object.values(sides).filter(v=>v.drought!==null&&v.drought>=1);
   who=dry.length?dry.map(whoText).join(' · '):null;}
  const peakWho=Object.values(sides).filter(v=>v.peak).map(v=>v.label);
- const peakText=peakWho.length?'picco storia prolifica '+peakWho.join('+'):
-  peakTeams?'picco storia prolifica '+peakTeams+' squadre':'nessun picco';
+ // 31/12/2026 (Bruno): plain words for the goal history.
+ const peakText=peakWho.length>=2||(!peakWho.length&&peakTeams>=2)?
+  'Entrambe hanno già fatto partite con tanti gol':
+  peakWho.length?peakWho[0]+' ha già fatto partite con tanti gol':
+  peakTeams?'Una squadra ha già fatto partite con tanti gol':
+  'Nessuna storia con tanti gol';
  return{both_drought:both,home_drought:sides.home.drought,
   away_drought:sides.away.drought,home_peak:sides.home.peak,
   away_peak:sides.away.peak,peak_teams:peakTeams,
@@ -238,9 +242,13 @@ export function judgeSession(candidates,context={}){
   if(!opposite&&!c.vetoed)continue;contrarySign=c;break;}
  if(contrarySign){contrarySign.contrary_sign=true;
   if(!alts.includes(contrarySign))alts.push(contrarySign);}
- let weakSeen=0;
- for(const c of alts){if(c.relations.length)continue;weakSeen++;
-  if(weakSeen===1){c.level='STUDIO';c.reason='Alternativa debole';}
+ // 31/12/2026 (Bruno): incomplete positive signal = STUDIO da
+ // valutare; OSSERVAZIONE non consigliata only with no signal.
+ for(const c of alts){if(c.relations.length)continue;
+  const incompletePositive=!!((c.support||[]).length||c.reserved_reason||
+   (c.drought&&drought.peak_teams>=1)||
+   (c.pt_st&&!c.pt_st.main_allowed&&c.fair>=.35));
+  if(incompletePositive){c.level='STUDIO';c.reason='Da valutare';}
   else{c.level='OSSERVAZIONE';c.reason='Non consigliata';}}
  for(const c of alts){
   if(c.contrary_sign){c.reason+=' · segno contrario';
@@ -326,7 +334,7 @@ export function judgeSession(candidates,context={}){
    'Scelta più probabile in assoluto, probabilità pura senza bonus',
    c=>eligible.includes(c),null],
   ['digiuno_forte_picco',
-   'Over 1,5 PT: entrambe digiuno PT e picco storia prolifica entrambe le squadre',
+   'Over 1,5 PT: entrambe digiuno PT ed entrambe hanno già fatto partite con tanti gol',
    c=>specIs(c,'total','ht','over',1.5)&&drought.strong,{drought}],
   ['digiuno_debole_quota_260_299',
    'Over 1,5 PT: digiuno debole (una gara) senza digiuno forte, quota 2,60-2,99, solo shadow',
