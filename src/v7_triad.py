@@ -102,7 +102,7 @@ def field_track(row, event, field, market_probability):
     return {'state': state, 'probability': p}
 
 
-def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, certify_candidate, previous=None):
+def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, certify_candidate, previous=None, meta=None):
     """Maximise the jointly compatible quoted slots from the two independent tracks."""
     from v7_decision import RESULTS, SIGNAL_ROLES, is_coherent_with_selected
 
@@ -276,6 +276,12 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         'favorite_movement_pp':favorite_movement,
         'pt_volatility':field.get('pt_volatility'),
         'pt_means_total':field.get('lambda_pt'),
+        'lambda_pt':field.get('lambda_pt'),
+        'lambda_st':field.get('lambda_st'),
+        'lambda_home':field.get('lambda_home'),
+        'lambda_away':field.get('lambda_away'),
+        'competition_type':(meta or {}).get('league_type'),
+        'round':(meta or {}).get('round'),
         'field_verdict':field.get('verdict')})
     result = {}
     for role, choice in zip(options, board):

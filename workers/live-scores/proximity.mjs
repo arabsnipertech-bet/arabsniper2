@@ -35,7 +35,7 @@ export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261230_V7';
 // main selection while another sensible quote exists (reserved
 // alternative, sole-quote main Blu); versioned recording-only arms;
 // tags prospective. No shadow arm ever promotes or shows in Gold.
-export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261230_V6';
+export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261231_V7';
 const JOINT=new Set(['halves_total','pt_ft_total','pt_btts_ft_total','both_halves']);
 const REL_LABELS={favorita_vulnerabile:'Favorita in calo, difesa debole',
  pt_volatilita:'Digiuno entrambe, storia gol presente',prezzo_movimento:'Quota in calo'};
@@ -122,6 +122,34 @@ export function droughtDetail(context={}){
   weak_any:Object.values(sides).some(v=>v.drought===1)&&
    !Object.values(sides).some(v=>v.drought!==null&&v.drought>=2),
   text:who?who+' · '+peakText:null};}
+export function shadowContext(context={}){
+ // 31/12/2026 recording only, no penalty/demote: PT/ST timing and
+ // cup-final context. Final needs type cup + round exactly Final.
+ let lambdaPt=Number.isFinite(context.lambda_pt)?context.lambda_pt:
+  Number.isFinite(context.pt_means_total)?context.pt_means_total:null;
+ const lambdaSt=Number.isFinite(context.lambda_st)?context.lambda_st:null;
+ const total=lambdaPt!==null&&lambdaSt!==null?lambdaPt+lambdaSt:null;
+ const share=total&&total>0?lambdaPt/total:null;
+ const sideShare=name=>{const side=context[name]||{};
+  return Number.isFinite(side.pt)&&Number.isFinite(side.st)&&side.pt+side.st>0?
+   side.pt/(side.pt+side.st):null;};
+ const homeShare=sideShare('lambda_home'),awayShare=sideShare('lambda_away');
+ const mismatch=homeShare!==null&&awayShare!==null?
+  Math.abs(homeShare-awayShare):null;
+ const round4=v=>v===null?null:Math.round(v*10000)/10000;
+ return{recording_only:true,lambda_pt:lambdaPt,lambda_st:lambdaSt,
+  pt_share:round4(share),home_pt_share:round4(homeShare),
+  away_pt_share:round4(awayShare),pt_st_mismatch:round4(mismatch),
+  st_heavy:share!==null&&share<.38,st_heavy_extreme:share!==null&&share<.35,
+  pt_heavy:share!==null&&share>.46,pt_heavy_extreme:share!==null&&share>.52,
+  mismatch_strong:mismatch!==null&&mismatch>=.20,
+  competition_type:typeof context.competition_type==='string'?
+   context.competition_type:null,
+  round:typeof context.round==='string'?context.round:null,
+  cup_final:typeof context.competition_type==='string'&&
+   context.competition_type.trim().toLowerCase()==='cup'&&
+   typeof context.round==='string'&&
+   context.round.trim().toLowerCase()==='final'};}
 export function ptReading(candidates,context={}){
  const pt=context.pt_volatility||{};
  let means=Number.isFinite(context.pt_means_total)?context.pt_means_total:
@@ -311,6 +339,7 @@ export function judgeSession(candidates,context={}){
  const ggFrequencyOk=['home','away'].every(side=>
   ggLast8[side].sample!==null&&ggLast8[side].sample>=4&&
   ggLast8[side].frequency!==null&&ggLast8[side].frequency>=.5);
+ const sctx=shadowContext(context);
  const armDefs=[
   ['over35_ft_campo_forte','Over 3,5 FT fair 22-38% e Campo-fair +5..+10pp',
    c=>specIs(c,'total','ft','over',3.5)&&band(c,.22,.38,.05,.10),null],
@@ -344,7 +373,19 @@ export function judgeSession(candidates,context={}){
    c=>c===contrarySign,null],
   ['medie_basse_mercato_aperto',
    'Over 1,5 PT: medie PT basse ma mercato meno chiuso (primo tempo contrastante)',
-   c=>specIs(c,'total','ht','over',1.5)&&reading.contrastante,{reading}]];
+   c=>specIs(c,'total','ht','over',1.5)&&reading.contrastante,{reading}],
+  ['over15_pt_st_heavy_extremo',
+   'Over 1,5 PT: quota gol PT attesi sotto 35% del totale, solo shadow senza penalità',
+   c=>specIs(c,'total','ht','over',1.5)&&sctx.st_heavy_extreme,{context:sctx}],
+  ['over15_pt_pt_heavy_extremo',
+   'Over 1,5 PT: quota gol PT attesi sopra 52% del totale, solo shadow senza promozione',
+   c=>specIs(c,'total','ht','over',1.5)&&sctx.pt_heavy_extreme,{context:sctx}],
+  ['over15_pt_mismatch_pt_st',
+   'Over 1,5 PT: squadre con tempi gol molto diversi, solo shadow senza penalità',
+   c=>specIs(c,'total','ht','over',1.5)&&sctx.mismatch_strong,{context:sctx}],
+  ['over15_pt_finale_coppa',
+   'Over 1,5 PT in finale di coppa (turno Final esatto), solo shadow senza penalità',
+   c=>specIs(c,'total','ht','over',1.5)&&sctx.cup_final,{context:sctx}]];
  const shadowArms=armDefs.map(([arm,rule,pred,extra])=>{
   const chosen=armPick(pred),diff=chosen?campoDiff(chosen):null;
   return{arm,rule,version:SESSION_SHADOW_VERSION,recording_only:true,
@@ -378,7 +419,7 @@ export function judgeSession(candidates,context={}){
    selection:shadowB?shadowPub(shadowB):null,
    visible_slot:selections.includes(shadowB)?'selection':
     alts.includes(shadowB)?'alternative':null},
-  tags:[...new Set(eligible.flatMap(c=>c.tags||[]))].sort(),
+  tags:[...new Set(eligible.flatMap(c=>c.tags||[]))].sort(),context:sctx,
   shadow_old:shadowOld,arms:shadowArms};
  return{policy:SESSION_POLICY,reading,drought,shadow,level,promoted:level==='GOLD'||level==='PLATINUM',
   selections:selections.map(pub),
@@ -395,6 +436,10 @@ export function sessionFromChoices(g,choices){
    favorite_movement_pp:fav&&Number.isFinite(fav.delta)?fav.delta*100:null,
    pt_volatility:g.pt_volatility||choices.find(q=>q.pt_volatility)?.pt_volatility||null,
    pt_means_total:Number.isFinite(g.pt_means_total)?g.pt_means_total:null,
+   lambda_pt:Number.isFinite(g.lambda_pt)?g.lambda_pt:null,
+   lambda_st:Number.isFinite(g.lambda_st)?g.lambda_st:null,
+   lambda_home:g.lambda_home||null,lambda_away:g.lambda_away||null,
+   competition_type:g.competition_type||null,round:g.round||null,
    field_verdict:g.field_verdict||null});}
 
 export function decide(g,choices,old,at,slot){

@@ -155,6 +155,12 @@ def proximity_watch(matches, now):
                                favorite_gap=bool((v.get('decision_paths') or {}).get('favorite_gap')),
                                fav_vulnerable=bool(fav_vulnerable), pt_volatility=pt_context,
                                pt_means_total=field_context.get('lambda_pt'),
+                               lambda_pt=field_context.get('lambda_pt'),
+                               lambda_st=field_context.get('lambda_st'),
+                               lambda_home=field_context.get('lambda_home'),
+                               lambda_away=field_context.get('lambda_away'),
+                               competition_type=f.get('league_type'),
+                               round=f.get('round'),
                                field_verdict=field_context.get('verdict'),
                                session_level=session.get('level'),
                                initial=initial, captured=v.get('captured_at'), version=2)

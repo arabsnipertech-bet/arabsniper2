@@ -301,7 +301,7 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'BLU')
         shadow = r['shadow']
         self.assertTrue(shadow['recording_only'])
-        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261230_V6')
+        self.assertEqual(shadow['version'], 'SHADOW_EVIDENZA_20261231_V7')
         self.assertEqual(shadow['shadow_a']['selections'][0]['label'],
                          'Over 1,5 ST')
         self.assertEqual(shadow['shadow_a']['selections'][0]['level'], 'BLU')
@@ -491,7 +491,7 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['reading']['label'], 'Primo tempo contrastante')
         self.assertTrue(r['reading']['contrastante'])
         arms = {a['arm']: a for a in r['shadow']['arms']}
-        self.assertEqual(len(arms), 13)
+        self.assertEqual(len(arms), 17)
         self.assertEqual(arms['segno_contrario']['selection']['label'], '2 FT')
         self.assertEqual(
             arms['medie_basse_mercato_aperto']['selection']['label'],
@@ -665,3 +665,28 @@ class PtStRuleV7(unittest.TestCase):
         self.assertTrue(
             arms['digiuno_debole_quota_260_299']['recording_only'])
         self.assertEqual(r['level'], 'BLU')
+
+    def test_shadow_pt_st_cup_final_no_penalty(self):
+        base = [cand(OVER15PT, 'Over 1,5 PT', 2.4, .40)]
+        plain = S.judge(base, {})
+        ctx = {'lambda_pt': .7, 'lambda_st': 1.5,
+               'lambda_home': {'pt': .6, 'st': .4},
+               'lambda_away': {'pt': .1, 'st': 1.1},
+               'competition_type': 'Cup', 'round': 'Final'}
+        r = S.judge(base, ctx)
+        # Recording only: visible choice/level/reason identical.
+        self.assertEqual(r['selections'], plain['selections'])
+        self.assertEqual(r['level'], plain['level'])
+        self.assertTrue(r['shadow']['context']['st_heavy_extreme'])
+        self.assertTrue(r['shadow']['context']['mismatch_strong'])
+        self.assertTrue(r['shadow']['context']['cup_final'])
+        arms = {a['arm']: a for a in r['shadow']['arms']}
+        for arm in ('over15_pt_st_heavy_extremo',
+                    'over15_pt_mismatch_pt_st', 'over15_pt_finale_coppa'):
+            self.assertEqual(arms[arm]['selection']['label'], 'Over 1,5 PT')
+            self.assertTrue(arms[arm]['recording_only'])
+        # Semi-finals is not a final; missing context is inert.
+        semi = S.judge(base, {**ctx, 'round': 'Semi-finals'})
+        self.assertFalse(semi['shadow']['context']['cup_final'])
+        self.assertIsNone(plain['shadow']['context']['pt_share'])
+        self.assertFalse(plain['shadow']['context']['cup_final'])
