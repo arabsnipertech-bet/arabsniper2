@@ -209,8 +209,9 @@ class SessionPolicy(unittest.TestCase):
         r = S.judge([cand(over15st, 'Over 1,5 ST', 1.9, .49),
                      cand(ggst, 'GG ST', 2.9, .33),
                      cand(res1, '1 FT', 2.2, .44),
-                     cand(GGPT, 'GG PT', 4.2, .23)], ctx)
-        alt = [a for a in r['alternatives'] if a['label'] == 'GG PT'][0]
+                     cand(OVER15PT, 'Over 1,5 PT', 3.1, .31)], ctx)
+        alt = [a for a in r['alternatives']
+               if a['label'] == 'Over 1,5 PT'][0]
         self.assertEqual(alt['level'], 'STUDIO')
         self.assertTrue(alt['reason'].startswith('Da valutare'))
         self.assertIn('Casa digiuno PT 2 gare', alt['reason'])
@@ -226,8 +227,9 @@ class SessionPolicy(unittest.TestCase):
         r = S.judge([cand(over15st, 'Over 1,5 ST', 1.9, .49),
                      cand(ggst, 'GG ST', 2.9, .33),
                      cand(res1, '1 FT', 2.2, .44),
-                     cand(GGPT, 'GG PT', 4.2, .23)], ctx)
-        alt = [a for a in r['alternatives'] if a['label'] == 'GG PT'][0]
+                     cand(OVER15PT, 'Over 1,5 PT', 3.1, .31)], ctx)
+        alt = [a for a in r['alternatives']
+               if a['label'] == 'Over 1,5 PT'][0]
         self.assertEqual(alt['level'], 'OSSERVAZIONE')
         self.assertTrue(alt['reason'].startswith('Non consigliata'))
         self.assertIn('Nessuna storia con tanti gol', alt['reason'])
@@ -268,7 +270,13 @@ class SessionPolicy(unittest.TestCase):
         labels = [a['label'] for a in r['alternatives']]
         self.assertIn('Over 0,5 PT + Over 0,5 ST', labels)
         # Reserved combo is an incomplete positive signal: Studio.
-        self.assertEqual(r['alternatives'][-1]['level'], 'STUDIO')
+        combo_alt = [a for a in r['alternatives']
+                     if a['label'] == 'Over 0,5 PT + Over 0,5 ST'][0]
+        self.assertEqual(combo_alt['level'], 'STUDIO')
+        self.assertTrue(combo_alt['reason'].startswith('Da valutare'))
+        # Last alternative is the contrary 2 FT, with no signal.
+        self.assertEqual(r['alternatives'][-1]['label'], '2 FT')
+        self.assertEqual(r['alternatives'][-1]['level'], 'OSSERVAZIONE')
 
     def test_no_bet_only_without_sensible_quote(self):
         r = S.judge([], {})

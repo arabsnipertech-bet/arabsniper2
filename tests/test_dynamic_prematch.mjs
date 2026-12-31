@@ -276,22 +276,22 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
 
 test('Studio incomplete positive, Osservazione no signal',()=>{
  const cand=(spec,label,odd,fair,extra={})=>({market_id:label,spec,label,odd,fair,margin_pct:5,movement_pp:0,...extra});
- const ggpt={kind:'btts',period:'ht',side:'yes'};
+ const pt={kind:'total',period:'ht',side:'over',line:1.5};
  const ggst={kind:'btts',period:'sh',side:'yes'};
  const st={kind:'total',period:'sh',side:'over',line:1.5};
  const res1={kind:'result',period:'ft',side:'1'};
  const board=()=>[cand(st,'Over 1,5 ST',1.9,.49),cand(ggst,'GG ST',2.9,.33),
-  cand(res1,'1 FT',2.2,.44),cand(ggpt,'GG PT',4.2,.23)];
+  cand(res1,'1 FT',2.2,.44),cand(pt,'Over 1,5 PT',3.1,.31)];
  let r=judgeSession(board(),
   {pt_volatility:{both_drought:true,peak_teams:2,home:{drought:2,peak:true},away:{drought:1,peak:true}}});
- let alt=r.alternatives.find(x=>x.label==='GG PT');
+ let alt=r.alternatives.find(x=>x.label==='Over 1,5 PT');
  assert.equal(alt.level,'STUDIO');
  assert.match(alt.reason,/^Da valutare/);
  assert.match(alt.reason,/Casa digiuno PT 2 gare/);
  assert.match(alt.reason,/Entrambe hanno già fatto partite con tanti gol/);
  r=judgeSession(board(),
   {pt_volatility:{both_drought:true,peak_teams:0,home:{drought:2,peak:false},away:{drought:1,peak:false}}});
- alt=r.alternatives.find(x=>x.label==='GG PT');
+ alt=r.alternatives.find(x=>x.label==='Over 1,5 PT');
  assert.equal(alt.level,'OSSERVAZIONE');
  assert.match(alt.reason,/^Non consigliata/);
  assert.match(alt.reason,/Nessuna storia con tanti gol/);
