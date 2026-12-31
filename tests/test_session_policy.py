@@ -197,31 +197,37 @@ class SessionPolicy(unittest.TestCase):
     def test_studio_incomplete_positive_osservazione_no_signal(self):
         over15st = {'kind': 'total', 'period': 'sh', 'side': 'over',
                     'line': 1.5}
-        # Drought with a goal history, outside the Gold band:
-        # incomplete positive signal, Studio da valutare, drought
-        # detail in full with plain goal-history words.
+        ggst = {'kind': 'btts', 'period': 'sh', 'side': 'yes'}
+        res1 = {'kind': 'result', 'period': 'ft', 'side': '1'}
+        # Drought with a goal history on a PT goal market without a
+        # true relation: incomplete positive signal, Studio da
+        # valutare, drought detail in full, plain goal-history words.
         ctx = {'pt_volatility': {
             'both_drought': True, 'peak_teams': 2,
             'home': {'drought': 2, 'peak': True},
             'away': {'drought': 1, 'peak': True}}}
         r = S.judge([cand(over15st, 'Over 1,5 ST', 1.9, .49),
-                     cand(OVER15PT, 'Over 1,5 PT', 3.1, .31)], ctx)
-        alt = r['alternatives'][0]
+                     cand(ggst, 'GG ST', 2.9, .33),
+                     cand(res1, '1 FT', 2.2, .44),
+                     cand(GGPT, 'GG PT', 4.2, .23)], ctx)
+        alt = [a for a in r['alternatives'] if a['label'] == 'GG PT'][0]
         self.assertEqual(alt['level'], 'STUDIO')
         self.assertTrue(alt['reason'].startswith('Da valutare'))
         self.assertIn('Casa digiuno PT 2 gare', alt['reason'])
         self.assertIn('Ospite digiuno PT 1 gara', alt['reason'])
         self.assertIn('Entrambe hanno già fatto partite con tanti gol',
                       alt['reason'])
-        # Drought without a goal history and low probability: no
-        # signal, Osservazione non consigliata.
+        # Drought without a goal history: no signal, Osservazione
+        # non consigliata.
         ctx = {'pt_volatility': {
             'both_drought': True, 'peak_teams': 0,
             'home': {'drought': 2, 'peak': False},
             'away': {'drought': 1, 'peak': False}}}
         r = S.judge([cand(over15st, 'Over 1,5 ST', 1.9, .49),
-                     cand(OVER15PT, 'Over 1,5 PT', 3.1, .31)], ctx)
-        alt = r['alternatives'][0]
+                     cand(ggst, 'GG ST', 2.9, .33),
+                     cand(res1, '1 FT', 2.2, .44),
+                     cand(GGPT, 'GG PT', 4.2, .23)], ctx)
+        alt = [a for a in r['alternatives'] if a['label'] == 'GG PT'][0]
         self.assertEqual(alt['level'], 'OSSERVAZIONE')
         self.assertTrue(alt['reason'].startswith('Non consigliata'))
         self.assertIn('Nessuna storia con tanti gol', alt['reason'])

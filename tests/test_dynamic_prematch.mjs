@@ -276,19 +276,25 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
 
 test('Studio incomplete positive, Osservazione no signal',()=>{
  const cand=(spec,label,odd,fair,extra={})=>({market_id:label,spec,label,odd,fair,margin_pct:5,movement_pp:0,...extra});
- const pt={kind:'total',period:'ht',side:'over',line:1.5};
+ const ggpt={kind:'btts',period:'ht',side:'yes'};
+ const ggst={kind:'btts',period:'sh',side:'yes'};
  const st={kind:'total',period:'sh',side:'over',line:1.5};
- let r=judgeSession([cand(st,'Over 1,5 ST',1.9,.49),cand(pt,'Over 1,5 PT',3.1,.31)],
+ const res1={kind:'result',period:'ft',side:'1'};
+ const board=()=>[cand(st,'Over 1,5 ST',1.9,.49),cand(ggst,'GG ST',2.9,.33),
+  cand(res1,'1 FT',2.2,.44),cand(ggpt,'GG PT',4.2,.23)];
+ let r=judgeSession(board(),
   {pt_volatility:{both_drought:true,peak_teams:2,home:{drought:2,peak:true},away:{drought:1,peak:true}}});
- assert.equal(r.alternatives[0].level,'STUDIO');
- assert.match(r.alternatives[0].reason,/^Da valutare/);
- assert.match(r.alternatives[0].reason,/Casa digiuno PT 2 gare/);
- assert.match(r.alternatives[0].reason,/Entrambe hanno già fatto partite con tanti gol/);
- r=judgeSession([cand(st,'Over 1,5 ST',1.9,.49),cand(pt,'Over 1,5 PT',3.1,.31)],
+ let alt=r.alternatives.find(x=>x.label==='GG PT');
+ assert.equal(alt.level,'STUDIO');
+ assert.match(alt.reason,/^Da valutare/);
+ assert.match(alt.reason,/Casa digiuno PT 2 gare/);
+ assert.match(alt.reason,/Entrambe hanno già fatto partite con tanti gol/);
+ r=judgeSession(board(),
   {pt_volatility:{both_drought:true,peak_teams:0,home:{drought:2,peak:false},away:{drought:1,peak:false}}});
- assert.equal(r.alternatives[0].level,'OSSERVAZIONE');
- assert.match(r.alternatives[0].reason,/^Non consigliata/);
- assert.match(r.alternatives[0].reason,/Nessuna storia con tanti gol/);
+ alt=r.alternatives.find(x=>x.label==='GG PT');
+ assert.equal(alt.level,'OSSERVAZIONE');
+ assert.match(alt.reason,/^Non consigliata/);
+ assert.match(alt.reason,/Nessuna storia con tanti gol/);
 });
 
 test('Brisbane V6: Over 2,5 FT 55% main first, combo reserved, contrary visible',()=>{
