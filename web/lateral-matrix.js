@@ -1930,12 +1930,14 @@
   const drought=[means?.home?.ht?.drought,means?.away?.ht?.drought];
   const peakSides=[['Casa',means?.home?.ht?.peak],['Ospite',means?.away?.ht?.peak]]
    .filter(([,v])=>v).map(([k])=>k);
-  if(drought.every(x=>Number.isFinite(x)&&x>=1)){
-   const who='Casa digiuno PT '+drought[0]+(drought[0]===1?' gara':' gare')+
-    ' · Ospite digiuno PT '+drought[1]+(drought[1]===1?' gara':' gare');
-   tags.push(peakSides.length?who+' · picco '+peakSides.join('+'):
-    'Digiuno senza conferma: '+who+' · nessun picco, non è un segnale');
-  }else if(peakSides.length)tags.push('Picco '+peakSides.join('+'));
+  // 31/12/2026: drought detail stays (one or both teams, how many
+  // matches, peak); the explanation around it is gone.
+  const dry=[['Casa',drought[0]],['Ospite',drought[1]]]
+   .filter(([,x])=>Number.isFinite(x)&&x>=1)
+   .map(([k,x])=>k+' digiuno PT '+x+(x===1?' gara':' gare'));
+  if(dry.length)tags.push(dry.join(' · ')+' · '+
+   (peakSides.length?'picco '+peakSides.join('+'):'nessun picco'));
+  else if(peakSides.length)tags.push('Picco '+peakSides.join('+'));
   const move=signal.movement_pp??signal.shadow?.movement_pp;
   if(Number.isFinite(move)&&move>=.5)tags.push('Mercato in movimento');
   else if(Number.isFinite(move)&&move<=-.5)tags.push('Quota in salita');
@@ -2010,7 +2012,7 @@
     '<div class="mx-session-odd"><b>'+num(s.odd,2)+'</b><small>quota</small></div>'+
     (match&&spec?triadOutcomeSlot(match,spec,false):'')+'</li>';};
   const noBet=session.level==='NO_BET'&&!inactive?
-   '<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(String(session.no_bet_reason||'Nessuna quota binaria sensata').replace(/^NO BET:\\s*/,''))+'</p>':'';
+   '<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(String(session.no_bet_reason||'Nessuna quota sensata').replace(/^NO BET:\\s*/,''))+'</p>':'';
   const altLevel=a=>a.level==='PLATINUM'?'Platinum':a.level==='GOLD'?'Gold':
    a.level==='STUDIO'?'Studio':a.level==='OSSERVAZIONE'?'Osservazione':'Blu';
   const alts=session.alternatives?.length?

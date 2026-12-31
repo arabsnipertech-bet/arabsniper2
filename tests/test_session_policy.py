@@ -37,7 +37,8 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['selections'][0]['level'], 'BLU')
         self.assertEqual(r['selections'][0]['relations'], [])
         self.assertEqual(r['selections'][0]['support'], ['prezzo_movimento'])
-        self.assertIn('supporto, non Gold', r['selections'][0]['reason'])
+        self.assertEqual(r['selections'][0]['reason'],
+                         'Solo probabilità, nessuna conferma')
         old = r['shadow']['shadow_old']
         self.assertEqual(old['level'], 'GOLD')
         self.assertEqual(old['selections'][0]['level'], 'GOLD')
@@ -67,7 +68,7 @@ class SessionPolicy(unittest.TestCase):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4, movement_pp=-1.5)],
                     {'pt_volatility': PT})
         self.assertEqual(r['level'], 'BLU')
-        self.assertIn('Movimento contrario', r['selections'][0]['reason'])
+        self.assertIn('Quota in salita', r['selections'][0]['reason'])
 
     def test_favorite_vulnerable_goal_markets_only(self):
         ctx = {'fav_vulnerable': True, 'favorite_movement_pp': 1.4}
@@ -164,6 +165,12 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['level'], 'BLU')
         self.assertEqual([a['level'] for a in r['alternatives']],
                          ['STUDIO', 'OSSERVAZIONE', 'OSSERVAZIONE'])
+        # 31/12/2026 short card text: Studio/Osservazione say what
+        # to do, no internal explanation.
+        self.assertTrue(r['alternatives'][0]['reason'].startswith(
+            'Alternativa debole'))
+        self.assertTrue(all(a['reason'].startswith('Non consigliata')
+                            for a in r['alternatives'][1:]))
         # Alternative with support only: Studio by position (first weak
         # alternative), never Gold; old rule Gold in shadow.
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4),
@@ -224,7 +231,7 @@ class SessionPolicy(unittest.TestCase):
     def test_no_bet_only_without_sensible_quote(self):
         r = S.judge([], {})
         self.assertEqual(r['level'], 'NO_BET')
-        self.assertIn('nessuna quota binaria sensata', r['no_bet_reason'])
+        self.assertEqual(r['no_bet_reason'], 'Nessuna quota sensata')
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, None)], {})
         self.assertEqual(r['level'], 'NO_BET')
 
@@ -412,17 +419,23 @@ class SessionPolicy(unittest.TestCase):
                          ['Over 2,5 FT', 'Over 1,5 ST', '1 FT'])
         self.assertEqual(r['level'], 'BLU')
         one = r['selections'][2]
-        self.assertIn('prudente 1X2', one['reason'])
-        self.assertIn('non spingono', one['reason'])
+        self.assertEqual(one['reason'],
+                         'Solo probabilità, nessuna conferma')
         alts = {x['label']: x for x in r['alternatives']}
         self.assertIn('2 FT', alts)  # contrary sign never hidden
-        self.assertIn('segno contrario visibile', alts['2 FT']['reason'])
-        self.assertIn('movimento contrario forte', alts['2 FT']['reason'])
+        self.assertIn('segno contrario', alts['2 FT']['reason'])
+        self.assertIn('quota in salita', alts['2 FT']['reason'])
         self.assertIn('Over 1,5 PT', alts)
-        self.assertIn('digiuno senza conferma', alts['Over 1,5 PT']['reason'])
+        # Drought detail stays in full; the poem around it is gone.
+        self.assertNotIn('senza conferma', alts['Over 1,5 PT']['reason'])
         self.assertIn('Casa digiuno PT 2 gare', alts['Over 1,5 PT']['reason'])
         self.assertIn('Ospite digiuno PT 1 gara', alts['Over 1,5 PT']['reason'])
         self.assertIn('nessun picco', alts['Over 1,5 PT']['reason'])
+        for entry in r['selections'] + r['alternatives']:
+            # Real words only: '·' separators are not words. The
+            # detailed drought text is the longest allowed reason.
+            words = [w for w in entry['reason'].split() if w != '·']
+            self.assertLessEqual(len(words), 14)
         self.assertEqual(alts['Over 1,5 PT']['relations'], [])
         self.assertEqual(r['reading']['label'], 'Primo tempo contrastante')
         self.assertTrue(r['reading']['contrastante'])
@@ -491,7 +504,7 @@ class SessionPolicy(unittest.TestCase):
         self.assertEqual(r['selections'][0]['level'], 'BLU')
         alts = {x['label']: x for x in r['alternatives']}
         self.assertIn('1 FT', alts)
-        self.assertIn('segno contrario visibile', alts['1 FT']['reason'])
+        self.assertIn('segno contrario', alts['1 FT']['reason'])
 
     def test_probability_is_fair(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.4, .4)], {})
@@ -533,7 +546,9 @@ class PtStRuleV7(unittest.TestCase):
         self.assertEqual([x['label'] for x in r['selections']],
                          ['Over 1,5 ST'])
         self.assertEqual(r['alternatives'][0]['label'], 'Over 1,5 PT')
-        self.assertIn('regola PT/ST', r['alternatives'][0]['reason'])
+        self.assertIn('secondo tempo più probabile',
+                      r['alternatives'][0]['reason'])
+        self.assertNotIn('regola', r['alternatives'][0]['reason'])
 
     def test_pt_35_40_alternative_below_35_never_main(self):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.65, .37),
@@ -542,8 +557,8 @@ class PtStRuleV7(unittest.TestCase):
                          ['Over 1,5 ST'])
         alt = r['alternatives'][0]
         self.assertEqual(alt['label'], 'Over 1,5 PT')
-        self.assertIn('quota più alta', alt['reason'])
-        self.assertIn('12 punti più bassa', alt['reason'])
+        self.assertIn('secondo tempo più probabile', alt['reason'])
+        self.assertNotIn('punti', alt['reason'])
         # Sotto 35% e 13pp+ sotto ST: mai principale.
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 3.1, .31),
                      cand(self.OVER15ST, 'Over 1,5 ST', 1.9, .49),
@@ -582,8 +597,10 @@ class PtStRuleV7(unittest.TestCase):
         r = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.5, .38)], ctx)
         self.assertEqual(r['level'], 'BLU')
         self.assertEqual(r['selections'][0]['relations'], [])
-        self.assertIn('niente promozione PT',
+        # Drought detail kept, internal veto wording gone.
+        self.assertIn('Casa digiuno PT 3 gare',
                       r['selections'][0]['reason'])
+        self.assertNotIn('promozione', r['selections'][0]['reason'])
         weak = {'pt_volatility': {
             'both_drought': False, 'peak_teams': 0,
             'home': {'drought': 1, 'peak': False},

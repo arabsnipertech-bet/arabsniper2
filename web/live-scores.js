@@ -249,12 +249,12 @@
       const drought=[means?.home?.ht?.drought,means?.away?.ht?.drought];
       const peakSides=[['Casa',means?.home?.ht?.peak],['Ospite',means?.away?.ht?.peak]]
        .filter(([,v])=>v).map(([k])=>k);
-      if(drought.every(v=>Number.isFinite(v)&&v>=1)){
-       const who='Casa digiuno PT '+drought[0]+(drought[0]===1?' gara':' gare')+
-        ' · Ospite digiuno PT '+drought[1]+(drought[1]===1?' gara':' gare');
-       tags.push(peakSides.length?who+' · picco '+peakSides.join('+'):
-        'Digiuno senza conferma: '+who+' · nessun picco, non è un segnale');
-      }else if(peakSides.length)tags.push('Picco '+peakSides.join('+'));
+      const dry=[['Casa',drought[0]],['Ospite',drought[1]]]
+       .filter(([,v])=>Number.isFinite(v)&&v>=1)
+       .map(([k,v])=>k+' digiuno PT '+v+(v===1?' gara':' gare'));
+      if(dry.length)tags.push(dry.join(' · ')+' · '+
+       (peakSides.length?'picco '+peakSides.join('+'):'nessun picco'));
+      else if(peakSides.length)tags.push('Picco '+peakSides.join('+'));
       const ip=d.interceptor?.pick,best=d.interceptor?.alternatives?.[0];
       if((ip?.tags||[]).includes('PT Volatilità')||ip?.pt_volatility?.active||(best?.tags||[]).includes('PT Volatilità')||best?.pt_volatility?.active)tags.push('PT Volatilità');
       if(Number.isFinite(x.delta)&&x.delta*100>=.5)tags.push('Mercato in movimento');

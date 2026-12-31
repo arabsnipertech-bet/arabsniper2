@@ -136,9 +136,9 @@ PT_MEANS_LOW_MAX = 0.95
 FAVORITE_DROP_MIN_PP = 1.0
 JOINT_KINDS = {'halves_total', 'pt_ft_total', 'pt_btts_ft_total', 'both_halves'}
 RELATION_LABELS = {
-    'favorita_vulnerabile': 'Favorita in calo, difesa vulnerabile',
-    'pt_volatilita': 'PT Volatilità: digiuno e picco',
-    'prezzo_movimento': 'Prezzo e movimento coerenti',
+    'favorita_vulnerabile': 'Favorita in calo, difesa debole',
+    'pt_volatilita': 'Digiuno entrambe, storia gol presente',
+    'prezzo_movimento': 'Quota in calo',
 }
 GROUP_LABELS = {1: 'Over PT/ST', 2: 'GG PT/ST', 3: '1X2', 4: 'Combo', 5: 'Altre'}
 
@@ -314,8 +314,7 @@ def pt_reading(candidates, context):
     low = finite(means) and means <= PT_MEANS_LOW_MAX
     if low and market_open:
         label = 'Primo tempo contrastante'
-        text = ('Primo tempo contrastante: medie PT basse, '
-                'mercato meno chiuso')
+        text = label
     elif low:
         label = 'Medie PT basse'
         text = 'Medie PT basse'
@@ -525,65 +524,27 @@ def judge(candidates, context=None):
         pt_goal = spec.get('period') == 'ht' and _goal_market(spec)
         if pt_goal and drought['text']:
             candidate['drought'] = drought
+        # 31/12/2026 (Bruno): one short reason on the card, no
+        # internal rules or repetitions. The drought detail (who,
+        # how many matches, peak) always stays on PT goal markets:
+        # it is the information the user asked to keep.
+        drought_suffix = (' · ' + drought['text']
+                          if pt_goal and drought['text'] else '')
         relation_text = []
         for relation_id in relation_ids:
             if relation_id == 'pt_volatilita' and drought['text']:
-                relation_text.append('PT Volatilità: ' + drought['text'])
+                relation_text.append(drought['text'])
             else:
                 relation_text.append(RELATION_LABELS[relation_id])
         if vetoed:
-            candidate['reason'] = 'Movimento contrario forte · proposta Blu'
-            if 'pt_volatilita' in tags and drought['text']:
-                candidate['reason'] += ' · ' + drought['text']
+            candidate['reason'] = 'Quota in salita' + drought_suffix
         elif relation_ids:
-            candidate['reason'] = ' + '.join(
-                relation_text
-                + ['supporto: ' + RELATION_LABELS[r].lower() for r in support])
-        elif candidate['group'] == 3:
-            # 1X2 prudent: price/movement neither push nor hide.
-            candidate['reason'] = (
-                'Proposta Blu prudente 1X2: probabilità prima'
-                + ('; prezzo e movimento solo supporto, non spingono'
-                   if support else '; nessuna relazione provata'))
-        elif support:
-            candidate['reason'] = ('Proposta Blu: ' + RELATION_LABELS[support[0]].lower()
-                                   + ' (supporto, non Gold)')
+            candidate['reason'] = ' · '.join(relation_text)
+            if drought_suffix and drought['text'] not in candidate['reason']:
+                candidate['reason'] += drought_suffix
         else:
-            candidate['reason'] = 'Proposta Blu: nessuna relazione provata'
-        if (pt_goal and drought['both_drought']
-                and not drought['confirmed'] and not vetoed):
-            # Drought without a peak is not a signal.
-            candidate['reason'] += (' · digiuno senza conferma: '
-                                    + drought['text']
-                                    + ', non è un segnale')
-        if candidate['pt_st']:
-            pt_st = candidate['pt_st']
-            if pt_st['one_strong_drought_veto'] and drought['text']:
-                candidate['reason'] += (
-                    ' · digiuno forte di una sola squadra senza picco '
-                    'di entrambe: niente promozione PT · '
-                    + drought['text'])
-            if not pt_st['main_allowed']:
-                if fair < PT_ALT_FAIR_MIN:
-                    candidate['reason'] += (
-                        ' · Over 1,5 PT sotto 35%: non principale, '
-                        'il secondo tempo resta davanti')
-                elif fair < PT_MAIN_FAIR_MIN:
-                    diff_text = (
-                        f", probabilità circa {pt_st['diff_pp']:.0f} punti "
-                        'più bassa del secondo tempo'
-                        if pt_st['diff_pp'] is not None else '')
-                    candidate['reason'] += (
-                        ' · Over 1,5 PT in alternativa: quota più alta'
-                        + diff_text)
-                elif pt_st['diff_pp'] is not None and pt_st['diff_pp'] >= 13:
-                    candidate['reason'] += (
-                        ' · Over 1,5 PT non principale: circa '
-                        f"{pt_st['diff_pp']:.0f} punti sotto il secondo tempo")
-                else:
-                    candidate['reason'] += (
-                        ' · Over 1,5 PT non principale per quota o '
-                        'rapporto quota col secondo tempo')
+            candidate['reason'] = ('Solo probabilità, nessuna conferma'
+                                   + drought_suffix)
         eligible.append(candidate)
 
     def rank(candidate):
@@ -643,8 +604,7 @@ def judge(candidates, context=None):
             # automatic single/double/multiple as Gold/Platinum.
             candidate['combo_sole_blu'] = True
             candidate['level'] = 'BLU'
-            candidate['reason'] = ('Proposta Blu: COMBO Over 0,5 primo tempo '
-                                   '+ Over 0,5 secondo tempo, unica quota sensata')
+            candidate['reason'] = 'Unica quota sensata'
 
     chosen_ids = {id(c) for c in selections}
     alternatives, alt_families = [], {family(c) for c in selections}
@@ -670,9 +630,7 @@ def judge(candidates, context=None):
                 break
             if is_combo_05(candidate['spec']) and len(eligible) > 1:
                 continue
-            candidate['reserved_reason'] = (
-                'alternativa più probabile ma incoerente o duplicato '
-                'di famiglia con le principali')
+            candidate['reserved_reason'] = 'alternativa riservata'
             alternatives.append(candidate)
             break
     # Ritmo PT alto: a PT choice must be visible (main or reserved
@@ -685,8 +643,7 @@ def judge(candidates, context=None):
                 continue
             if id(candidate) in chosen_ids:
                 continue
-            candidate['reserved_reason'] = (
-                'lettura Ritmo PT alto: scelta PT visibile')
+            candidate['reserved_reason'] = 'scelta PT visibile'
             alternatives.append(candidate)
             break
     # V7: a PT choice kept out of the mains by the PT/ST gate
@@ -699,9 +656,7 @@ def judge(candidates, context=None):
             continue
         if candidate['fair'] < PT_ALT_FAIR_MIN and not candidate['relations']:
             continue
-        candidate['reserved_reason'] = (
-            'Over 1,5 PT alternativa per regola PT/ST: secondo '
-            'tempo principale')
+        candidate['reserved_reason'] = 'secondo tempo più probabile'
         if candidate not in alternatives:
             alternatives.append(candidate)
         break
@@ -709,8 +664,7 @@ def judge(candidates, context=None):
     for candidate in ordered:
         if not is_combo_05(candidate['spec']) or id(candidate) in chosen_ids:
             continue
-        candidate['reserved_reason'] = (
-            'COMBO riservata in alternativa per regola')
+        candidate['reserved_reason'] = 'alternativa combo'
         if candidate not in alternatives:
             alternatives.append(candidate)
         break
@@ -740,45 +694,24 @@ def judge(candidates, context=None):
         if candidate['relations']:
             continue
         weak_seen += 1
-        support_note = (' · supporto prezzo e movimento, non Gold'
-                        if candidate['support'] else
-                        ': nessuna relazione provata')
         if weak_seen == 1:
             candidate['level'] = 'STUDIO'
-            candidate['reason'] = 'Alternativa Studio' + support_note
+            candidate['reason'] = 'Alternativa debole'
         else:
             candidate['level'] = 'OSSERVAZIONE'
-            candidate['reason'] = 'Alternativa in osservazione' + support_note
+            candidate['reason'] = 'Non consigliata'
     for candidate in alternatives:
-        if candidate.get('pt_st') and not candidate['pt_st']['main_allowed']:
-            if candidate['fair'] < PT_MAIN_FAIR_MIN:
-                diff = candidate['pt_st']['diff_pp']
-                candidate['reason'] += (
-                    ' · Over 1,5 PT: quota più alta'
-                    + (f", probabilità circa {diff:.0f} punti più bassa "
-                       'del secondo tempo' if diff is not None else ''))
-            else:
-                candidate['reason'] += (
-                    ' · Over 1,5 PT non principale per quota, '
-                    'differenza o rapporto quota col secondo tempo')
-            if candidate['pt_st']['one_strong_drought_veto']:
-                candidate['reason'] += (
-                    ' · digiuno forte di una sola squadra senza picco '
-                    'di entrambe: niente promozione PT')
-        if candidate.get('reserved_reason'):
-            candidate['reason'] += ' · ' + candidate['reserved_reason']
+        # Short card text only: the drought detail stays in full,
+        # everything else is one brief note at most.
         if candidate.get('contrary_sign'):
-            candidate['reason'] += ' · segno contrario visibile'
+            candidate['reason'] += ' · segno contrario'
             if candidate.get('vetoed'):
-                candidate['reason'] += ' · movimento contrario forte'
+                candidate['reason'] += ' · quota in salita'
         if candidate.get('drought') and drought['text']:
-            if drought['confirmed'] and 'pt_volatilita' in candidate.get('tags', []):
-                if drought['text'] not in candidate['reason']:
-                    candidate['reason'] += ' · ' + drought['text']
-            elif drought['both_drought'] and not drought['confirmed']:
-                candidate['reason'] += (' · digiuno senza conferma: '
-                                        + drought['text']
-                                        + ', non è un segnale')
+            if drought['text'] not in candidate['reason']:
+                candidate['reason'] += ' · ' + drought['text']
+        elif candidate.get('pt_st') and not candidate['pt_st']['main_allowed']:
+            candidate['reason'] += ' · secondo tempo più probabile'
 
     for candidate in ordered:
         if id(candidate) not in chosen_ids and candidate not in alternatives:
@@ -797,8 +730,7 @@ def judge(candidates, context=None):
              else 'BLU' if selections else 'NO_BET')
     no_bet_reason = None
     if level == 'NO_BET':
-        no_bet_reason = ('NO BET: nessuna quota binaria sensata in fascia 1,70–5,00 '
-                         'con fair verificabile e aggio in soglia')
+        no_bet_reason = 'Nessuna quota sensata'
     # --- Shadow evidence (recording only, 21/12/2026, rev. 27/12) ---
     # A (30/12/2026): pure probability order, no bonus at all, same
     # pick shape as visible, so A vs visible isolates the small
