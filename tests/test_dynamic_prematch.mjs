@@ -85,7 +85,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   cand(gg,'GG PT',4.5,.2),cand(ggSt,'GG ST',3.25,.29),
   cand(res2,'2 FT',3.5,.25),cand(res1,'1 FT',2.2,.44)],{});
  assert.deepEqual(r.alternatives.map(x=>x.level),['STUDIO','OSSERVAZIONE','OSSERVAZIONE']);
- assert.ok(r.alternatives[0].reason.startsWith('Alternativa debole'));
+ assert.ok(r.alternatives[0].reason.startsWith('Da valutare'));
  assert.ok(r.alternatives.slice(1).every(x=>x.reason.startsWith('Non consigliata')));
  // Combo Over 0,5 PT + Over 0,5 ST: specific 10.5% margin cap, only that.
  const combo={kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5};
@@ -274,6 +274,23 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  }
 });
 
+test('Studio incomplete positive, Osservazione no signal',()=>{
+ const cand=(spec,label,odd,fair,extra={})=>({market_id:label,spec,label,odd,fair,margin_pct:5,movement_pp:0,...extra});
+ const pt={kind:'total',period:'ht',side:'over',line:1.5};
+ const st={kind:'total',period:'sh',side:'over',line:1.5};
+ let r=judgeSession([cand(st,'Over 1,5 ST',1.9,.49),cand(pt,'Over 1,5 PT',3.1,.31)],
+  {pt_volatility:{both_drought:true,peak_teams:2,home:{drought:2,peak:true},away:{drought:1,peak:true}}});
+ assert.equal(r.alternatives[0].level,'STUDIO');
+ assert.match(r.alternatives[0].reason,/^Da valutare/);
+ assert.match(r.alternatives[0].reason,/Casa digiuno PT 2 gare/);
+ assert.match(r.alternatives[0].reason,/Entrambe hanno già fatto partite con tanti gol/);
+ r=judgeSession([cand(st,'Over 1,5 ST',1.9,.49),cand(pt,'Over 1,5 PT',3.1,.31)],
+  {pt_volatility:{both_drought:true,peak_teams:0,home:{drought:2,peak:false},away:{drought:1,peak:false}}});
+ assert.equal(r.alternatives[0].level,'OSSERVAZIONE');
+ assert.match(r.alternatives[0].reason,/^Non consigliata/);
+ assert.match(r.alternatives[0].reason,/Nessuna storia con tanti gol/);
+});
+
 test('Brisbane V6: Over 2,5 FT 55% main first, combo reserved, contrary visible',()=>{
  const cand=(spec,label,odd,fair,extra={})=>({market_id:label,spec,label,odd,fair,margin_pct:5,movement_pp:0,campo:null,...extra});
  const r=judgeSession([
@@ -284,7 +301,7 @@ test('Brisbane V6: Over 2,5 FT 55% main first, combo reserved, contrary visible'
   cand({kind:'result',period:'ft',side:'2'},'2 FT',3.1,.30,{movement_pp:-1.4}),
   cand({kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5},'COMBO',1.85,.52,{margin_pct:10})],{});
  assert.deepEqual(r.selections.map(x=>x.label),['Over 2,5 FT','Over 1,5 ST','1 FT']);
- assert.ok(r.alternatives.some(x=>x.label==='COMBO'&&/^(Alternativa debole|Non consigliata)/.test(x.reason)));
+ assert.ok(r.alternatives.some(x=>x.label==='COMBO'&&/^(Da valutare|Non consigliata)/.test(x.reason)));
  assert.ok(r.alternatives.some(x=>x.label==='2 FT'&&/segno contrario/.test(x.reason)));
 });
 

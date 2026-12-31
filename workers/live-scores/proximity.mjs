@@ -242,9 +242,13 @@ export function judgeSession(candidates,context={}){
   if(!opposite&&!c.vetoed)continue;contrarySign=c;break;}
  if(contrarySign){contrarySign.contrary_sign=true;
   if(!alts.includes(contrarySign))alts.push(contrarySign);}
- let weakSeen=0;
- for(const c of alts){if(c.relations.length)continue;weakSeen++;
-  if(weakSeen===1){c.level='STUDIO';c.reason='Alternativa debole';}
+ // 31/12/2026 (Bruno): incomplete positive signal = STUDIO da
+ // valutare; OSSERVAZIONE non consigliata only with no signal.
+ for(const c of alts){if(c.relations.length)continue;
+  const incompletePositive=!!((c.support||[]).length||c.reserved_reason||
+   (c.drought&&drought.peak_teams>=1)||
+   (c.pt_st&&!c.pt_st.main_allowed&&c.fair>=.35));
+  if(incompletePositive){c.level='STUDIO';c.reason='Da valutare';}
   else{c.level='OSSERVAZIONE';c.reason='Non consigliata';}}
  for(const c of alts){
   if(c.contrary_sign){c.reason+=' · segno contrario';

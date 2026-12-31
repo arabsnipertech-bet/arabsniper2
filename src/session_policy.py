@@ -689,17 +689,25 @@ def judge(candidates, context=None):
         contrary_sign['contrary_sign'] = True
         if contrary_sign not in alternatives:
             alternatives.append(contrary_sign)
-    # Alternatives without a true relation: first STUDIO, then
-    # OSSERVAZIONE (price+movement support alone lands here, by
-    # position). With a true relation they keep GOLD/PLATINUM.
-    weak_seen = 0
+    # 31/12/2026 (Bruno): an incomplete positive signal is STUDIO
+    # (da valutare); OSSERVAZIONE (non consigliata) only with no
+    # signal at all. Incomplete positive = price support, drought
+    # with a goal history, a PT choice kept out only by the PT/ST
+    # gate, or a reserved alternative (combo / more probable /
+    # Ritmo PT alto). A true relation keeps GOLD/PLATINUM.
     for candidate in alternatives:
         if candidate['relations']:
             continue
-        weak_seen += 1
-        if weak_seen == 1:
+        incomplete_positive = bool(
+            candidate.get('support')
+            or candidate.get('reserved_reason')
+            or (candidate.get('drought') and drought['peak_teams'] >= 1)
+            or (candidate.get('pt_st')
+                and not candidate['pt_st']['main_allowed']
+                and candidate['fair'] >= PT_ALT_FAIR_MIN))
+        if incomplete_positive:
             candidate['level'] = 'STUDIO'
-            candidate['reason'] = 'Alternativa debole'
+            candidate['reason'] = 'Da valutare'
         else:
             candidate['level'] = 'OSSERVAZIONE'
             candidate['reason'] = 'Non consigliata'

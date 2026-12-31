@@ -13,7 +13,7 @@ const api=require('../web/lateral-matrix.js');
      '{"kind":"total","period":"ht","side":"over","line":1.5}'),
     sel('GG ST',3.25,.29,'BLU','Solo probabilità, nessuna conferma',
      '{"kind":"btts","period":"sh","side":"yes"}')],
-   alternatives:[sel('1 FT',2.2,.44,'STUDIO','Alternativa debole',
+   alternatives:[sel('1 FT',2.2,.44,'STUDIO','Da valutare',
      '{"kind":"result","period":"ft","side":"1"}')]}}}};
  const html=api.sessionBoard(view,{fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
  assert.match(html,/mx-session-board/);assert.match(html,/● GOLD/);
@@ -29,7 +29,7 @@ const api=require('../web/lateral-matrix.js');
   no_bet_reason:null,selections:[sel('Over 1,5 PT',2.4,.4,'BLU',
    'Solo probabilità, nessuna conferma',
    '{"kind":"total","period":"ht","side":"over","line":1.5}')],
-  alternatives:[sel('GG PT',4.5,.2,'STUDIO','Alternativa debole',
+  alternatives:[sel('GG PT',4.5,.2,'STUDIO','Da valutare',
    '{"kind":"btts","period":"ht","side":"yes"}'),
    sel('2 FT',3.5,.25,'OSSERVAZIONE','Non consigliata',
    '{"kind":"result","period":"ft","side":"2"}')]}}}},
