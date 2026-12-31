@@ -38,7 +38,9 @@ async function verifyCachedRelease(browser,payload){
    res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html);
   }
   if(url.pathname==='/api/auth/session'){
-   res.setHeader('Content-Type','application/json');return res.end('{"active":false}');
+   // Keep the initial session check in flight long enough to prove the
+   // login interaction waits for it instead of racing its error message.
+   return setTimeout(()=>{res.setHeader('Content-Type','application/json');res.end('{"active":false}');},300);
   }
   if(url.pathname==='/api/auth/request-code'){
    res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({challenge:'a'.repeat(64)}));
@@ -70,6 +72,9 @@ async function verifyCachedRelease(browser,payload){
   assert.equal(await page.evaluate(()=>ArabMatrix.SCOPE),payload.gold_scope.policy_id);
   assert.equal(requests.filter(url=>url===script).length,1,'Current content-versioned bundle requested');
   // Synthetic email flow on this local server: no real email or entitlement changes.
+  // The initial inactive-session response must settle before requesting a
+  // code; otherwise it can overwrite the code-sent status and error fields.
+  await page.waitForFunction(()=>document.getElementById('loginError').textContent.includes('accesso non risulta attivo'));
   await page.evaluate(()=>{window.showApplication=()=>{window.loginVerified=true;};});
   await page.fill('#loginEmail','reader@example.com');
   await page.click('#loginButton');
