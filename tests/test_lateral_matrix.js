@@ -9,11 +9,11 @@ const api=require('../web/lateral-matrix.js');
  const view={v7:{captured_at:'2026-12-20T08:00:00Z',kickoff:'2026-12-20T15:00:00+01:00',
   statistics:{home_ht:.6,away_ht:.5,home_ft:1.4,away_ft:1.1},
   decision_paths:{session:{level:'GOLD',no_bet_reason:null,
-   selections:[sel('Over 1,5 PT',2.4,.4,'GOLD','Prezzo e movimento coerenti',
+   selections:[sel('Over 1,5 PT',2.4,.4,'GOLD','Quota in calo',
      '{"kind":"total","period":"ht","side":"over","line":1.5}'),
-    sel('GG ST',3.25,.29,'BLU','Proposta Blu: nessuna relazione provata',
+    sel('GG ST',3.25,.29,'BLU','Solo probabilità, nessuna conferma',
      '{"kind":"btts","period":"sh","side":"yes"}')],
-   alternatives:[sel('1 FT',2.2,.44,'STUDIO','Alternativa Studio: nessuna relazione provata',
+   alternatives:[sel('1 FT',2.2,.44,'STUDIO','Alternativa debole',
      '{"kind":"result","period":"ft","side":"1"}')]}}}};
  const html=api.sessionBoard(view,{fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
  assert.match(html,/mx-session-board/);assert.match(html,/● GOLD/);
@@ -22,16 +22,16 @@ const api=require('../web/lateral-matrix.js');
  assert.equal((html.match(/mx-means-summary/g)||[]).length,1);
  assert.match(html,/Attesi λ Campo PT/);
  const noBet=api.sessionBoard({v7:{...view.v7,decision_paths:{session:{level:'NO_BET',
-  no_bet_reason:'NO BET: nessuna quota binaria sensata',selections:[],alternatives:[]}}}},
+  no_bet_reason:'Nessuna quota sensata',selections:[],alternatives:[]}}}},
   {fixture:{status_short:'NS'}});
  assert.match(noBet,/<b>NO BET<\/b>/);assert.match(noBet,/Gioca: <b>Non giocare<\/b>/);
  const blu=api.sessionBoard({v7:{...view.v7,decision_paths:{session:{level:'BLU',
   no_bet_reason:null,selections:[sel('Over 1,5 PT',2.4,.4,'BLU',
-   'Proposta Blu: nessuna relazione provata',
+   'Solo probabilità, nessuna conferma',
    '{"kind":"total","period":"ht","side":"over","line":1.5}')],
-  alternatives:[sel('GG PT',4.5,.2,'STUDIO','Alternativa Studio: nessuna relazione provata',
+  alternatives:[sel('GG PT',4.5,.2,'STUDIO','Alternativa debole',
    '{"kind":"btts","period":"ht","side":"yes"}'),
-   sel('2 FT',3.5,.25,'OSSERVAZIONE','Alternativa in osservazione: nessuna relazione provata',
+   sel('2 FT',3.5,.25,'OSSERVAZIONE','Non consigliata',
    '{"kind":"result","period":"ft","side":"2"}')]}}}},
   {fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
  assert.match(blu,/data-level="BLU"/);assert.match(blu,/Valuta: <b>Da valutare \(Blu\)<\/b>/);
@@ -961,7 +961,11 @@ const lowMeans={home:{ht:{trimmed_scored:.4,trimmed_conceded:.3,drought:2,peak:f
 assert.match(api.matchTags(lowMeans,{}),/Medie PT basse/);
 assert.doesNotMatch(api.matchTags(lowMeans,{}),/PT chiuso/);
 assert.match(api.matchTags(lowMeans,{selections:[{label:'Over 1,5 PT',fair:.38}]}),/Primo tempo contrastante/);
-assert.match(api.matchTags(lowMeans,{}),/Digiuno senza conferma: Casa digiuno PT 2 gare · Ospite digiuno PT 1 gara · nessun picco, non è un segnale/);
+assert.match(api.matchTags(lowMeans,{}),/Casa digiuno PT 2 gare · Ospite digiuno PT 1 gara · nessun picco/);
+assert.doesNotMatch(api.matchTags(lowMeans,{}),/senza conferma|non è un segnale/);
+// One team in drought: detail stays too (31/12/2026).
+const oneDry={home:{ht:{trimmed_scored:.8,trimmed_conceded:.4,drought:3,peak:false}},away:{ht:{trimmed_scored:.6,trimmed_conceded:.7,drought:0,peak:true}}};
+assert.match(api.matchTags(oneDry,{}),/Casa digiuno PT 3 gare · picco Ospite/);
 assert.match(api.meansSummary({}),/Media PT[\s\S]*Media ST[\s\S]*Media FT/);
 assert.match(api.meansSummary({home:{ht:{trimmed_scored:.8,trimmed_conceded:.4}},away:{ht:{trimmed_conceded:.8}}}),/Trasferta — · Totale —/);
 const matchMeansBlock=api.matchMeansBlock(meansFixture,{movement_pp:.7,tags:['PT Volatilità']});
