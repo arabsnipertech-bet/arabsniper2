@@ -432,7 +432,10 @@ class SessionPolicy(unittest.TestCase):
         self.assertIn('Ospite digiuno PT 1 gara', alts['Over 1,5 PT']['reason'])
         self.assertIn('nessun picco', alts['Over 1,5 PT']['reason'])
         for entry in r['selections'] + r['alternatives']:
-            self.assertLessEqual(len(entry['reason'].split()), 16)
+            # Real words only: '·' separators are not words. The
+            # detailed drought text is the longest allowed reason.
+            words = [w for w in entry['reason'].split() if w != '·']
+            self.assertLessEqual(len(words), 14)
         self.assertEqual(alts['Over 1,5 PT']['relations'], [])
         self.assertEqual(r['reading']['label'], 'Primo tempo contrastante')
         self.assertTrue(r['reading']['contrastante'])

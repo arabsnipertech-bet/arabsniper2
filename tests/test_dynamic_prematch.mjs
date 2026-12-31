@@ -247,7 +247,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  assert.doesNotMatch(balts['Over 1,5 PT'].reason,/senza conferma/);
  assert.match(balts['Over 1,5 PT'].reason,/Casa digiuno PT 2 gare/);
  assert.match(balts['Over 1,5 PT'].reason,/Ospite digiuno PT 1 gara/);
- assert.ok([...r.selections,...r.alternatives].every(x=>x.reason.split(/\s+/).length<=16));
+ assert.ok([...r.selections,...r.alternatives].every(x=>x.reason.split(/\s+/).filter(w=>w!=='·').length<=14));
  assert.deepEqual(balts['Over 1,5 PT'].relations,[]);
  assert.equal(r.reading.label,'Primo tempo contrastante');
  const barms=Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]));
