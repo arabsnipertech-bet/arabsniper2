@@ -85,6 +85,8 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   cand(gg,'GG PT',4.5,.2),cand(ggSt,'GG ST',3.25,.29),
   cand(res2,'2 FT',3.5,.25),cand(res1,'1 FT',2.2,.44)],{});
  assert.deepEqual(r.alternatives.map(x=>x.level),['STUDIO','OSSERVAZIONE','OSSERVAZIONE']);
+ assert.ok(r.alternatives[0].reason.startsWith('Alternativa debole'));
+ assert.ok(r.alternatives.slice(1).every(x=>x.reason.startsWith('Non consigliata')));
  // Combo Over 0,5 PT + Over 0,5 ST: specific 10.5% margin cap, only that.
  const combo={kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5};
  r=judgeSession([cand(combo,'Over 0,5 PT + Over 0,5 ST',2.1,.43,{margin_pct:10.5})],{});
@@ -119,7 +121,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  assert.equal(r.level,'PLATINUM');assert.equal(r.selections[0].relations.length,2);
  // Strong contrary movement vetoes promotion.
  r=judgeSession([cand(over,'Over 1,5 PT',2.4,.4,{movement_pp:-1.5})],{pt_volatility:pt});
- assert.equal(r.level,'BLU');assert.match(r.selections[0].reason,/Movimento contrario/);
+ assert.equal(r.level,'BLU');assert.match(r.selections[0].reason,/Quota in salita/);
  // Favourite dropping + vulnerable defence promotes goal markets only.
  const ctx={fav_vulnerable:true,favorite_movement_pp:1.4};
  r=judgeSession([cand(gg,'GG PT',4.5,.2),cand(res2,'2 FT',3.5,.25)],ctx);
@@ -238,14 +240,14 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
   cand(combo,'Over 0,5 PT + Over 0,5 ST',1.85,.52,{margin_pct:10})],bx);
  assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST','1 FT','GG ST']);
  assert.equal(r.level,'BLU');
- assert.match(r.selections[1].reason,/prudente 1X2/);
- assert.match(r.selections[1].reason,/non spingono/);
+ assert.equal(r.selections[1].reason,'Solo probabilità, nessuna conferma');
  const balts=Object.fromEntries(r.alternatives.map(x=>[x.label,x]));
- assert.match(balts['2 FT'].reason,/segno contrario visibile/);
- assert.match(balts['2 FT'].reason,/movimento contrario forte/);
- assert.match(balts['Over 1,5 PT'].reason,/digiuno senza conferma/);
+ assert.match(balts['2 FT'].reason,/segno contrario/);
+ assert.match(balts['2 FT'].reason,/quota in salita/);
+ assert.doesNotMatch(balts['Over 1,5 PT'].reason,/senza conferma/);
  assert.match(balts['Over 1,5 PT'].reason,/Casa digiuno PT 2 gare/);
  assert.match(balts['Over 1,5 PT'].reason,/Ospite digiuno PT 1 gara/);
+ assert.ok([...r.selections,...r.alternatives].every(x=>x.reason.split(/\s+/).length<=16));
  assert.deepEqual(balts['Over 1,5 PT'].relations,[]);
  assert.equal(r.reading.label,'Primo tempo contrastante');
  const barms=Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]));
@@ -282,7 +284,7 @@ test('Brisbane V6: Over 2,5 FT 55% main first, combo reserved, contrary visible'
   cand({kind:'result',period:'ft',side:'2'},'2 FT',3.1,.30,{movement_pp:-1.4}),
   cand({kind:'halves_total',period:'ft',side:'over',line:.5,extra:.5},'COMBO',1.85,.52,{margin_pct:10})],{});
  assert.deepEqual(r.selections.map(x=>x.label),['Over 2,5 FT','Over 1,5 ST','1 FT']);
- assert.ok(r.alternatives.some(x=>x.label==='COMBO'&&/riservata/.test(x.reason)));
+ assert.ok(r.alternatives.some(x=>x.label==='COMBO'&&/^(Alternativa debole|Non consigliata)/.test(x.reason)));
  assert.ok(r.alternatives.some(x=>x.label==='2 FT'&&/segno contrario/.test(x.reason)));
 });
 
@@ -308,7 +310,8 @@ test('PT/ST V7: ST first, PT gate, Gold band, drought veto, weak shadow',()=>{
  r=judgeSession([cand(pt,'Over 1,5 PT',2.65,.37),cand(st,'Over 1,5 ST',1.9,.49)],{});
  assert.deepEqual(r.selections.map(x=>x.label),['Over 1,5 ST']);
  assert.equal(r.alternatives[0].label,'Over 1,5 PT');
- assert.match(r.alternatives[0].reason,/12 punti più bassa/);
+ assert.match(r.alternatives[0].reason,/secondo tempo più probabile/);
+ assert.doesNotMatch(r.alternatives[0].reason,/punti|regola/);
  const bothPeak={pt_volatility:{both_drought:true,peak_teams:2,
   home:{drought:2,peak:true},away:{drought:1,peak:true}}};
  r=judgeSession([cand(pt,'Over 1,5 PT',2.5,.38),cand(st,'Over 1,5 ST',1.9,.49)],bothPeak);
@@ -320,7 +323,8 @@ test('PT/ST V7: ST first, PT gate, Gold band, drought veto, weak shadow',()=>{
    home:{drought:3,peak:false},away:{drought:0,peak:false}},
    fav_vulnerable:true,favorite_movement_pp:1.4});
  assert.equal(r.level,'BLU');assert.deepEqual(r.selections[0].relations,[]);
- assert.match(r.selections[0].reason,/niente promozione PT/);
+ assert.match(r.selections[0].reason,/Casa digiuno PT 3 gare/);
+ assert.doesNotMatch(r.selections[0].reason,/promozione/);
  r=judgeSession([cand(pt,'Over 1,5 PT',2.8,.34)],
   {pt_volatility:{both_drought:false,peak_teams:0,
    home:{drought:1,peak:false},away:{drought:0,peak:false}}});
