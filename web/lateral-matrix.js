@@ -2013,7 +2013,7 @@
  const normalizeSessionChoice=(c,alternative)=>{
   const reason=String(c.reason||''),drought=droughtDetailOf(c);
   const contrary=/segno contrario/.test(reason);
-  const vetoed=/Movimento contrario forte|quota in salita/.test(reason);
+  const vetoed=/movimento contrario forte|quota in salita/i.test(reason);
   const suffix=drought?' · '+drought:'';
   if((c.relations||[]).length){
    const labels={favorita_vulnerabile:'Favorita in calo, difesa debole',
