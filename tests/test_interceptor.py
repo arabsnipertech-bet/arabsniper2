@@ -136,7 +136,7 @@ class T(unittest.TestCase):
   gg=I.score_candidate(spec('btts','ht','yes'),5.0,.1896,.129,margin_pct=5.47,movement_pp=0,pt_context=ctx)
   self.assertEqual((gg['score'],gg['level']),(2.5,'intercettata'))
   self.assertTrue(gg['shadow']['gg_gate']);self.assertFalse(gg['shadow']['forte_gate'])
-  self.assertIn('PT Volatilità contesto: Casa digiuno PT 1 gara · Ospite digiuno PT 1 gara · picco storia prolifica Casa+Ospite',gg['proofs'])
+  self.assertIn('PT Volatilità contesto: Casa digiuno PT 1 gara · Ospite digiuno PT 1 gara · Entrambe hanno già fatto partite con tanti gol',gg['proofs'])
   # Same proofs with Campo strongly contrary (-17pp, the Over 2,5 PT
   # shape blocked in simulation) stay Osservata alternative only.
   blocked=I.score_candidate(spec('total','ht','over',2.5),4.4,.214,.044,margin_pct=6.06,movement_pp=0,pt_context=ctx)

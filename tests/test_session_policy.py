@@ -430,12 +430,13 @@ class SessionPolicy(unittest.TestCase):
         self.assertNotIn('senza conferma', alts['Over 1,5 PT']['reason'])
         self.assertIn('Casa digiuno PT 2 gare', alts['Over 1,5 PT']['reason'])
         self.assertIn('Ospite digiuno PT 1 gara', alts['Over 1,5 PT']['reason'])
-        self.assertIn('nessun picco', alts['Over 1,5 PT']['reason'])
+        self.assertIn('Nessuna storia con tanti gol',
+                      alts['Over 1,5 PT']['reason'])
         for entry in r['selections'] + r['alternatives']:
             # Real words only: '·' separators are not words. The
             # detailed drought text is the longest allowed reason.
             words = [w for w in entry['reason'].split() if w != '·']
-            self.assertLessEqual(len(words), 14)
+            self.assertLessEqual(len(words), 17)
         self.assertEqual(alts['Over 1,5 PT']['relations'], [])
         self.assertEqual(r['reading']['label'], 'Primo tempo contrastante')
         self.assertTrue(r['reading']['contrastante'])
@@ -460,7 +461,8 @@ class SessionPolicy(unittest.TestCase):
         reason = r['selections'][0]['reason']
         self.assertIn('Casa digiuno PT 3 gare', reason)
         self.assertIn('Ospite digiuno PT 1 gara', reason)
-        self.assertIn('picco storia prolifica Casa+Ospite', reason)
+        self.assertIn('Entrambe hanno già fatto partite con tanti gol',
+                      reason)
         self.assertTrue(r['drought']['strong'])
         arms = {a['arm']: a for a in r['shadow']['arms']}
         self.assertEqual(arms['digiuno_forte_picco']['selection']['label'],

@@ -256,12 +256,15 @@ def drought_detail(context):
             + ('gara' if v['drought'] == 1 else 'gare') for v in dry)
             if dry else None)
     peak_who = [v['label'] for v in sides.values() if v['peak']]
-    if peak_who:
-        peak_text = 'picco storia prolifica ' + '+'.join(peak_who)
+    # 31/12/2026 (Bruno): plain words for the goal history.
+    if len(peak_who) >= 2 or (not peak_who and peak_teams >= 2):
+        peak_text = 'Entrambe hanno già fatto partite con tanti gol'
+    elif peak_who:
+        peak_text = f'{peak_who[0]} ha già fatto partite con tanti gol'
     elif peak_teams:
-        peak_text = f'picco storia prolifica {peak_teams} squadre'
+        peak_text = 'Una squadra ha già fatto partite con tanti gol'
     else:
-        peak_text = 'nessun picco'
+        peak_text = 'Nessuna storia con tanti gol'
     return {
         'both_drought': both,
         'home_drought': sides['home']['drought'],
@@ -862,8 +865,8 @@ def judge(candidates, context=None):
          'Scelta più probabile in assoluto, probabilità pura senza bonus',
          lambda c: any(c is e for e in eligible), None),
         ('digiuno_forte_picco',
-         'Over 1,5 PT: entrambe digiuno PT e picco storia prolifica '
-         'entrambe le squadre',
+         'Over 1,5 PT: entrambe digiuno PT ed entrambe hanno già '
+         'fatto partite con tanti gol',
          lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
          and drought['strong'], {'drought': drought}),
         ('digiuno_debole_quota_260_299',

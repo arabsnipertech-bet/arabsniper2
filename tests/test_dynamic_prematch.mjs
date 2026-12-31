@@ -247,7 +247,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  assert.doesNotMatch(balts['Over 1,5 PT'].reason,/senza conferma/);
  assert.match(balts['Over 1,5 PT'].reason,/Casa digiuno PT 2 gare/);
  assert.match(balts['Over 1,5 PT'].reason,/Ospite digiuno PT 1 gara/);
- assert.ok([...r.selections,...r.alternatives].every(x=>x.reason.split(/\s+/).filter(w=>w!=='·').length<=14));
+ assert.ok([...r.selections,...r.alternatives].every(x=>x.reason.split(/\s+/).filter(w=>w!=='·').length<=17));
  assert.deepEqual(balts['Over 1,5 PT'].relations,[]);
  assert.equal(r.reading.label,'Primo tempo contrastante');
  const barms=Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]));
@@ -260,7 +260,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
    home:{drought:3,peak:true},away:{drought:1,peak:true}}});
  assert.equal(r.level,'GOLD');
  assert.match(r.selections[0].reason,/Casa digiuno PT 3 gare/);
- assert.match(r.selections[0].reason,/picco storia prolifica Casa\+Ospite/);
+ assert.match(r.selections[0].reason,/Entrambe hanno già fatto partite con tanti gol/);
  assert.equal(Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]))
   .digiuno_forte_picco.selection.label,'Over 1,5 PT');
  // sessionFromChoices maps worker choices (margin/delta fractions).
