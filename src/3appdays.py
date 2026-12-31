@@ -1837,6 +1837,7 @@ def fixture_meta(fixture_row: Mapping[str, Any]) -> Dict[str, Any]:
         "country": league.get("country"),
         "season": league.get("season"),
         "round": league.get("round"),
+        "league_type": league.get("type"),
         "status_short": (fixture.get("status", {}) or {}).get("short"),
         "status_long": (fixture.get("status", {}) or {}).get("long"),
         "elapsed": (fixture.get("status", {}) or {}).get("elapsed"),

@@ -99,7 +99,7 @@ from itertools import product
 from math import isfinite
 
 POLICY = 'SESSIONE_GIORNALIERA_20261230_V7'
-SHADOW_VERSION = 'SHADOW_EVIDENZA_20261230_V6'
+SHADOW_VERSION = 'SHADOW_EVIDENZA_20261231_V7'
 # 30/12/2026 PT/ST rule (Bruno): Over 1,5 ST is normally first.
 # Over 1,5 PT is a main choice only at fair >= 40%, odd 2,10-2,45,
 # no more than 12pp below the same-match Over 1,5 ST and paying at
@@ -283,6 +283,66 @@ def drought_detail(context):
             and not any(v['drought'] is not None and v['drought'] >= 2
                         for v in sides.values())),
         'text': (who + ' · ' + peak_text) if who else None,
+    }
+
+
+def shadow_context(context):
+    """31/12/2026 recording only: PT/ST timing + cup-final context.
+
+    History did not support demoting Over 1,5 PT for second-half-heavy
+    teams or PT/ST mismatch (lambda PT already carries the split), and
+    cup finals are not testable in the archive. This records the
+    context and extreme arms prospectively; it never changes level,
+    order, reason or the automatic multiple. Missing context is inert.
+    A cup final needs competition_type 'cup' and round exactly 'Final'
+    (never a substring match that would include 'Semi-finals').
+    """
+    context = context or {}
+    lambda_pt = context.get('lambda_pt')
+    if not finite(lambda_pt):
+        lambda_pt = context.get('pt_means_total')
+    lambda_st = context.get('lambda_st')
+    total = (lambda_pt + lambda_st
+             if finite(lambda_pt) and finite(lambda_st) else None)
+    share = lambda_pt / total if total and total > 0 else None
+
+    def side_share(name):
+        side = context.get(name) or {}
+        pt, st = side.get('pt'), side.get('st')
+        if finite(pt) and finite(st) and pt + st > 0:
+            return pt / (pt + st)
+        return None
+
+    home_share, away_share = side_share('lambda_home'), side_share('lambda_away')
+    mismatch = (abs(home_share - away_share)
+                if home_share is not None and away_share is not None else None)
+    competition_type = context.get('competition_type')
+    round_name = context.get('round')
+    cup_final = bool(
+        isinstance(competition_type, str)
+        and competition_type.strip().lower() == 'cup'
+        and isinstance(round_name, str)
+        and round_name.strip().lower() == 'final')
+    return {
+        'recording_only': True,
+        'lambda_pt': lambda_pt if finite(lambda_pt) else None,
+        'lambda_st': lambda_st if finite(lambda_st) else None,
+        'pt_share': round(share, 4) if share is not None else None,
+        'home_pt_share': (round(home_share, 4)
+                          if home_share is not None else None),
+        'away_pt_share': (round(away_share, 4)
+                          if away_share is not None else None),
+        'pt_st_mismatch': (round(mismatch, 4)
+                           if mismatch is not None else None),
+        'st_heavy': bool(share is not None and share < 0.38),
+        'st_heavy_extreme': bool(share is not None and share < 0.35),
+        'pt_heavy': bool(share is not None and share > 0.46),
+        'pt_heavy_extreme': bool(share is not None and share > 0.52),
+        'mismatch_strong': bool(mismatch is not None and mismatch >= 0.20),
+        'competition_type': (competition_type
+                             if isinstance(competition_type, str) else None),
+        'round': round_name if isinstance(round_name, str) else None,
+        'cup_final': cup_final,
     }
 
 
@@ -832,6 +892,7 @@ def judge(candidates, context=None):
         and gg_last8[side]['frequency'] >= 0.5
         for side in ('home', 'away'))
 
+    sctx = shadow_context(context)
     arm_defs = [
         ('over35_ft_campo_forte',
          'Over 3,5 FT fair 22-38% e Campo-fair +5..+10pp',
@@ -892,6 +953,28 @@ def judge(candidates, context=None):
          '(primo tempo contrastante)',
          lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
          and reading['contrastante'], {'reading': reading}),
+        # 31/12/2026 recording only, no penalty/demote (Bruno):
+        # history contradicted an automatic PT/ST demote.
+        ('over15_pt_st_heavy_extremo',
+         'Over 1,5 PT: quota gol PT attesi sotto 35% del totale, '
+         'solo shadow senza penalità',
+         lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
+         and sctx['st_heavy_extreme'], {'context': sctx}),
+        ('over15_pt_pt_heavy_extremo',
+         'Over 1,5 PT: quota gol PT attesi sopra 52% del totale, '
+         'solo shadow senza promozione',
+         lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
+         and sctx['pt_heavy_extreme'], {'context': sctx}),
+        ('over15_pt_mismatch_pt_st',
+         'Over 1,5 PT: squadre con tempi gol molto diversi, '
+         'solo shadow senza penalità',
+         lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
+         and sctx['mismatch_strong'], {'context': sctx}),
+        ('over15_pt_finale_coppa',
+         'Over 1,5 PT in finale di coppa (turno Final esatto), '
+         'solo shadow senza penalità',
+         lambda c: _spec_is(c, 'total', 'ht', 'over', 1.5)
+         and sctx['cup_final'], {'context': sctx}),
     ]
     shadow_arms = []
     for arm_id, rule, predicate, extra in arm_defs:
@@ -966,6 +1049,7 @@ def judge(candidates, context=None):
                              if any(c is shadow_b for c in alternatives) else None),
         },
         'tags': sorted({tag for c in eligible for tag in c.get('tags') or []}),
+        'context': sctx,
         'shadow_old': shadow_old,
         'arms': shadow_arms,
     }

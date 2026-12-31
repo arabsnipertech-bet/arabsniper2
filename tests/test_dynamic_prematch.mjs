@@ -149,7 +149,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // 29/12: support is not precedence, visible fair-first agrees with A.
  assert.equal(r.selections[0].label,'Over 1,5 ST');assert.equal(r.level,'BLU');
  assert.equal(r.shadow.recording_only,true);
- assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261230_V6');
+ assert.equal(r.shadow.version,'SHADOW_EVIDENZA_20261231_V7');
  assert.equal(r.shadow.shadow_a.selections[0].label,'Over 1,5 ST');
  assert.equal(r.shadow.shadow_a.differs_from_visible,true);
  assert.deepEqual(r.alternatives[0].tags,['prezzo_movimento']);
@@ -190,9 +190,9 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
    home:{gg_pt_last8:{sample:8,frequency:.5}},
    away:{gg_pt_last8:{sample:7,frequency:.57}}}});
  const arms=Object.fromEntries(r.shadow.arms.map(a=>[a.arm,a]));
- assert.equal(r.shadow.arms.length,13);
+ assert.equal(r.shadow.arms.length,17);
  assert.ok(r.shadow.arms.every(a=>a.recording_only&&
-  a.version==='SHADOW_EVIDENZA_20261230_V6'));
+  a.version==='SHADOW_EVIDENZA_20261231_V7'));
  assert.equal(arms.over35_ft_campo_forte.selection.label,'Over 3,5 FT');
  assert.equal(arms.segno1_campo.selection.label,'1 FT');
  assert.ok(arms.combo_05_stretta.selection);
@@ -354,4 +354,22 @@ test('PT/ST V7: ST first, PT gate, Gold band, drought veto, weak shadow',()=>{
  const arm=r.shadow.arms.find(a=>a.arm==='digiuno_debole_quota_260_299');
  assert.equal(arm.selection.label,'Over 1,5 PT');assert.equal(arm.recording_only,true);
  assert.equal(r.level,'BLU');
+ // 31/12 shadow PT/ST + cup final: recording only, no penalty.
+ const plain=judgeSession([cand(pt,'Over 1,5 PT',2.4,.40)],{});
+ r=judgeSession([cand(pt,'Over 1,5 PT',2.4,.40)],
+  {lambda_pt:.7,lambda_st:1.5,lambda_home:{pt:.6,st:.4},
+   lambda_away:{pt:.1,st:1.1},competition_type:'Cup',round:'Final'});
+ assert.deepEqual(r.selections,plain.selections);assert.equal(r.level,plain.level);
+ assert.equal(r.shadow.context.st_heavy_extreme,true);
+ assert.equal(r.shadow.context.mismatch_strong,true);
+ assert.equal(r.shadow.context.cup_final,true);
+ for(const arm of ['over15_pt_st_heavy_extremo','over15_pt_mismatch_pt_st',
+  'over15_pt_finale_coppa']){
+  const found=r.shadow.arms.find(a=>a.arm===arm);
+  assert.equal(found.selection.label,'Over 1,5 PT');
+  assert.equal(found.recording_only,true);}
+ r=judgeSession([cand(pt,'Over 1,5 PT',2.4,.40)],
+  {competition_type:'Cup',round:'Semi-finals'});
+ assert.equal(r.shadow.context.cup_final,false);
+ assert.equal(plain.shadow.context.pt_share,null);
 });
