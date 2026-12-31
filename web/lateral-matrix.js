@@ -1925,6 +1925,8 @@
   if(pt!==null&&pt>=1.35)tags.push('Ritmo PT alto');
   else if(pt!==null&&pt<=.95)tags.push(marketOpen?'Primo tempo contrastante':'Medie PT basse');
   else if(signal.reading?.label)tags.push(signal.reading.label);
+  for(const note of signal.reading?.coherence_notes||[])
+   if(!tags.includes(note))tags.push(note);
   if(ft>0&&v.homeFt/ft>=.62)tags.push('Casa forte');
   if(ft>0&&v.awayFt/ft>=.55)tags.push('Trasferta pericolosa');
   const drought=[means?.home?.ht?.drought,means?.away?.ht?.drought];
@@ -2012,6 +2014,9 @@
   return dry.join(' · ')+(peak?' · '+peak:'');};
  const normalizeSessionChoice=(c,alternative)=>{
   const reason=String(c.reason||''),drought=droughtDetailOf(c);
+  if(c.pt_coherence?.incoherent)return {...c,level:'STUDIO',
+   reason:'Da valutare · '+(c.pt_coherence.notes||[]).join(' · ')+
+    (drought?' · '+drought:'')};
   const contrary=/segno contrario/.test(reason);
   const vetoed=/movimento contrario forte|quota in salita/i.test(reason);
   const suffix=drought?' · '+drought:'';

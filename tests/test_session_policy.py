@@ -666,7 +666,7 @@ class PtStRuleV7(unittest.TestCase):
             arms['digiuno_debole_quota_260_299']['recording_only'])
         self.assertEqual(r['level'], 'BLU')
 
-    def test_shadow_pt_st_cup_final_no_penalty(self):
+    def test_visible_pt_st_cup_final_coherence_no_penalty(self):
         base = [cand(OVER15PT, 'Over 1,5 PT', 2.4, .40)]
         plain = S.judge(base, {})
         ctx = {'lambda_pt': .7, 'lambda_st': 1.5,
@@ -674,9 +674,31 @@ class PtStRuleV7(unittest.TestCase):
                'lambda_away': {'pt': .1, 'st': 1.1},
                'competition_type': 'Cup', 'round': 'Final'}
         r = S.judge(base, ctx)
-        # Recording only: visible choice/level/reason identical.
-        self.assertEqual(r['selections'], plain['selections'])
-        self.assertEqual(r['level'], plain['level'])
+        # No probability penalty, but visible coherence: sole choice
+        # stays proposed as Studio, never Gold, reason written.
+        self.assertEqual(r['selections'][0]['fair'],
+                         plain['selections'][0]['fair'])
+        self.assertEqual(r['selections'][0]['level'], 'STUDIO')
+        self.assertIn('Squadre con tempi gol diversi',
+                      r['selections'][0]['reason'])
+        self.assertIn('Finale di coppa, prudenza', r['reading']['text'])
+        # With a coherent alternative, incoherent Over PT is Studio
+        # alternative even beside the true drought+peak relation.
+        over25 = {'kind': 'total', 'period': 'ft', 'side': 'over', 'line': 2.5}
+        both_peak = {'pt_volatility': {
+            'both_drought': True, 'peak_teams': 2,
+            'home': {'drought': 2, 'peak': True},
+            'away': {'drought': 1, 'peak': True}}}
+        multi = S.judge([cand(OVER15PT, 'Over 1,5 PT', 2.5, .38),
+                         cand(over25, 'Over 2,5 FT', 1.9, .50)],
+                        {**ctx, **both_peak})
+        self.assertEqual([x['label'] for x in multi['selections']],
+                         ['Over 2,5 FT'])
+        alt = multi['alternatives'][0]
+        self.assertEqual((alt['label'], alt['level']),
+                         ('Over 1,5 PT', 'STUDIO'))
+        self.assertEqual(alt['relations'], [])
+        self.assertIn('Da valutare', alt['reason'])
         self.assertTrue(r['shadow']['context']['st_heavy_extreme'])
         self.assertTrue(r['shadow']['context']['mismatch_strong'])
         self.assertTrue(r['shadow']['context']['cup_final'])

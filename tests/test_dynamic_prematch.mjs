@@ -266,7 +266,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);
- assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261230_V7');
+ assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261231_V8');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};
@@ -354,12 +354,24 @@ test('PT/ST V7: ST first, PT gate, Gold band, drought veto, weak shadow',()=>{
  const arm=r.shadow.arms.find(a=>a.arm==='digiuno_debole_quota_260_299');
  assert.equal(arm.selection.label,'Over 1,5 PT');assert.equal(arm.recording_only,true);
  assert.equal(r.level,'BLU');
- // 31/12 shadow PT/ST + cup final: recording only, no penalty.
+ // 31/12 visible PT/ST + cup final coherence, no penalty.
  const plain=judgeSession([cand(pt,'Over 1,5 PT',2.4,.40)],{});
  r=judgeSession([cand(pt,'Over 1,5 PT',2.4,.40)],
   {lambda_pt:.7,lambda_st:1.5,lambda_home:{pt:.6,st:.4},
    lambda_away:{pt:.1,st:1.1},competition_type:'Cup',round:'Final'});
- assert.deepEqual(r.selections,plain.selections);assert.equal(r.level,plain.level);
+ assert.equal(r.selections[0].fair,plain.selections[0].fair);
+ assert.equal(r.selections[0].level,'STUDIO');
+ assert.match(r.selections[0].reason,/Squadre con tempi gol diversi/);
+ assert.match(r.reading.text,/Finale di coppa, prudenza/);
+ const over25={kind:'total',period:'ft',side:'over',line:2.5};
+ r=judgeSession([cand(pt,'Over 1,5 PT',2.5,.38),cand(over25,'Over 2,5 FT',1.9,.50)],
+  {lambda_pt:.7,lambda_st:1.5,lambda_home:{pt:.6,st:.4},
+   lambda_away:{pt:.1,st:1.1},competition_type:'Cup',round:'Final',
+   pt_volatility:{both_drought:true,peak_teams:2,
+    home:{drought:2,peak:true},away:{drought:1,peak:true}}});
+ assert.deepEqual(r.selections.map(x=>x.label),['Over 2,5 FT']);
+ assert.equal(r.alternatives[0].level,'STUDIO');
+ assert.deepEqual(r.alternatives[0].relations,[]);
  assert.equal(r.shadow.context.st_heavy_extreme,true);
  assert.equal(r.shadow.context.mismatch_strong,true);
  assert.equal(r.shadow.context.cup_final,true);

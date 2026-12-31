@@ -13,7 +13,7 @@ function inBand(q){
 }
 
 // Sessione giornaliera judge: exact parity with src/session_policy.py.
-export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261230_V7';
+export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261231_V8';
 // B 22/12/2026: prezzo+movimento is support only, never Gold/Platinum
 // alone or as second relation; labels honest, old rule in shadow_old.
 // 30/12/2026 (Bruno, Brisbane): probability first, order score =
@@ -150,6 +150,12 @@ export function shadowContext(context={}){
    context.competition_type.trim().toLowerCase()==='cup'&&
    typeof context.round==='string'&&
    context.round.trim().toLowerCase()==='final'};}
+export function coherenceContext(context={}){
+ const sctx=shadowContext(context),notes=[];
+ if(sctx.mismatch_strong)notes.push('Squadre con tempi gol diversi');
+ if(sctx.st_heavy)notes.push('Gol attesi più nel secondo tempo');
+ if(sctx.cup_final)notes.push('Finale di coppa, prudenza');
+ return{incoherent:notes.length>0,notes,context:sctx};}
 export function ptReading(candidates,context={}){
  const pt=context.pt_volatility||{};
  let means=Number.isFinite(context.pt_means_total)?context.pt_means_total:
@@ -166,10 +172,13 @@ export function ptReading(candidates,context={}){
  if(low&&marketOpen){label='Primo tempo contrastante';text=label;}
  else if(low){label='Medie PT basse';text='Medie PT basse';}
  else if(means!==null&&means>=1.35){label='Ritmo PT alto';text='Ritmo PT alto';}
- return{label,text,pt_means_total:means,market_open:marketOpen,
+ const coherence=coherenceContext(context);
+ if(coherence.notes.length){text=[text,...coherence.notes].filter(Boolean).join(' · ');
+  label=label||coherence.notes[0];}
+ return{label,text,coherence_notes:coherence.notes,pt_means_total:means,market_open:marketOpen,
   over15_pt_fair:over15,over05_pt_fair:over05,contrastante:low&&marketOpen};}
 export function judgeSession(candidates,context={}){
- const drought=droughtDetail(context),reading=ptReading(candidates,context);
+ const drought=droughtDetail(context),reading=ptReading(candidates,context),coherence=coherenceContext(context);
  let stRef=null;
  for(const raw of candidates||[]){const spec=raw?.spec||{};
   if(spec.kind==='total'&&spec.period==='sh'&&spec.side==='over'&&spec.line===1.5&&
@@ -178,7 +187,7 @@ export function judgeSession(candidates,context={}){
    (!stRef||raw.fair>stRef.fair))stRef={odd:raw.odd,fair:raw.fair};}
  const eligible=[],discarded=[];
  for(const raw of candidates||[]){if(!raw||!raw.spec)continue;
-  const c={...raw,group:sessionGroup(raw.spec)};c.group_label=GROUP_LABELS[c.group];c.drought=null;c.pt_st=null;
+  const c={...raw,group:sessionGroup(raw.spec)};c.group_label=GROUP_LABELS[c.group];c.drought=null;c.pt_st=null;c.pt_coherence=null;
   let reason=null;
   const cap=c.spec.kind==='halves_total'&&c.spec.side==='over'&&c.spec.line===.5&&c.spec.extra===.5?10.5:8;
   if(!sessionBinary(c.spec))reason='mercato non binario: fair non è probabilità di vincita';
@@ -186,7 +195,9 @@ export function judgeSession(candidates,context={}){
   else if(!Number.isFinite(c.fair)||!(c.fair>0&&c.fair<1))reason='probabilità fair same-book mancante';
   else if(Number.isFinite(c.margin_pct)&&c.margin_pct>cap)reason='aggio sopra '+String(cap).replace('.',',')+'%';
   if(reason){discarded.push({...c,discard_reason:reason});continue;}
-  const[rels,vetoed,tags,support,oldRels]=sessionRelations(c,context);c.tags=tags;
+  let[rels,vetoed,tags,support,oldRels]=sessionRelations(c,context);c.tags=tags;
+  if(c.spec.kind==='total'&&c.spec.period==='ht'&&c.spec.side==='over'&&c.spec.line===1.5&&coherence.incoherent){
+   c.pt_coherence={incoherent:true,notes:[...coherence.notes]};rels=[];}
   c.relations=rels;c.support=support;c.old_relations=oldRels;
   c.preference=rels.length>0;c.vetoed=vetoed;
   c.order_score_pp=100*c.fair+(rels.length?2:0);
@@ -214,6 +225,8 @@ export function judgeSession(candidates,context={}){
    rels.length?relText.join(' · ')+
     (droughtSuffix&&!relText.join(' · ').includes(drought.text)?droughtSuffix:''):
    'Solo probabilità, nessuna conferma'+droughtSuffix;
+  if(c.pt_coherence){c.level='STUDIO';
+   c.reason='Da valutare · '+coherence.notes.join(' · ')+droughtSuffix;}
   eligible.push(c);}
  const isCombo05=c=>c.spec.kind==='halves_total'&&c.spec.side==='over'&&
   c.spec.line===.5&&c.spec.extra===.5;
@@ -229,6 +242,7 @@ export function judgeSession(candidates,context={}){
   for(const c of list){if(picked.length>=3)break;
    if(isCombo05(c)&&!comboSole)continue;
    if(applyPtRule&&c.pt_st&&!c.pt_st.main_allowed&&eligible.length>1)continue;
+   if(applyPtRule&&c.pt_coherence&&eligible.length>1)continue;
    if(families.has(family(c)))continue;
    if(sessionCoherent([...picked.map(x=>x.spec),c.spec])){
     picked.push(c);families.add(family(c));}
@@ -259,6 +273,9 @@ export function judgeSession(candidates,context={}){
   if(c.fair<.35&&!c.relations.length)continue;
   c.reserved_reason='secondo tempo più probabile';
   if(!alts.includes(c))alts.push(c);break;}
+ for(const c of ordered){if(!c.pt_coherence||chosen.has(c))continue;
+  c.reserved_reason='coerenza PT/ST';
+  if(!alts.includes(c))alts.push(c);break;}
  for(const c of ordered){if(!isCombo05(c)||chosen.has(c))continue;
   c.reserved_reason='alternativa combo';
   if(!alts.includes(c))alts.push(c);break;}
@@ -284,7 +301,10 @@ export function judgeSession(candidates,context={}){
   if(c.drought&&drought.text){
    if(!c.reason.includes(drought.text))c.reason+=' · '+drought.text;}
   else if(c.pt_st&&!c.pt_st.main_allowed)
-   c.reason+=' · secondo tempo più probabile';}
+   c.reason+=' · secondo tempo più probabile';
+  if(c.pt_coherence){c.level='STUDIO';
+   for(const note of c.pt_coherence.notes)
+    if(!c.reason.includes(note))c.reason+=' · '+note;}}
  for(const c of ordered){
   if(chosen.has(c)||alts.includes(c))continue;
   if(!discarded.some(d=>d.market_id===c.market_id&&d.discard_reason))
@@ -295,7 +315,7 @@ export function judgeSession(candidates,context={}){
   odd:c.odd,fair:c.fair,probability:c.probability,campo:c.campo??null,
   margin_pct:c.margin_pct,movement_pp:c.movement_pp,level:c.level,
   relations:c.relations,support:c.support||[],tags:c.tags||[],reason:c.reason,
-  drought:c.drought??null,pt_st:c.pt_st??null});
+  drought:c.drought??null,pt_st:c.pt_st??null,pt_coherence:c.pt_coherence??null});
  const levels=selections.map(c=>c.level);
  const level=levels.includes('PLATINUM')?'PLATINUM':levels.includes('GOLD')?'GOLD':
   selections.length?'BLU':'NO_BET';

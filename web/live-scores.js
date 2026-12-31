@@ -245,6 +245,8 @@
       if(ptTotal!==null&&ptTotal>=1.35)tags.push('Ritmo PT alto');
       else if(ptTotal!==null&&ptTotal<=.95)tags.push(marketOpen?'Primo tempo contrastante':'Medie PT basse');
       else if(d.session?.reading?.label)tags.push(d.session.reading.label);
+      for(const note of d.session?.reading?.coherence_notes||[])
+       if(!tags.includes(note))tags.push(note);
       if(ftTotal>0&&homeFt/ftTotal>=.62)tags.push('Casa forte');if(ftTotal>0&&awayFt/ftTotal>=.55)tags.push('Trasferta pericolosa');
       const drought=[means?.home?.ht?.drought,means?.away?.ht?.drought];
       const peakSides=[['Casa',means?.home?.ht?.peak],['Ospite',means?.away?.ht?.peak]]

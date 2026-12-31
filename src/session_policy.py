@@ -98,7 +98,7 @@ This module is the single judge: Fast (Python) and the proximity Worker
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20261230_V7'
+POLICY = 'SESSIONE_GIORNALIERA_20261231_V8'
 SHADOW_VERSION = 'SHADOW_EVIDENZA_20261231_V7'
 # 30/12/2026 PT/ST rule (Bruno): Over 1,5 ST is normally first.
 # Over 1,5 PT is a main choice only at fair >= 40%, odd 2,10-2,45,
@@ -346,6 +346,25 @@ def shadow_context(context):
     }
 
 
+def coherence_context(context):
+    """Visible PT/ST coherence (31/12/2026, Bruno), no penalty.
+
+    Probability and ordering of coherent markets are unchanged.
+    Only an Over 1,5 PT choice that contradicts when the teams
+    score, or a cup final, is shown as Studio alternative, never
+    Gold, with the short reason on the card.
+    """
+    sctx = shadow_context(context)
+    notes = []
+    if sctx['mismatch_strong']:
+        notes.append('Squadre con tempi gol diversi')
+    if sctx['st_heavy']:
+        notes.append('Gol attesi più nel secondo tempo')
+    if sctx['cup_final']:
+        notes.append('Finale di coppa, prudenza')
+    return {'incoherent': bool(notes), 'notes': notes, 'context': sctx}
+
+
 def pt_reading(candidates, context):
     """First-half reading (30/12/2026): never 'PT chiuso'.
 
@@ -387,7 +406,12 @@ def pt_reading(candidates, context):
     else:
         label = None
         text = None
+    coherence = coherence_context(context)
+    if coherence['notes']:
+        text = ' · '.join(([text] if text else []) + coherence['notes'])
+        label = label or coherence['notes'][0]
     return {'label': label, 'text': text,
+            'coherence_notes': coherence['notes'],
             'pt_means_total': means if finite(means) else None,
             'market_open': market_open,
             'over15_pt_fair': over15, 'over05_pt_fair': over05,
@@ -483,7 +507,7 @@ def _public(candidate):
     return {key: candidate.get(key) for key in (
         'market_id', 'label', 'group', 'group_label', 'odd', 'fair', 'probability',
         'campo', 'margin_pct', 'movement_pp', 'level', 'relations',
-        'support', 'tags', 'reason', 'drought', 'pt_st')}
+        'support', 'tags', 'reason', 'drought', 'pt_st', 'pt_coherence')}
 
 
 def judge(candidates, context=None):
@@ -496,6 +520,7 @@ def judge(candidates, context=None):
     context = context or {}
     drought = drought_detail(context)
     reading = pt_reading(candidates, context)
+    coherence = coherence_context(context)
     # Same-match Over 1,5 ST reference for the V7 PT/ST rule: the
     # most probable sensible ST quote, if one exists.
     st_ref = None
@@ -527,6 +552,7 @@ def judge(candidates, context=None):
         candidate['group_label'] = GROUP_LABELS[candidate['group']]
         candidate['drought'] = None
         candidate['pt_st'] = None
+        candidate['pt_coherence'] = None
         odd, fair = candidate.get('odd'), candidate.get('fair')
         reason = None
         if not is_binary(spec):
@@ -542,6 +568,10 @@ def judge(candidates, context=None):
             discarded.append({**candidate, 'discard_reason': reason})
             continue
         relation_ids, vetoed, tags, support, old_ids = relations(candidate, context)
+        if is_over15(spec, 'ht') and coherence['incoherent']:
+            candidate['pt_coherence'] = {
+                'incoherent': True, 'notes': list(coherence['notes'])}
+            relation_ids = []
         candidate['tags'] = tags
         candidate['relations'] = relation_ids
         candidate['support'] = support
@@ -608,6 +638,11 @@ def judge(candidates, context=None):
         else:
             candidate['reason'] = ('Solo probabilità, nessuna conferma'
                                    + drought_suffix)
+        if candidate.get('pt_coherence'):
+            candidate['level'] = 'STUDIO'
+            candidate['reason'] = ('Da valutare · '
+                                   + ' · '.join(coherence['notes'])
+                                   + drought_suffix)
         eligible.append(candidate)
 
     def rank(candidate):
@@ -644,6 +679,9 @@ def judge(candidates, context=None):
             # the sole sensible quote (propose always).
             if (apply_pt_rule and candidate.get('pt_st')
                     and not candidate['pt_st']['main_allowed']
+                    and len(eligible) > 1):
+                continue
+            if (apply_pt_rule and candidate.get('pt_coherence')
                     and len(eligible) > 1):
                 continue
             if family(candidate) in families:
@@ -723,6 +761,14 @@ def judge(candidates, context=None):
         if candidate not in alternatives:
             alternatives.append(candidate)
         break
+    # Incoherent Over 1,5 PT stays visible as Studio alternative.
+    for candidate in ordered:
+        if not candidate.get('pt_coherence') or id(candidate) in chosen_ids:
+            continue
+        candidate['reserved_reason'] = 'coerenza PT/ST'
+        if candidate not in alternatives:
+            alternatives.append(candidate)
+        break
     # Combo reserved alternative, reason written.
     for candidate in ordered:
         if not is_combo_05(candidate['spec']) or id(candidate) in chosen_ids:
@@ -783,6 +829,11 @@ def judge(candidates, context=None):
                 candidate['reason'] += ' · ' + drought['text']
         elif candidate.get('pt_st') and not candidate['pt_st']['main_allowed']:
             candidate['reason'] += ' · secondo tempo più probabile'
+        if candidate.get('pt_coherence'):
+            candidate['level'] = 'STUDIO'
+            for note in candidate['pt_coherence']['notes']:
+                if note not in candidate['reason']:
+                    candidate['reason'] += ' · ' + note
 
     for candidate in ordered:
         if id(candidate) not in chosen_ids and candidate not in alternatives:
