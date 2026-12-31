@@ -37,6 +37,33 @@ const api=require('../web/lateral-matrix.js');
  assert.match(blu,/data-level="BLU"/);assert.match(blu,/Valuta: <b>Da valutare \(Blu\)<\/b>/);
  assert.match(blu,/>Studio<\/span><b>GG PT<\/b>/);assert.match(blu,/>Osservazione<\/span><b>2 FT<\/b>/);
  assert.doesNotMatch(blu,/NO BET/);
+ // Retained old-scan session: long reasons and old Studio split are
+ // shown short and simple, drought detail kept, Studio only with an
+ // incomplete positive signal, Osservazione only without.
+ const oldAlt=(label,odd,probability,level,reason,extra={})=>({label,odd,
+  probability,fair:probability,level,reason,relations:[],support:[],...extra,
+  market_id:'{"kind":"total","period":"ht","side":"over","line":1.5}'});
+ const old=api.sessionBoard({v7:{...view.v7,decision_paths:{session:{level:'BLU',
+  no_bet_reason:null,
+  selections:[oldAlt('Over 1,5 ST',1.95,.48,'BLU',
+   'Proposta Blu: nessuna relazione provata'),
+   oldAlt('1 FT',2.1,.45,'BLU','Movimento contrario forte · proposta Blu')],
+  alternatives:[
+   oldAlt('Over 1,5 PT',2.42,.39,'OSSERVAZIONE',
+    'Alternativa in osservazione: nessuna relazione provata · Over 1,5 PT alternativa per regola PT/ST: secondo tempo principale · Casa digiuno PT 1 gara · picco storia prolifica Casa+Ospite',
+    {pt_st:{main_allowed:false}}),
+   oldAlt('GG PT',4.4,.21,'STUDIO',
+    'Alternativa Studio: nessuna relazione provata'),
+   oldAlt('2 FT',3.1,.3,'OSSERVAZIONE',
+    'Alternativa in osservazione: nessuna relazione provata · segno contrario visibile · movimento contrario forte')]}}}},
+  {fixture:{status_short:'NS',kickoff:view.v7.kickoff}});
+ assert.match(old,/Solo probabilità, nessuna conferma/);
+ assert.match(old,/Quota in salita/);
+ assert.match(old,/>Studio<\/span><b>Over 1,5 PT<\/b>/);
+ assert.match(old,/Da valutare · Casa digiuno PT 1 gara · Entrambe hanno già fatto partite con tanti gol/);
+ assert.match(old,/>Osservazione<\/span><b>GG PT<\/b>/);
+ assert.match(old,/Non consigliata · segno contrario · quota in salita/);
+ assert.doesNotMatch(old,/picco|nessuna relazione provata|Proposta Blu|regola PT/);
  // Striscia sessione C 22/12: piu probabile per fascia con etichetta
  // vera (anche Blu), automatica separata solo Gold/Platinum.
  const mk=(time,kickoff,match,level,label,odd,probability)=>({fixture:{time,kickoff,match,status_short:'NS'},

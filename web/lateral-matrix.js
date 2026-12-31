@@ -1981,6 +1981,72 @@
   if(best.level==='PLATINUM'||p>=.45)return 'Singola';
   if(p>=.35)return 'Singola o doppia';
   return 'Doppia / multipla';};
+ // 31/12/2026 (Bruno): retained sessions from older scans still
+ // carry long reasons and the old Studio/Osservazione split. The
+ // card always shows the short simple text: detailed drought,
+ // plain goal history, Studio da valutare only with an incomplete
+ // positive signal, Osservazione non consigliata only without.
+ const simplePeakText=text=>String(text||'')
+  .replace(/picco storia prolifica Casa\+Ospite/g,
+   'Entrambe hanno già fatto partite con tanti gol')
+  .replace(/picco storia prolifica (Casa|Ospite)/g,
+   '$1 ha già fatto partite con tanti gol')
+  .replace(/picco (Casa|Ospite)\+(Casa|Ospite)/g,
+   'Entrambe hanno già fatto partite con tanti gol')
+  .replace(/picco (Casa|Ospite)/g,'$1 ha già fatto partite con tanti gol')
+  .replace(/nessun picco/g,'Nessuna storia con tanti gol');
+ const droughtDetailOf=c=>{
+  if(c.drought?.text)return simplePeakText(c.drought.text);
+  const reason=String(c.reason||''),dry=[];
+  for(const m of reason.matchAll(/(Casa|Ospite) digiuno PT (\d+) gar[ae]/g)){
+   const part=m[1]+' digiuno PT '+m[2]+(m[2]==='1'?' gara':' gare');
+   if(!dry.includes(part))dry.push(part);}
+  if(!dry.length)return null;
+  const peak=/picco storia prolifica Casa\+Ospite|picco Casa\+Ospite/.test(reason)?
+   'Entrambe hanno già fatto partite con tanti gol':
+   /picco storia prolifica Casa\b|picco Casa\b/.test(reason)?
+   'Casa ha già fatto partite con tanti gol':
+   /picco storia prolifica Ospite\b|picco Ospite\b/.test(reason)?
+   'Ospite ha già fatto partite con tanti gol':
+   /nessun picco/.test(reason)?'Nessuna storia con tanti gol':null;
+  return dry.join(' · ')+(peak?' · '+peak:'');};
+ const normalizeSessionChoice=(c,alternative)=>{
+  const reason=String(c.reason||''),drought=droughtDetailOf(c);
+  const contrary=/segno contrario/.test(reason);
+  const vetoed=/movimento contrario forte|quota in salita/i.test(reason);
+  const suffix=drought?' · '+drought:'';
+  if((c.relations||[]).length){
+   const labels={favorita_vulnerabile:'Favorita in calo, difesa debole',
+    pt_volatilita:drought||'Digiuno entrambe, storia gol presente',
+    prezzo_movimento:'Quota in calo'};
+   const text=c.relations.map(r=>labels[r]||'').filter(Boolean).join(' · ');
+   return {...c,reason:text+(drought&&!text.includes(drought)?suffix:'')};}
+  if(!alternative)
+   return {...c,reason:(vetoed?'Quota in salita':
+    'Solo probabilità, nessuna conferma')+suffix};
+  if(reason.startsWith('Da valutare')||reason.startsWith('Alternativa debole'))
+   return {...c,level:'STUDIO',
+    reason:'Da valutare'+(contrary?' · segno contrario':'')+
+     (contrary&&vetoed?' · quota in salita':'')+suffix};
+  if(reason.startsWith('Non consigliata'))
+   return {...c,level:'OSSERVAZIONE',
+    reason:'Non consigliata'+(contrary?' · segno contrario':'')+
+     (contrary&&vetoed?' · quota in salita':'')+suffix};
+  const fair=c.probability??c.fair;
+  const signal=!!((c.support||[]).length||/COMBO/.test(c.label||'')||
+   (c.pt_st&&!c.pt_st.main_allowed&&fair>=.35)||
+   (c.drought&&(c.drought.peak_teams||0)>=1)||
+   /supporto prezzo|COMBO riservata|alternativa più probabile|scelta PT visibile/.test(reason)||
+   (/regola PT\/ST/.test(reason)&&fair>=.35));
+  const notes=[];
+  if(contrary)notes.push('segno contrario');
+  if(contrary&&vetoed)notes.push('quota in salita');
+  if(drought)notes.push(drought);
+  else if(c.pt_st&&!c.pt_st.main_allowed&&fair>=.35)
+   notes.push('secondo tempo più probabile');
+  return {...c,level:signal?'STUDIO':'OSSERVAZIONE',
+   reason:(signal?'Da valutare':'Non consigliata')+
+    (notes.length?' · '+notes.join(' · '):'')};};
  function sessionBoard(view,match){
   const v=view.v7||{}, session=v.decision_paths?.session;
   if(!session||!Array.isArray(session.selections))return null;
@@ -1990,10 +2056,12 @@
   const pct=p=>Number.isFinite(p)?num(p*100,0)+'%':'—';
   const levelLabel=l=>l==='PLATINUM'?'★ PLATINUM':l==='GOLD'?'● GOLD':
    l==='STUDIO'?'◇ STUDIO':l==='OSSERVAZIONE'?'○ OSSERVAZIONE':'◆ BLU · da valutare';
+  const selections=session.selections.map(c=>normalizeSessionChoice(c,false));
+  const alternatives=(session.alternatives||[]).map(c=>normalizeSessionChoice(c,true));
   const outcomeOf=s=>{const spec=triadMarketSpec(s);
    return match&&spec?triadSettlement(match,spec):'pending';};
-  const wonN=session.selections.filter(s=>outcomeOf(s)==='won').length;
-  const lostN=session.selections.filter(s=>outcomeOf(s)==='lost').length;
+  const wonN=selections.filter(s=>outcomeOf(s)==='won').length;
+  const lostN=selections.filter(s=>outcomeOf(s)==='lost').length;
   const summary='<span class="mx-session-summary" data-session-summary'+((wonN||lostN)?
    ' role="status" aria-label="Esito selezioni: '+wonN+' vinte, '+lostN+' perse">':' hidden>')+
    (wonN?'<b class="mx-summary-won">✓ '+wonN+' VINT'+(wonN===1?'A':'E')+'</b>':'')+
@@ -2004,7 +2072,7 @@
    '<span class="mx-session-badge" data-level="'+esc(session.level||'NO_BET')+'">'+
    esc(session.level==='NO_BET'?'NO BET':levelLabel(session.level))+'</span>'+
    '<span class="mx-session-play">'+(session.level==='BLU'?'Valuta: ':'Gioca: ')+
-   '<b>'+esc(sessionPlayHint(session))+'</b></span>'+summary+'</div>';
+   '<b>'+esc(sessionPlayHint({selections}))+'</b></span>'+summary+'</div>';
   const card=s=>{
    const spec=triadMarketSpec(s);
    return '<li data-session-selection data-level="'+esc(s.level||'BLU')+'" data-outcome="'+outcomeOf(s)+'">'+
@@ -2018,23 +2086,23 @@
    '<p class="mx-ranked-nobet"><b>NO BET</b> · '+esc(String(session.no_bet_reason||'Nessuna quota sensata').replace(/^NO BET:\\s*/,''))+'</p>':'';
   const altLevel=a=>a.level==='PLATINUM'?'Platinum':a.level==='GOLD'?'Gold':
    a.level==='STUDIO'?'Studio':a.level==='OSSERVAZIONE'?'Osservazione':'Blu';
-  const alts=session.alternatives?.length?
+  const alts=alternatives.length?
    '<div class="mx-session-alts"><small>Alternative</small><ul class="mx-session-alt-list" aria-label="Alternative">'+
-   session.alternatives.map(a=>{const spec=triadMarketSpec(a);
+   alternatives.map(a=>{const spec=triadMarketSpec(a);
     return '<li data-session-alternative data-level="'+esc(a.level||'BLU')+'" data-outcome="'+outcomeOf(a)+'">'+
      '<span class="mx-alt-level">'+altLevel(a)+'</span><b>'+esc(a.label||'')+'</b>'+
      '<span class="mx-alt-odd">'+num(a.odd,2)+' · '+pct(a.probability??a.fair)+'</span>'+
      (a.reason?'<small class="mx-alt-reason">'+esc(a.reason)+'</small>':'')+
      (match&&spec?triadOutcomeSlot(match,spec,false):'')+'</li>';}).join('')+'</ul></div>':'';
-  const signal=session.selections.find(s=>['GOLD','PLATINUM'].includes(s.level))||session.selections[0]||{};
+  const signal=selections.find(s=>['GOLD','PLATINUM'].includes(s.level))||selections[0]||{};
   return matchMeansBlock(means,{movement_pp:signal.movement_pp,probability:signal.probability,
    fair:signal.fair,reading:session.reading||null,
-   selections:session.selections||[],alternatives:session.alternatives||[],
+   selections,alternatives,
    tags:(signal.relations||[]).includes('pt_volatilita')?['PT Volatilità']:[]},lambda)+
    head+noBet+'<ul class="mx-ranked-board mx-session-board" data-scan="'+esc(v.captured_at||'')+
    '" data-means="'+esc(JSON.stringify(means))+'" data-lambda="'+esc(JSON.stringify(lambda))+
    '" data-ko="'+esc(v.kickoff||'')+'" data-session-level="'+esc(session.level||'NO_BET')+
-   '" aria-label="Selezioni sessione">'+session.selections.map(card).join('')+'</ul>'+alts;
+   '" aria-label="Selezioni sessione">'+selections.map(card).join('')+'</ul>'+alts;
  }
  // Striscia sessione (C, 22/12/2026): piu probabile per fascia oraria
  // con etichetta vera Platinum/Gold/Blu (anche Blu, mai chiamata Gold),
