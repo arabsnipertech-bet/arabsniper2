@@ -275,7 +275,7 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         'fav_vulnerable':fav_vulnerable,
         'favorite_movement_pp':favorite_movement,
         'pt_volatility':field.get('pt_volatility'),
-        'pt_means_total':field.get('lambda_pt'),
+        'pt_means_total':field.get('pt_means_total'),
         'lambda_pt':field.get('lambda_pt'),
         'lambda_st':field.get('lambda_st'),
         'lambda_ft':field.get('lambda_ft'),

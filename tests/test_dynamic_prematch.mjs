@@ -266,7 +266,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);
- assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20270101_V10');
+ assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20270101_V11');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};
@@ -397,7 +397,7 @@ test('Open match 1/1/2027 Western: not three Under mains',()=>{
  let r=judgeSession(board(),{ft_means_total:3.25,pt_means_total:1.05,
   lambda_pt:1.05,lambda_st:1.72,lambda_ft:2.77,
   lambda_home:{pt:.75,st:.65},lambda_away:{pt:.30,st:1.07}});
- assert.equal(r.policy,'SESSIONE_GIORNALIERA_20270101_V10');
+ assert.equal(r.policy,'SESSIONE_GIORNALIERA_20270101_V11');
  assert.equal(r.reading.open,true);assert.equal(r.reading.open_applied,true);
  assert.deepEqual(r.selections.map(x=>x.label),['Under 1,5 PT','Over 3,5 FT']);
  assert.equal(r.selections[1].reason,'Partita aperta');
@@ -448,10 +448,16 @@ test('Ritmo PT alto 1/1/2027 Wellington: Over PT main Studio',()=>{
   cand({kind:'result',period:'ft',side:'1'},'1 FT',2.05,.48),
   cand({kind:'total',period:'ft',side:'over',line:3.5},'Over 3,5 FT',2.08,.45),
   cand({kind:'total',period:'ht',side:'over',line:1.5},'Over 1,5 PT',2.10,overFair)];
- const ctx={ft_means_total:3.17,pt_means_total:1.50,lambda_pt:1.26,
-  lambda_st:1.67,lambda_ft:2.92};
+ // Real board 1/1/2027 22:51: card media PT 1,50, lambda PT 1,33,
+ // PT/ST coherence note present; card media governs the swap.
+ const ctx={ft_means_total:3.17,pt_means_total:1.50,
+  lambda_pt:1.3333333333333333,lambda_st:1.0,
+  lambda_ft:2.3333333333333335,lambda_home:{pt:1.0,st:.4},
+  lambda_away:{pt:.3333333333333333,st:.6}};
  let r=judgeSession(board(),ctx);
  assert.equal(r.reading.label,'Ritmo PT alto');
+ assert.ok(r.reading.coherence_notes.includes(
+  'Squadre con tempi gol diversi'));
  assert.equal(r.reading.open,true);
  assert.equal(r.reading.ritmo_pt_applied,true);
  assert.deepEqual(r.selections.map(x=>x.label),

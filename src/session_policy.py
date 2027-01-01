@@ -125,7 +125,7 @@ This module is the single judge: Fast (Python) and the proximity Worker
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20270101_V10'
+POLICY = 'SESSIONE_GIORNALIERA_20270101_V11'
 SHADOW_VERSION = 'SHADOW_EVIDENZA_20261231_V7'
 # 30/12/2026 PT/ST rule (Bruno): Over 1,5 ST is normally first.
 # Over 1,5 PT is a main choice only at fair >= 40%, odd 2,10-2,45,
@@ -257,8 +257,8 @@ def _low_goal(spec):
             or (spec.get('kind') == 'btts' and spec.get('side') == 'no'))
 
 
-def ft_means_total(means):
-    """Trimmed FT means total, same cross/sample rule as the card.
+def period_means_total(means, period):
+    """Trimmed period means total, same cross/sample rule as the card.
 
     Display (lateral-matrix meanValues): each side is the average of
     its trimmed scored and the opponent's trimmed conceded, a mean
@@ -281,13 +281,25 @@ def ft_means_total(means):
 
     sides = []
     for side, other in (('home', 'away'), ('away', 'home')):
-        scored = value((means.get(side) or {}).get('ft'), 'trimmed_scored')
-        conceded = value((means.get(other) or {}).get('ft'),
+        scored = value((means.get(side) or {}).get(period), 'trimmed_scored')
+        conceded = value((means.get(other) or {}).get(period),
                          'trimmed_conceded')
         if scored is None or conceded is None:
             return None
         sides.append((scored + conceded) / 2)
     return sum(sides)
+
+
+def ft_means_total(means):
+    return period_means_total(means, 'ft')
+
+
+def pt_means_total(means):
+    # The card's 'Ritmo PT alto' tag reads this trimmed observed PT
+    # total; the session judge must read the same number, never the
+    # PT lambda (Wellington 1/1/2027: media PT 1,50 on the card,
+    # lambda PT 1,33 in the judge, so the swap never fired).
+    return period_means_total(means, 'ht')
 
 
 def open_match_context(context):
