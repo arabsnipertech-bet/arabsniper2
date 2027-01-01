@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectNear,decide,due,judgeSession,sessionFromChoices} from '../workers/live-scores/proximity.mjs';
+import {collectNear,decide,due,ftMeansTotal,judgeSession,openMatchContext,sessionFromChoices} from '../workers/live-scores/proximity.mjs';
 const role='most_probable',g={initial:{[role]:{market:'old',tier:'BLU',odd:1.9}}};
 const a={role,market:'new',index:0,excluded:[0],spec:{kind:'total',side:'over',period:'ft'},probability:.56,field:.57,odd:2,ev:.12,margin:.04,fair:.48,provider:100,delta:.01,trend:{oci:[30,null,null]},booksCount:2};
 const run=xs=>decide(g,xs,null,100,15);
@@ -427,4 +427,15 @@ test('Open match 1/1/2027 Western: not three Under mains',()=>{
  assert.deepEqual(r.selections.map(x=>x.label),['Under 1,5 PT','GG FT']);
  assert.match(r.alternatives.find(x=>x.label==='No Goal FT').reason,
   /partita aperta, No Goal in alternativa/);
+});
+
+test('Open match inputs parity: FT means and lambda',()=>{
+ const means={home:{ft:{trimmed_scored:1.8,trimmed_conceded:1.2,trimmed_sample:6}},
+  away:{ft:{trimmed_scored:1.5,trimmed_conceded:1.7,trimmed_sample:6}}};
+ assert.equal(ftMeansTotal(means),3.1);
+ means.away.ft.trimmed_sample=2;assert.equal(ftMeansTotal(means),null);
+ assert.equal(openMatchContext({ft_means_total:3.25}).open,true);
+ assert.equal(openMatchContext({lambda_pt:1.05,lambda_st:1.72}).open,true);
+ assert.equal(openMatchContext({ft_means_total:2.6,lambda_ft:2.5,
+  field_verdict:'NEUTRA'}).open,false);
 });
