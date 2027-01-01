@@ -112,7 +112,7 @@ def proximity_watch(matches, now):
         # Sessione giornaliera: the proximity Worker re-judges with the
         # same rules as Fast, so it needs every binary market quote, not
         # only Triad/primary ones. book='*' discovers a same-book pair.
-        from session_policy import is_binary
+        from session_policy import ft_means_total, is_binary
         watched_markets = {p['market'] for p in prices}
         for key, rec in markets.items():
             if key in watched_markets:
@@ -157,6 +157,8 @@ def proximity_watch(matches, now):
                                pt_means_total=field_context.get('lambda_pt'),
                                lambda_pt=field_context.get('lambda_pt'),
                                lambda_st=field_context.get('lambda_st'),
+                               lambda_ft=field_context.get('lambda_ft'),
+                               ft_means_total=ft_means_total(v.get('means')),
                                lambda_home=field_context.get('lambda_home'),
                                lambda_away=field_context.get('lambda_away'),
                                competition_type=f.get('league_type'),

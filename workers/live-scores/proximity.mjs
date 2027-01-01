@@ -13,7 +13,7 @@ function inBand(q){
 }
 
 // Sessione giornaliera judge: exact parity with src/session_policy.py.
-export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261231_V8';
+export const SESSION_POLICY='SESSIONE_GIORNALIERA_20270101_V9';
 // B 22/12/2026: prezzo+movimento is support only, never Gold/Platinum
 // alone or as second relation; labels honest, old rule in shadow_old.
 // 30/12/2026 (Bruno, Brisbane): probability first, order score =
@@ -35,6 +35,15 @@ export const SESSION_POLICY='SESSIONE_GIORNALIERA_20261231_V8';
 // main selection while another sensible quote exists (reserved
 // alternative, sole-quote main Blu); versioned recording-only arms;
 // tags prospective. No shadow arm ever promotes or shows in Gold.
+// 1/1/2027 (Bruno, Western Sydney-Macarthur): open reading (field
+// verdict APERTA_EQUILIBRATA/RITMO_PT_ALTO, trimmed FT means>=3 as
+// shown 'Aperta', or lambda FT>=2.65) with a sensible goal choice
+// (fair>=35%, main-allowed): at most one Under/No Goal main; a goal
+// choice blocked only by that Under/No Goal within 12pp swaps in,
+// demoted Under/No Goal stays Studio alternative, reason written.
+// Probabilities unchanged, no invented penalty; closed/balanced
+// keep pure probability order. Every alternative more probable
+// than the weakest main carries a written reason.
 export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261231_V7';
 const JOINT=new Set(['halves_total','pt_ft_total','pt_btts_ft_total','both_halves']);
 const REL_LABELS={favorita_vulnerabile:'Favorita in calo, difesa debole',
@@ -69,6 +78,32 @@ export function sessionCoherent(specs){specs=specs.filter(Boolean);
  return false;}
 function goalMarket(spec){return(spec.kind==='total'&&spec.side==='over')||
  (spec.kind==='btts'&&spec.side==='yes')||JOINT.has(spec.kind);}
+function lowGoal(spec){return(spec.kind==='total'&&spec.side==='under')||
+ (spec.kind==='btts'&&spec.side==='no');}
+export function ftMeansTotal(means={}){
+ const value=(entry,key)=>{const e=entry||{},sample=e.trimmed_sample,n=e[key];
+  if(!Number.isFinite(n)||n<0)return null;
+  if(Number.isFinite(sample)&&sample<3)return null;
+  if(n===0&&(!Number.isFinite(sample)||sample<5))return null;return n;};
+ const sides=[];
+ for(const[side,other]of[['home','away'],['away','home']]){
+  const scored=value(means?.[side]?.ft,'trimmed_scored');
+  const conceded=value(means?.[other]?.ft,'trimmed_conceded');
+  if(scored===null||conceded===null)return null;
+  sides.push((scored+conceded)/2);}
+ return sides.reduce((a,b)=>a+b,0);}
+export function openMatchContext(context={}){
+ let lambdaFt=Number.isFinite(context.lambda_ft)?context.lambda_ft:null;
+ if(lambdaFt===null){const pt=Number.isFinite(context.lambda_pt)?context.lambda_pt:
+   Number.isFinite(context.pt_means_total)?context.pt_means_total:null;
+  const st=Number.isFinite(context.lambda_st)?context.lambda_st:null;
+  lambdaFt=pt!==null&&st!==null?pt+st:null;}
+ let ftMeans=Number.isFinite(context.ft_means_total)?context.ft_means_total:
+  ftMeansTotal(context.means||{});
+ const verdict=typeof context.field_verdict==='string'?context.field_verdict:null;
+ return{open:verdict==='APERTA_EQUILIBRATA'||verdict==='RITMO_PT_ALTO'||
+   (ftMeans!==null&&ftMeans>=3)||(lambdaFt!==null&&lambdaFt>=2.65),
+  field_verdict:verdict,ft_means_total:ftMeans,lambda_ft:lambdaFt};}
 function sessionRelations(c,ctx){const spec=c.spec,found=[];
  if(goalMarket(spec)&&ctx.fav_vulnerable&&Number.isFinite(ctx.favorite_movement_pp)&&
     ctx.favorite_movement_pp>=1)found.push('favorita_vulnerabile');
@@ -175,7 +210,10 @@ export function ptReading(candidates,context={}){
  const coherence=coherenceContext(context);
  if(coherence.notes.length){text=[text,...coherence.notes].filter(Boolean).join(' · ');
   label=label||coherence.notes[0];}
- return{label,text,coherence_notes:coherence.notes,pt_means_total:means,market_open:marketOpen,
+ const openCtx=openMatchContext(context);
+ return{label,text,open:openCtx.open,field_verdict:openCtx.field_verdict,
+  ft_means_total:openCtx.ft_means_total,lambda_ft:openCtx.lambda_ft,
+  coherence_notes:coherence.notes,pt_means_total:means,market_open:marketOpen,
   over15_pt_fair:over15,over05_pt_fair:over05,contrastante:low&&marketOpen};}
 export function judgeSession(candidates,context={}){
  const drought=droughtDetail(context),reading=ptReading(candidates,context),coherence=coherenceContext(context);
@@ -237,18 +275,49 @@ export function judgeSession(candidates,context={}){
   JOINT.has(c.spec.kind)?`${c.spec.kind}|${c.spec.line}|${c.spec.extra}`:
   `${c.spec.kind}|${c.spec.period}|${c.spec.side}`;
  const ordered=[...eligible].sort(rank);
- const pick=(list,sink=null,applyPtRule=true)=>{const picked=[],families=new Set();
+ const pick=(list,sink=null,applyPtRule=true,lowCap=null)=>{const picked=[],families=new Set();
   const comboSole=eligible.length===1;
   for(const c of list){if(picked.length>=3)break;
    if(isCombo05(c)&&!comboSole)continue;
    if(applyPtRule&&c.pt_st&&!c.pt_st.main_allowed&&eligible.length>1)continue;
    if(applyPtRule&&c.pt_coherence&&eligible.length>1)continue;
    if(families.has(family(c)))continue;
+   if(lowCap!==null&&lowGoal(c.spec)&&
+    picked.filter(x=>lowGoal(x.spec)).length>=lowCap)continue;
    if(sessionCoherent([...picked.map(x=>x.spec),c.spec])){
     picked.push(c);families.add(family(c));}
    else if(sink)sink.push({...c,discard_reason:'incoerente con le selezioni'});}
   return picked;};
- const selections=pick(ordered,discarded);
+ let selections=pick(ordered,discarded);
+ // 1/1/2027 open match: Under/No Goal never dominates the mains
+ // when a sensible goal choice exists (parity with session_policy).
+ const openCtx=openMatchContext(context);
+ let openApplied=false;const normalSelections=[...selections];
+ const mainAllowed=c=>!((isCombo05(c)&&eligible.length>1)||
+  (c.pt_st&&!c.pt_st.main_allowed&&eligible.length>1)||
+  (c.pt_coherence&&eligible.length>1));
+ const goalChoice=c=>goalMarket(c.spec)&&!isCombo05(c)&&
+  c.fair>=.35&&mainAllowed(c);
+ if(openCtx.open&&eligible.length>1&&
+  selections.filter(c=>lowGoal(c.spec)).length>1&&
+  eligible.some(goalChoice)){
+  let rebuilt=pick(ordered,null,true,1);
+  if(!rebuilt.some(goalChoice)){
+   for(const c of ordered){
+    if(!goalChoice(c)||rebuilt.includes(c))continue;
+    const blockers=rebuilt.filter(x=>
+     !sessionCoherent([x.spec,c.spec])||family(x)===family(c));
+    if(blockers.length&&blockers.every(x=>lowGoal(x.spec))&&
+     blockers.every(x=>100*(x.fair-c.fair)<=12)){
+     const kept=rebuilt.filter(x=>!blockers.includes(x));
+     c.open_swap=true;
+     rebuilt=pick([c,...ordered.filter(x=>x!==c)],null,true,1);
+     if(!rebuilt.includes(c))rebuilt=kept;
+     break;}}}
+  if(rebuilt.some(goalChoice)){
+   selections=[...rebuilt].sort(rank);openApplied=true;
+   for(const c of selections)if(c.open_swap)c.reason='Partita aperta';}}
+ reading.open_applied=openApplied;
  for(const c of selections)if(isCombo05(c)){c.combo_sole_blu=true;c.level='BLU';
   c.reason='Unica quota sensata';}
  const chosen=new Set(selections),alts=[],altFamilies=new Set(selections.map(family));
@@ -257,13 +326,13 @@ export function judgeSession(candidates,context={}){
   if(isCombo05(c)&&eligible.length>1)continue;
   if(sessionCoherent([...selections.map(x=>x.spec),c.spec])){
    alts.push(c);altFamilies.add(family(c));}}
- const weakest=selections.length?Math.min(...selections.map(c=>c.order_score_pp)):null;
+ const weakest=selections.length?Math.min(...selections.map(c=>c.fair)):null;
  if(weakest!==null)for(const c of ordered){
   if(chosen.has(c)||alts.includes(c))continue;
-  if(c.order_score_pp<=weakest)break;
+  if(c.fair<=weakest+1e-9)continue;
   if(isCombo05(c)&&eligible.length>1)continue;
   c.reserved_reason='alternativa riservata';
-  alts.push(c);break;}
+  alts.push(c);}
  if(reading.label==='Ritmo PT alto'&&
   ![...selections,...alts].some(c=>c.spec.period==='ht'))
   for(const c of ordered){if(c.spec.period!=='ht'||chosen.has(c))continue;
@@ -287,6 +356,14 @@ export function judgeSession(candidates,context={}){
   if(!opposite&&!c.vetoed)continue;contrarySign=c;break;}
  if(contrarySign){contrarySign.contrary_sign=true;
   if(!alts.includes(contrarySign))alts.push(contrarySign);}
+ if(openApplied)for(const c of normalSelections){
+  if(chosen.has(c))continue;
+  c.reserved_reason='partita aperta';c.open_demoted=true;
+  if(!alts.includes(c))alts.push(c);}
+ const weakestFair=selections.length?Math.min(...selections.map(c=>c.fair)):null;
+ if(weakestFair!==null)for(const c of alts)
+  if(c.fair>weakestFair+1e-9&&!c.reserved_reason)
+   c.reserved_reason='più probabile della principale più debole';
  // 31/12/2026 (Bruno): incomplete positive signal = STUDIO da
  // valutare; OSSERVAZIONE non consigliata only with no signal.
  for(const c of alts){if(c.relations.length)continue;
@@ -296,6 +373,20 @@ export function judgeSession(candidates,context={}){
   if(incompletePositive){c.level='STUDIO';c.reason='Da valutare';}
   else{c.level='OSSERVAZIONE';c.reason='Non consigliata';}}
  for(const c of alts){
+  const moreProbable=weakestFair!==null&&c.fair>weakestFair+1e-9;
+  if(c.open_demoted){
+   const fragment='partita aperta, '+
+    (c.spec.kind==='btts'?'No Goal':'Under')+' in alternativa';
+   if(!c.reason.includes(fragment))c.reason+=' · '+fragment;}
+  else if(moreProbable&&!c.pt_coherence&&
+   !(c.pt_st&&!c.pt_st.main_allowed)){
+   let fragment=null;
+   if(!sessionCoherent([...selections.map(x=>x.spec),c.spec]))
+    fragment='incoerente con le principali';
+   else if(selections.some(x=>family(x)===family(c)))
+    fragment='stesso mercato di una principale';
+   else if(!c.contrary_sign)fragment='scelta riservata';
+   if(fragment&&!c.reason.includes(fragment))c.reason+=' · '+fragment;}
   if(c.contrary_sign){c.reason+=' · segno contrario';
    if(c.vetoed)c.reason+=' · quota in salita';}
   if(c.drought&&drought.text){
@@ -309,6 +400,12 @@ export function judgeSession(candidates,context={}){
   if(chosen.has(c)||alts.includes(c))continue;
   if(!discarded.some(d=>d.market_id===c.market_id&&d.discard_reason))
    discarded.push({...c,discard_reason:'alternativa più debole o duplicato di famiglia'});}
+ const visibleIds=new Set([...selections,...alts].map(c=>c.market_id));
+ const seenDiscarded=new Set();
+ for(let i=discarded.length-1;i>=0;i--){const d=discarded[i];
+  const key=d.market_id+'|'+d.discard_reason;
+  if(visibleIds.has(d.market_id)||seenDiscarded.has(key))discarded.splice(i,1);
+  else seenDiscarded.add(key);}
  discarded.sort((a,b)=>(Number.isFinite(b.fair)?b.fair:0)-(Number.isFinite(a.fair)?a.fair:0));
  const counts={};for(const d of discarded)counts[d.discard_reason]=(counts[d.discard_reason]||0)+1;
  const pub=c=>({market_id:c.market_id,label:c.label,group:c.group,group_label:c.group_label,
@@ -458,6 +555,8 @@ export function sessionFromChoices(g,choices){
    pt_means_total:Number.isFinite(g.pt_means_total)?g.pt_means_total:null,
    lambda_pt:Number.isFinite(g.lambda_pt)?g.lambda_pt:null,
    lambda_st:Number.isFinite(g.lambda_st)?g.lambda_st:null,
+   lambda_ft:Number.isFinite(g.lambda_ft)?g.lambda_ft:null,
+   ft_means_total:Number.isFinite(g.ft_means_total)?g.ft_means_total:null,
    lambda_home:g.lambda_home||null,lambda_away:g.lambda_away||null,
    competition_type:g.competition_type||null,round:g.round||null,
    field_verdict:g.field_verdict||null});}
