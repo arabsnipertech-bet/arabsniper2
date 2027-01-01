@@ -110,13 +110,22 @@ carries a written reason (open match, incoherent with the mains,
 second half more probable, goal timing differs, same market family),
 or it is swapped into the mains by the rule above.
 
+1/1/2027 (Bruno, Wellington-Newcastle): in an open match reading
+'Ritmo PT alto', Under 1,5 PT must not sit as a main choice while
+Over 1,5 PT at fair >= 40% and within 12pp of the Under is only an
+alternative. They swap composition only: Over 1,5 PT enters the mains
+as STUDIO da valutare (never Gold from this swap), Under 1,5 PT stays
+a visible alternative with the reason written. Probabilities, odds
+and ordering scores never change; below 40% or more than 12pp behind
+the Under, the normal composition stands.
+
 This module is the single judge: Fast (Python) and the proximity Worker
 (proximity.mjs) implement exactly the same rules and are parity-tested.
 """
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20270101_V9'
+POLICY = 'SESSIONE_GIORNALIERA_20270101_V10'
 SHADOW_VERSION = 'SHADOW_EVIDENZA_20261231_V7'
 # 30/12/2026 PT/ST rule (Bruno): Over 1,5 ST is normally first.
 # Over 1,5 PT is a main choice only at fair >= 40%, odd 2,10-2,45,
@@ -862,7 +871,48 @@ def judge(candidates, context=None):
             for candidate in selections:
                 if candidate.get('open_swap'):
                     candidate['reason'] = 'Partita aperta'
+    # 1/1/2027 (Bruno, Wellington-Newcastle): open match reading
+    # 'Ritmo PT alto' with Under 1,5 PT main and Over 1,5 PT only
+    # alternative tells two opposite stories. Bounded composition
+    # swap only: Over fair >= 40% and within 12pp of the Under
+    # enters the mains as STUDIO (never Gold), the Under stays a
+    # visible alternative with the reason written below.
+    # Probabilities and odds are untouched.
+    ritmo_pt_applied = False
+    if (open_ctx['open'] and reading.get('label') == 'Ritmo PT alto'
+            and len(eligible) > 1):
+        under_pt = next(
+            (c for c in selections
+             if c['spec'].get('kind') == 'total'
+             and c['spec'].get('period') == 'ht'
+             and c['spec'].get('side') == 'under'
+             and c['spec'].get('line') == 1.5), None)
+        over_pt = next(
+            (c for c in ordered
+             if is_over15(c['spec'], 'ht')
+             and c not in selections), None)
+        if (under_pt is not None and over_pt is not None
+                and over_pt['fair'] >= PT_MAIN_FAIR_MIN
+                and 100 * (under_pt['fair'] - over_pt['fair'])
+                <= OPEN_SWAP_MAX_DIFF_PP):
+            kept = [c for c in selections if c is not under_pt]
+            if (not any(family(c) == family(over_pt) for c in kept)
+                    and coherent([c['spec'] for c in kept]
+                                 + [over_pt['spec']])):
+                over_pt['ritmo_pt_swap'] = True
+                over_pt['relations'] = []
+                over_pt['preference'] = False
+                over_pt['level'] = 'STUDIO'
+                over_pt['reason'] = 'Da valutare · Ritmo PT alto'
+                if over_pt.get('drought') and drought['text']:
+                    over_pt['reason'] += ' · ' + drought['text']
+                under_pt['ritmo_pt_demoted'] = True
+                under_pt['reserved_reason'] = (
+                    'partita aperta, ritmo PT alto')
+                selections = sorted(kept + [over_pt], key=rank)
+                ritmo_pt_applied = True
     reading['open_applied'] = open_applied
+    reading['ritmo_pt_applied'] = ritmo_pt_applied
     for candidate in selections:
         if is_combo_05(candidate['spec']):
             # Sole sensible quote exception: propose always, but Blu
@@ -969,6 +1019,16 @@ def judge(candidates, context=None):
             candidate['open_demoted'] = True
             if candidate not in alternatives:
                 alternatives.append(candidate)
+    # 1/1/2027: the Under 1,5 PT demoted by the Ritmo PT alto swap
+    # stays visible as an alternative, reason written, never hidden.
+    if ritmo_pt_applied:
+        for candidate in ordered:
+            if not candidate.get('ritmo_pt_demoted'):
+                continue
+            if id(candidate) in chosen_ids:
+                continue
+            if candidate not in alternatives:
+                alternatives.append(candidate)
     # 1/1/2027: an alternative more probable than the weakest main
     # choice is Studio da valutare with the reason written below,
     # never Osservazione non consigliata in silence.
@@ -1007,7 +1067,11 @@ def judge(candidates, context=None):
         # 1/1/2027: why a more probable choice is only alternative.
         more_probable = (weakest_fair is not None
                          and candidate['fair'] > weakest_fair + 1e-9)
-        if candidate.get('open_demoted'):
+        if candidate.get('ritmo_pt_demoted'):
+            fragment = 'partita aperta, ritmo PT alto'
+            if fragment not in candidate['reason']:
+                candidate['reason'] += ' · ' + fragment
+        elif candidate.get('open_demoted'):
             kind = ('No Goal' if candidate['spec'].get('kind') == 'btts'
                     else 'Under')
             fragment = f'partita aperta, {kind} in alternativa'
