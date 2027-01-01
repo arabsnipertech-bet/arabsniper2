@@ -736,7 +736,7 @@ class OpenMatchUnder20270101(unittest.TestCase):
                'lambda_home': {'pt': .75, 'st': .65},
                'lambda_away': {'pt': .30, 'st': 1.07}}
         r = S.judge(self.board(), ctx)
-        self.assertEqual(r['policy'], 'SESSIONE_GIORNALIERA_20270101_V10')
+        self.assertEqual(r['policy'], 'SESSIONE_GIORNALIERA_20270101_V11')
         self.assertTrue(r['reading']['open'])
         self.assertTrue(r['reading']['open_applied'])
         labels = [x['label'] for x in r['selections']]
@@ -827,6 +827,19 @@ class OpenMatchUnder20270101(unittest.TestCase):
         means['away']['ft']['trimmed_sample'] = 2
         self.assertIsNone(S.ft_means_total(means))
 
+    def test_pt_means_total_same_as_card(self):
+        # Wellington card: Media PT Casa 0,92, Trasferta 0,58.
+        means = {
+            'home': {'ht': {'trimmed_scored': 1.0,
+                            'trimmed_conceded': .84,
+                            'trimmed_sample': 6}},
+            'away': {'ht': {'trimmed_scored': .32,
+                            'trimmed_conceded': .84,
+                            'trimmed_sample': 6}}}
+        self.assertAlmostEqual(S.pt_means_total(means), 1.50)
+        means['away']['ht']['trimmed_sample'] = 2
+        self.assertIsNone(S.pt_means_total(means))
+
 
 class RitmoPtAltoUnder20270101(unittest.TestCase):
     """Bruno 1/1/2027 Wellington-Newcastle screenshot."""
@@ -845,10 +858,18 @@ class RitmoPtAltoUnder20270101(unittest.TestCase):
 
     def test_wellington_over_pt_main_studio_under_alternative(self):
         # Aperta, Ritmo PT alto: media PT 1,50, media FT 3,17.
+        # Real board 1/1/2027 22:51: card media PT 1,50 but lambda
+        # PT 1,33 and a PT/ST coherence note; the judge reads the
+        # card media, so Ritmo PT alto still governs the swap.
         ctx = {'ft_means_total': 3.17, 'pt_means_total': 1.50,
-               'lambda_pt': 1.26, 'lambda_st': 1.67, 'lambda_ft': 2.92}
+               'lambda_pt': 1.3333333333333333, 'lambda_st': 1.0,
+               'lambda_ft': 2.3333333333333335,
+               'lambda_home': {'pt': 1.0, 'st': .4},
+               'lambda_away': {'pt': .3333333333333333, 'st': .6}}
         r = S.judge(self.board(), ctx)
         self.assertEqual(r['reading']['label'], 'Ritmo PT alto')
+        self.assertIn('Squadre con tempi gol diversi',
+                      r['reading']['coherence_notes'])
         self.assertTrue(r['reading']['open'])
         self.assertTrue(r['reading']['ritmo_pt_applied'])
         self.assertEqual([x['label'] for x in r['selections']],

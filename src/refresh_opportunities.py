@@ -89,7 +89,7 @@ def cached_refresh_safe(paths):
     # old snapshot cannot recover fixtures previously excluded by the whitelist.
     auxiliary = {'.github/workflows/fast_scan.yml', '.github/workflows/night_scan.yml', '.github/workflows/policy_tests.yml',
                  'src/audit_journal.py', 'src/v7_weight_review.py', '.github/workflows/v7-weight-review.yml',
-                 'src/gold_storage.py', 'src/gold_shortlist_publication.py', 'src/v7_shortlist.py',
+                 'src/gold_storage.py', 'src/gold_shortlist_publication.py', 'src/v7_shortlist.py', 'src/gold_live_watch.py', 'workers/live-scores/proximity.mjs',
                  'src/gold_shortlist_shadow.py', 'src/gold_shadow_storage.py', 'src/gold_triad_reserves.py',
                  'scripts/gold-shortlist-online.py', 'scripts/check-gold-triad-coverage.py',
                  '.github/workflows/publisher-v71.yml',
