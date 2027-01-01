@@ -278,6 +278,8 @@ def elect_market_first(records, sources, favorite, paths, *, as_of, kickoff, cer
         'pt_means_total':field.get('lambda_pt'),
         'lambda_pt':field.get('lambda_pt'),
         'lambda_st':field.get('lambda_st'),
+        'lambda_ft':field.get('lambda_ft'),
+        'ft_means_total':field.get('ft_means_total'),
         'lambda_home':field.get('lambda_home'),
         'lambda_away':field.get('lambda_away'),
         'competition_type':(meta or {}).get('league_type'),

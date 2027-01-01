@@ -92,13 +92,31 @@ Only binary markets can be selected: for Asian/handicap/DNB contracts the
 same-book fair is not a pure win probability (push/half settlement), so it
 is not comparable in a session multiple. They are recorded as discarded.
 
+1/1/2027 (Bruno, Western Sydney-Macarthur): an open reading must not
+be dominated by Under/No Goal main choices. In an open match (field
+verdict APERTA_EQUILIBRATA/RITMO_PT_ALTO, trimmed FT means >= 3,00 as
+shown on the card, or lambda FT >= 2,65) with a sensible goal choice
+(fair >= 35%, main-allowed), at most one Under/No Goal stays in the
+main selections; the other slots go to the most probable coherent
+choices in the usual priority order. If the goal choice is blocked
+only by that one Under/No Goal and is within 12pp of it, they swap
+(Western: Over 3,5 FT 44% replaces Under 3,5 FT 55% as main, the
+Under stays a Studio alternative with the reason written). Probabilities
+never change and no penalty is invented: composition only, bounded by
+the 12pp swap gap; a much weaker goal choice does not replace a far
+more probable Under. Closed/balanced matches keep pure probability
+order. Every alternative more probable than the weakest main choice
+carries a written reason (open match, incoherent with the mains,
+second half more probable, goal timing differs, same market family),
+or it is swapped into the mains by the rule above.
+
 This module is the single judge: Fast (Python) and the proximity Worker
 (proximity.mjs) implement exactly the same rules and are parity-tested.
 """
 from itertools import product
 from math import isfinite
 
-POLICY = 'SESSIONE_GIORNALIERA_20261231_V8'
+POLICY = 'SESSIONE_GIORNALIERA_20270101_V9'
 SHADOW_VERSION = 'SHADOW_EVIDENZA_20261231_V7'
 # 30/12/2026 PT/ST rule (Bruno): Over 1,5 ST is normally first.
 # Over 1,5 PT is a main choice only at fair >= 40%, odd 2,10-2,45,
@@ -134,6 +152,12 @@ PT_MARKET_OPEN_OVER15_FAIR = 0.35
 PT_MARKET_OPEN_OVER05_FAIR = 0.68
 PT_MEANS_LOW_MAX = 0.95
 FAVORITE_DROP_MIN_PP = 1.0
+# 1/1/2027 open-match composition (Bruno): see module docstring.
+OPEN_FT_MEANS_MIN = 3.0
+OPEN_LAMBDA_FT_MIN = 2.65
+OPEN_GOAL_FAIR_MIN = 0.35
+OPEN_SWAP_MAX_DIFF_PP = 12.0
+OPEN_LOW_GOAL_MAIN_MAX = 1
 JOINT_KINDS = {'halves_total', 'pt_ft_total', 'pt_btts_ft_total', 'both_halves'}
 RELATION_LABELS = {
     'favorita_vulnerabile': 'Favorita in calo, difesa debole',
@@ -217,6 +241,74 @@ def _goal_market(spec):
     return ((spec.get('kind') == 'total' and spec.get('side') == 'over')
             or (spec.get('kind') == 'btts' and spec.get('side') == 'yes')
             or spec.get('kind') in JOINT_KINDS)
+
+
+def _low_goal(spec):
+    return ((spec.get('kind') == 'total' and spec.get('side') == 'under')
+            or (spec.get('kind') == 'btts' and spec.get('side') == 'no'))
+
+
+def ft_means_total(means):
+    """Trimmed FT means total, same cross/sample rule as the card.
+
+    Display (lateral-matrix meanValues): each side is the average of
+    its trimmed scored and the opponent's trimmed conceded, a mean
+    needs a retained sample >= 3, and a zero from a sample under 5
+    (or no sample proof) is missing, never 0,00.
+    """
+    means = means or {}
+
+    def value(entry, key):
+        entry = entry or {}
+        sample = entry.get('trimmed_sample')
+        number = entry.get(key)
+        if not finite(number) or number < 0:
+            return None
+        if finite(sample) and sample < 3:
+            return None
+        if number == 0 and (not finite(sample) or sample < 5):
+            return None
+        return number
+
+    sides = []
+    for side, other in (('home', 'away'), ('away', 'home')):
+        scored = value((means.get(side) or {}).get('ft'), 'trimmed_scored')
+        conceded = value((means.get(other) or {}).get('ft'),
+                         'trimmed_conceded')
+        if scored is None or conceded is None:
+            return None
+        sides.append((scored + conceded) / 2)
+    return sum(sides)
+
+
+def open_match_context(context):
+    """Open reading inputs shared by Fast and the Worker.
+
+    Open when the field verdict is APERTA_EQUILIBRATA/RITMO_PT_ALTO,
+    the trimmed FT means shown on the card reach 3,00 ('Aperta'), or
+    lambda FT reaches 2,65 (the field-verdict open threshold).
+    """
+    context = context or {}
+    lambda_ft = context.get('lambda_ft')
+    if not finite(lambda_ft):
+        lambda_pt = context.get('lambda_pt')
+        if not finite(lambda_pt):
+            lambda_pt = context.get('pt_means_total')
+        lambda_st = context.get('lambda_st')
+        lambda_ft = (lambda_pt + lambda_st
+                     if finite(lambda_pt) and finite(lambda_st) else None)
+    ft_means = context.get('ft_means_total')
+    if not finite(ft_means):
+        ft_means = ft_means_total(context.get('means'))
+    verdict = context.get('field_verdict')
+    is_open = bool(
+        verdict in ('APERTA_EQUILIBRATA', 'RITMO_PT_ALTO')
+        or (finite(ft_means) and ft_means >= OPEN_FT_MEANS_MIN)
+        or (finite(lambda_ft) and lambda_ft >= OPEN_LAMBDA_FT_MIN))
+    return {'open': is_open,
+            'field_verdict': verdict if isinstance(verdict, str) else None,
+            'ft_means_total': ft_means if finite(ft_means) else None,
+            'lambda_ft': lambda_ft if finite(lambda_ft) else None}
 
 
 def drought_detail(context):
@@ -410,7 +502,12 @@ def pt_reading(candidates, context):
     if coherence['notes']:
         text = ' · '.join(([text] if text else []) + coherence['notes'])
         label = label or coherence['notes'][0]
+    open_ctx = open_match_context(context)
     return {'label': label, 'text': text,
+            'open': open_ctx['open'],
+            'field_verdict': open_ctx['field_verdict'],
+            'ft_means_total': open_ctx['ft_means_total'],
+            'lambda_ft': open_ctx['lambda_ft'],
             'coherence_notes': coherence['notes'],
             'pt_means_total': means if finite(means) else None,
             'market_open': market_open,
@@ -660,7 +757,7 @@ def judge(candidates, context=None):
             return (spec.get('kind'), spec.get('line'), spec.get('extra'))
         return (spec.get('kind'), spec.get('period'), spec.get('side'))
 
-    def pick(ordered, sink=None, apply_pt_rule=True):
+    def pick(ordered, sink=None, apply_pt_rule=True, low_cap=None):
         # 30/12/2026 V6: one unified probability list. No reserved
         # group slots: Over 2,5 FT competes on equal terms with
         # Over PT/ST, GG and 1X2. Greedy by order score (fair + max
@@ -686,6 +783,11 @@ def judge(candidates, context=None):
                 continue
             if family(candidate) in families:
                 continue
+            # 1/1/2027 open match: at most one Under/No Goal main.
+            if (low_cap is not None and _low_goal(candidate['spec'])
+                    and sum(1 for c in picked
+                            if _low_goal(c['spec'])) >= low_cap):
+                continue
             if coherent([c['spec'] for c in picked] + [candidate['spec']]):
                 picked.append(candidate)
                 families.add(family(candidate))
@@ -698,6 +800,69 @@ def judge(candidates, context=None):
                 for group in (1, 2, 3, 4, 5)}
     ordered = sorted(eligible, key=rank)
     selections = pick(ordered, discarded)
+    # 1/1/2027 (Bruno, Western Sydney-Macarthur): open reading, three
+    # Under mains, Over choices only as Studio alternatives. In an
+    # open match with a sensible goal choice, Under/No Goal never
+    # dominates the mains: rebuild with at most one low-goal main,
+    # probability order unchanged. If the goal choice is blocked
+    # only by that one Under/No Goal within 12pp, swap them; the
+    # demoted Under/No Goal stays visible with the reason written.
+    # No goal choice, or a far weaker one: normal probability mains.
+    open_ctx = open_match_context(context)
+    open_applied = False
+    normal_selections = list(selections)
+
+    def main_allowed(candidate):
+        return not (
+            (is_combo_05(candidate['spec']) and len(eligible) > 1)
+            or (candidate.get('pt_st')
+                and not candidate['pt_st']['main_allowed']
+                and len(eligible) > 1)
+            or (candidate.get('pt_coherence') and len(eligible) > 1))
+
+    def goal_choice(candidate):
+        return (_goal_market(candidate['spec'])
+                and not is_combo_05(candidate['spec'])
+                and candidate['fair'] >= OPEN_GOAL_FAIR_MIN
+                and main_allowed(candidate))
+
+    if (open_ctx['open'] and len(eligible) > 1
+            and sum(1 for c in selections
+                    if _low_goal(c['spec'])) > OPEN_LOW_GOAL_MAIN_MAX
+            and any(goal_choice(c) for c in eligible)):
+        rebuilt = pick(ordered, low_cap=OPEN_LOW_GOAL_MAIN_MAX)
+        if not any(goal_choice(c) for c in rebuilt):
+            # Goal choice blocked by the single low-goal main: swap
+            # only inside the bounded 12pp gap, never on a penalty.
+            low_mains = [c for c in rebuilt if _low_goal(c['spec'])]
+            for candidate in ordered:
+                if not goal_choice(candidate) or candidate in rebuilt:
+                    continue
+                blockers = [c for c in rebuilt
+                            if not coherent([c['spec'],
+                                             candidate['spec']])
+                            or family(c) == family(candidate)]
+                if (blockers and all(_low_goal(c['spec'])
+                                     for c in blockers)
+                        and all(100 * (c['fair'] - candidate['fair'])
+                                <= OPEN_SWAP_MAX_DIFF_PP
+                                for c in blockers)):
+                    kept = [c for c in rebuilt if c not in blockers]
+                    candidate['open_swap'] = True
+                    rebuilt = pick(
+                        [candidate] + [c for c in ordered
+                                       if c is not candidate],
+                        low_cap=OPEN_LOW_GOAL_MAIN_MAX)
+                    if candidate not in rebuilt:
+                        rebuilt = kept
+                    break
+        if any(goal_choice(c) for c in rebuilt):
+            selections = sorted(rebuilt, key=rank)
+            open_applied = True
+            for candidate in selections:
+                if candidate.get('open_swap'):
+                    candidate['reason'] = 'Partita aperta'
+    reading['open_applied'] = open_applied
     for candidate in selections:
         if is_combo_05(candidate['spec']):
             # Sole sensible quote exception: propose always, but Blu
@@ -722,18 +887,17 @@ def judge(candidates, context=None):
     # A more probable choice skipped only for incoherence / family
     # duplicate stays visible as reserved alternative, reason written,
     # never silently below weaker main choices.
-    weakest = min((c['order_score_pp'] for c in selections), default=None)
+    weakest = min((c['fair'] for c in selections), default=None)
     if weakest is not None:
         for candidate in ordered:
             if id(candidate) in chosen_ids or candidate in alternatives:
                 continue
-            if candidate['order_score_pp'] <= weakest:
-                break
+            if candidate['fair'] <= weakest + 1e-9:
+                continue
             if is_combo_05(candidate['spec']) and len(eligible) > 1:
                 continue
             candidate['reserved_reason'] = 'alternativa riservata'
             alternatives.append(candidate)
-            break
     # Ritmo PT alto: a PT choice must be visible (main or reserved
     # alternative with reason), never hidden behind ST choices.
     if reading.get('label') == 'Ritmo PT alto' and not any(
@@ -795,6 +959,26 @@ def judge(candidates, context=None):
         contrary_sign['contrary_sign'] = True
         if contrary_sign not in alternatives:
             alternatives.append(contrary_sign)
+    # 1/1/2027: a low-goal main demoted by the open-match rule
+    # stays visible as an alternative, reason written, never hidden.
+    if open_applied:
+        for candidate in normal_selections:
+            if id(candidate) in chosen_ids:
+                continue
+            candidate['reserved_reason'] = 'partita aperta'
+            candidate['open_demoted'] = True
+            if candidate not in alternatives:
+                alternatives.append(candidate)
+    # 1/1/2027: an alternative more probable than the weakest main
+    # choice is Studio da valutare with the reason written below,
+    # never Osservazione non consigliata in silence.
+    weakest_fair = min((c['fair'] for c in selections), default=None)
+    if weakest_fair is not None:
+        for candidate in alternatives:
+            if (candidate['fair'] > weakest_fair + 1e-9
+                    and not candidate.get('reserved_reason')):
+                candidate['reserved_reason'] = (
+                    'più probabile della principale più debole')
     # 31/12/2026 (Bruno): an incomplete positive signal is STUDIO
     # (da valutare); OSSERVAZIONE (non consigliata) only with no
     # signal at all. Incomplete positive = price support, drought
@@ -820,6 +1004,29 @@ def judge(candidates, context=None):
     for candidate in alternatives:
         # Short card text only: the drought detail stays in full,
         # everything else is one brief note at most.
+        # 1/1/2027: why a more probable choice is only alternative.
+        more_probable = (weakest_fair is not None
+                         and candidate['fair'] > weakest_fair + 1e-9)
+        if candidate.get('open_demoted'):
+            kind = ('No Goal' if candidate['spec'].get('kind') == 'btts'
+                    else 'Under')
+            fragment = f'partita aperta, {kind} in alternativa'
+            if fragment not in candidate['reason']:
+                candidate['reason'] += ' · ' + fragment
+        elif more_probable and not candidate.get('pt_coherence') and not (
+                candidate.get('pt_st')
+                and not candidate['pt_st']['main_allowed']):
+            if not coherent([c['spec'] for c in selections]
+                            + [candidate['spec']]):
+                fragment = 'incoerente con le principali'
+            elif family(candidate) in {family(c) for c in selections}:
+                fragment = 'stesso mercato di una principale'
+            elif candidate.get('contrary_sign'):
+                fragment = None
+            else:
+                fragment = 'scelta riservata'
+            if fragment and fragment not in candidate['reason']:
+                candidate['reason'] += ' · ' + fragment
         if candidate.get('contrary_sign'):
             candidate['reason'] += ' · segno contrario'
             if candidate.get('vetoed'):
@@ -841,6 +1048,20 @@ def judge(candidates, context=None):
                        and d.get('discard_reason') for d in discarded):
                 discarded.append({**candidate,
                                   'discard_reason': 'alternativa più debole o duplicato di famiglia'})
+    visible_ids = {c.get('market_id')
+                   for c in selections + alternatives}
+    seen_discarded = set()
+    clean_discarded = []
+    for candidate in discarded:
+        key = (candidate.get('market_id'),
+               candidate.get('discard_reason'))
+        if candidate.get('market_id') in visible_ids:
+            continue
+        if key in seen_discarded:
+            continue
+        seen_discarded.add(key)
+        clean_discarded.append(candidate)
+    discarded = clean_discarded
     discarded.sort(key=lambda c: -(c['fair'] if finite(c.get('fair')) else 0))
     discard_counts = {}
     for candidate in discarded:

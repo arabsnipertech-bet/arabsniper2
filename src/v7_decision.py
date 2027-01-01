@@ -2149,6 +2149,11 @@ def elect_strict(records, sources, assessment, rates, favorite, table, as_of, ki
         row['tier'] = 'BLU'
         row['confirmation'] = confirmation(spec,row,source,as_of,kickoff)
     field_path = _prematch_field(assessment, as_of, rates, statistical_rates=statistical_rates)
+    # 1/1/2027: same trimmed FT means total shown as 'Aperta' on the
+    # card, so the session judge reads the same open-match signal.
+    from session_policy import ft_means_total as _ft_means_total
+    field_path['ft_means_total'] = _ft_means_total(
+        (assessment.get('observed_goal_means') or {}).get('teams'))
     market_path = classify_market(records)
     field_path['captured_at'] = utc(as_of)
     market_path.update(captured_at=utc(as_of), kickoff=utc(kickoff))

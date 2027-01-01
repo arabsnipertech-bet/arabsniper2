@@ -712,3 +712,117 @@ class PtStRuleV7(unittest.TestCase):
         self.assertFalse(semi['shadow']['context']['cup_final'])
         self.assertIsNone(plain['shadow']['context']['pt_share'])
         self.assertFalse(plain['shadow']['context']['cup_final'])
+
+
+class OpenMatchUnder20270101(unittest.TestCase):
+    """Bruno 1/1/2027 Western Sydney-Macarthur screenshot."""
+
+    def board(self):
+        return [
+            cand({'kind': 'total', 'period': 'ft', 'side': 'under',
+                  'line': 3.5}, 'Under 3,5 FT', 1.76, .55),
+            cand({'kind': 'total', 'period': 'ht', 'side': 'under',
+                  'line': 1.5}, 'Under 1,5 PT', 1.80, .52),
+            cand({'kind': 'total', 'period': 'ft', 'side': 'over',
+                  'line': 3.5}, 'Over 3,5 FT', 2.19, .44),
+            cand({'kind': 'total', 'period': 'sh', 'side': 'under',
+                  'line': 1.5}, 'Under 1,5 ST', 2.22, .43),
+            cand(OVER15PT, 'Over 1,5 PT', 2.20, .43)]
+
+    def test_western_open_not_three_under(self):
+        # Media FT 3,25, lambda PT 1,05 FT 2,77, tempi gol diversi.
+        ctx = {'ft_means_total': 3.25, 'pt_means_total': 1.05,
+               'lambda_pt': 1.05, 'lambda_st': 1.72, 'lambda_ft': 2.77,
+               'lambda_home': {'pt': .75, 'st': .65},
+               'lambda_away': {'pt': .30, 'st': 1.07}}
+        r = S.judge(self.board(), ctx)
+        self.assertEqual(r['policy'], 'SESSIONE_GIORNALIERA_20270101_V9')
+        self.assertTrue(r['reading']['open'])
+        self.assertTrue(r['reading']['open_applied'])
+        labels = [x['label'] for x in r['selections']]
+        self.assertEqual(labels, ['Under 1,5 PT', 'Over 3,5 FT'])
+        self.assertEqual(
+            sum(1 for x in labels if x.startswith('Under')), 1)
+        over = r['selections'][1]
+        self.assertEqual((over['fair'], over['reason']),
+                         (.44, 'Partita aperta'))
+        alts = {x['label']: x for x in r['alternatives']}
+        # More probable alternative: Studio, reason written.
+        self.assertEqual(alts['Under 3,5 FT']['level'], 'STUDIO')
+        self.assertIn('partita aperta, Under in alternativa',
+                      alts['Under 3,5 FT']['reason'])
+        self.assertIn('partita aperta, Under in alternativa',
+                      alts['Under 1,5 ST']['reason'])
+        # Incoherent PT stays Studio alternative, never Gold/main.
+        self.assertEqual(alts['Over 1,5 PT']['level'], 'STUDIO')
+        self.assertIn('Squadre con tempi gol diversi',
+                      alts['Over 1,5 PT']['reason'])
+        # Probabilities unchanged, no invented penalty.
+        self.assertEqual(alts['Under 3,5 FT']['fair'], .55)
+
+    def test_balanced_and_closed_keep_probability_order(self):
+        for ctx in ({'ft_means_total': 2.6, 'lambda_pt': 1.1,
+                     'lambda_st': 1.4, 'field_verdict': 'NEUTRA'},
+                    {'ft_means_total': 1.9, 'lambda_pt': .8,
+                     'lambda_st': 1.2, 'field_verdict': 'GARA_CHIUSA'}):
+            r = S.judge(self.board(), ctx)
+            self.assertFalse(r['reading']['open'])
+            self.assertFalse(r['reading']['open_applied'])
+            self.assertEqual([x['label'] for x in r['selections']],
+                             ['Under 3,5 FT', 'Under 1,5 PT',
+                              'Under 1,5 ST'])
+            alt = r['alternatives'][0]
+            self.assertEqual(alt['label'], 'Over 3,5 FT')
+            self.assertEqual(alt['level'], 'STUDIO')
+            # 44% alternative above 43% main: reason written.
+            self.assertIn('incoerente con le principali', alt['reason'])
+
+    def test_open_no_goal_swap_and_cap(self):
+        board = [
+            cand({'kind': 'btts', 'period': 'ft', 'side': 'no'},
+                 'No Goal FT', 1.76, .55),
+            cand({'kind': 'total', 'period': 'ht', 'side': 'under',
+                  'line': 1.5}, 'Under 1,5 PT', 1.80, .52),
+            cand({'kind': 'btts', 'period': 'ft', 'side': 'yes'},
+                 'GG FT', 2.19, .44),
+            cand({'kind': 'total', 'period': 'sh', 'side': 'under',
+                  'line': 1.5}, 'Under 1,5 ST', 2.22, .43)]
+        r = S.judge(board, {'ft_means_total': 3.1, 'lambda_ft': 2.8})
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['Under 1,5 PT', 'GG FT'])
+        alt = {x['label']: x for x in r['alternatives']}['No Goal FT']
+        self.assertIn('partita aperta, No Goal in alternativa',
+                      alt['reason'])
+
+    def test_open_far_weaker_goal_does_not_swap(self):
+        board = [
+            cand({'kind': 'total', 'period': 'ft', 'side': 'under',
+                  'line': 3.5}, 'Under 3,5 FT', 1.62 + .08, .60),
+            cand({'kind': 'total', 'period': 'ht', 'side': 'under',
+                  'line': 1.5}, 'Under 1,5 PT', 1.72, .58),
+            cand({'kind': 'total', 'period': 'sh', 'side': 'under',
+                  'line': 1.5}, 'Under 1,5 ST', 1.76, .55),
+            cand({'kind': 'total', 'period': 'ft', 'side': 'over',
+                  'line': 3.5}, 'Over 3,5 FT', 2.40, .40)]
+        r = S.judge(board, {'ft_means_total': 3.1, 'lambda_ft': 2.8})
+        self.assertFalse(r['reading']['open_applied'])
+        self.assertEqual(len(r['selections']), 3)
+        self.assertTrue(all(x['label'].startswith('Under')
+                            for x in r['selections']))
+
+    def test_open_without_goal_choice_always_proposes(self):
+        board = [c for c in self.board()
+                 if c['label'].startswith('Under')]
+        r = S.judge(board, {'ft_means_total': 3.25, 'lambda_ft': 2.77})
+        self.assertEqual(len(r['selections']), 3)
+        self.assertEqual(r['level'], 'BLU')
+
+    def test_ft_means_total_same_as_card(self):
+        means = {
+            'home': {'ft': {'trimmed_scored': 1.8, 'trimmed_conceded': 1.2,
+                            'trimmed_sample': 6}},
+            'away': {'ft': {'trimmed_scored': 1.5, 'trimmed_conceded': 1.7,
+                            'trimmed_sample': 6}}}
+        self.assertAlmostEqual(S.ft_means_total(means), 3.1)
+        means['away']['ft']['trimmed_sample'] = 2
+        self.assertIsNone(S.ft_means_total(means))

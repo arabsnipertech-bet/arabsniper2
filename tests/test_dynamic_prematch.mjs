@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectNear,decide,due,judgeSession,sessionFromChoices} from '../workers/live-scores/proximity.mjs';
+import {collectNear,decide,due,ftMeansTotal,judgeSession,openMatchContext,sessionFromChoices} from '../workers/live-scores/proximity.mjs';
 const role='most_probable',g={initial:{[role]:{market:'old',tier:'BLU',odd:1.9}}};
 const a={role,market:'new',index:0,excluded:[0],spec:{kind:'total',side:'over',period:'ft'},probability:.56,field:.57,odd:2,ev:.12,margin:.04,fair:.48,provider:100,delta:.01,trend:{oci:[30,null,null]},booksCount:2};
 const run=xs=>decide(g,xs,null,100,15);
@@ -266,7 +266,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);
- assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20261231_V8');
+ assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20270101_V9');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};
@@ -384,4 +384,58 @@ test('PT/ST V7: ST first, PT gate, Gold band, drought veto, weak shadow',()=>{
   {competition_type:'Cup',round:'Semi-finals'});
  assert.equal(r.shadow.context.cup_final,false);
  assert.equal(plain.shadow.context.pt_share,null);
+});
+
+test('Open match 1/1/2027 Western: not three Under mains',()=>{
+ const cand=(spec,label,odd,fair)=>({market_id:label,spec,label,odd,fair,margin_pct:5,movement_pp:0});
+ const board=()=>[
+  cand({kind:'total',period:'ft',side:'under',line:3.5},'Under 3,5 FT',1.76,.55),
+  cand({kind:'total',period:'ht',side:'under',line:1.5},'Under 1,5 PT',1.80,.52),
+  cand({kind:'total',period:'ft',side:'over',line:3.5},'Over 3,5 FT',2.19,.44),
+  cand({kind:'total',period:'sh',side:'under',line:1.5},'Under 1,5 ST',2.22,.43),
+  cand({kind:'total',period:'ht',side:'over',line:1.5},'Over 1,5 PT',2.20,.43)];
+ let r=judgeSession(board(),{ft_means_total:3.25,pt_means_total:1.05,
+  lambda_pt:1.05,lambda_st:1.72,lambda_ft:2.77,
+  lambda_home:{pt:.75,st:.65},lambda_away:{pt:.30,st:1.07}});
+ assert.equal(r.policy,'SESSIONE_GIORNALIERA_20270101_V9');
+ assert.equal(r.reading.open,true);assert.equal(r.reading.open_applied,true);
+ assert.deepEqual(r.selections.map(x=>x.label),['Under 1,5 PT','Over 3,5 FT']);
+ assert.equal(r.selections[1].reason,'Partita aperta');
+ const alts=Object.fromEntries(r.alternatives.map(x=>[x.label,x]));
+ assert.equal(alts['Under 3,5 FT'].level,'STUDIO');
+ assert.match(alts['Under 3,5 FT'].reason,/partita aperta, Under in alternativa/);
+ assert.match(alts['Under 1,5 ST'].reason,/partita aperta, Under in alternativa/);
+ assert.equal(alts['Over 1,5 PT'].level,'STUDIO');
+ assert.match(alts['Over 1,5 PT'].reason,/Squadre con tempi gol diversi/);
+ // Balanced and closed variants keep probability order, with the
+ // more probable alternative reason written.
+ for(const ctx of [{ft_means_total:2.6,lambda_pt:1.1,lambda_st:1.4,field_verdict:'NEUTRA'},
+                   {ft_means_total:1.9,lambda_pt:.8,lambda_st:1.2,field_verdict:'GARA_CHIUSA'}]){
+  r=judgeSession(board(),ctx);
+  assert.equal(r.reading.open,false);assert.equal(r.reading.open_applied,false);
+  assert.deepEqual(r.selections.map(x=>x.label),
+   ['Under 3,5 FT','Under 1,5 PT','Under 1,5 ST']);
+  assert.equal(r.alternatives[0].label,'Over 3,5 FT');
+  assert.match(r.alternatives[0].reason,/incoerente con le principali/);}
+ // No Goal swap parity.
+ r=judgeSession([
+  cand({kind:'btts',period:'ft',side:'no'},'No Goal FT',1.76,.55),
+  cand({kind:'total',period:'ht',side:'under',line:1.5},'Under 1,5 PT',1.80,.52),
+  cand({kind:'btts',period:'ft',side:'yes'},'GG FT',2.19,.44),
+  cand({kind:'total',period:'sh',side:'under',line:1.5},'Under 1,5 ST',2.22,.43)],
+  {ft_means_total:3.1,lambda_ft:2.8});
+ assert.deepEqual(r.selections.map(x=>x.label),['Under 1,5 PT','GG FT']);
+ assert.match(r.alternatives.find(x=>x.label==='No Goal FT').reason,
+  /partita aperta, No Goal in alternativa/);
+});
+
+test('Open match inputs parity: FT means and lambda',()=>{
+ const means={home:{ft:{trimmed_scored:1.8,trimmed_conceded:1.2,trimmed_sample:6}},
+  away:{ft:{trimmed_scored:1.5,trimmed_conceded:1.7,trimmed_sample:6}}};
+ assert.equal(ftMeansTotal(means),3.1);
+ means.away.ft.trimmed_sample=2;assert.equal(ftMeansTotal(means),null);
+ assert.equal(openMatchContext({ft_means_total:3.25}).open,true);
+ assert.equal(openMatchContext({lambda_pt:1.05,lambda_st:1.72}).open,true);
+ assert.equal(openMatchContext({ft_means_total:2.6,lambda_ft:2.5,
+  field_verdict:'NEUTRA'}).open,false);
 });
