@@ -736,7 +736,7 @@ class OpenMatchUnder20270101(unittest.TestCase):
                'lambda_home': {'pt': .75, 'st': .65},
                'lambda_away': {'pt': .30, 'st': 1.07}}
         r = S.judge(self.board(), ctx)
-        self.assertEqual(r['policy'], 'SESSIONE_GIORNALIERA_20270101_V9')
+        self.assertEqual(r['policy'], 'SESSIONE_GIORNALIERA_20270101_V10')
         self.assertTrue(r['reading']['open'])
         self.assertTrue(r['reading']['open_applied'])
         labels = [x['label'] for x in r['selections']]
@@ -826,3 +826,69 @@ class OpenMatchUnder20270101(unittest.TestCase):
         self.assertAlmostEqual(S.ft_means_total(means), 3.1)
         means['away']['ft']['trimmed_sample'] = 2
         self.assertIsNone(S.ft_means_total(means))
+
+
+class RitmoPtAltoUnder20270101(unittest.TestCase):
+    """Bruno 1/1/2027 Wellington-Newcastle screenshot."""
+
+    def board(self, under_fair=.52, over_fair=.44):
+        return [
+            cand({'kind': 'total', 'period': 'ht', 'side': 'under',
+                  'line': 1.5}, 'Under 1,5 PT', 1.80, under_fair),
+            cand({'kind': 'total', 'period': 'ft', 'side': 'under',
+                  'line': 3.5}, 'Under 3,5 FT', 1.88, .51),
+            cand({'kind': 'result', 'period': 'ft', 'side': '1'},
+                 '1 FT', 2.05, .48),
+            cand({'kind': 'total', 'period': 'ft', 'side': 'over',
+                  'line': 3.5}, 'Over 3,5 FT', 2.08, .45),
+            cand(OVER15PT, 'Over 1,5 PT', 2.10, over_fair)]
+
+    def test_wellington_over_pt_main_studio_under_alternative(self):
+        # Aperta, Ritmo PT alto: media PT 1,50, media FT 3,17.
+        ctx = {'ft_means_total': 3.17, 'pt_means_total': 1.50,
+               'lambda_pt': 1.26, 'lambda_st': 1.67, 'lambda_ft': 2.92}
+        r = S.judge(self.board(), ctx)
+        self.assertEqual(r['reading']['label'], 'Ritmo PT alto')
+        self.assertTrue(r['reading']['open'])
+        self.assertTrue(r['reading']['ritmo_pt_applied'])
+        self.assertEqual([x['label'] for x in r['selections']],
+                         ['1 FT', 'Over 3,5 FT', 'Over 1,5 PT'])
+        over = r['selections'][2]
+        self.assertEqual((over['level'], over['fair'], over['odd']),
+                         ('STUDIO', .44, 2.10))
+        self.assertEqual(over['relations'], [])
+        self.assertIn('Da valutare', over['reason'])
+        self.assertIn('Ritmo PT alto', over['reason'])
+        alts = {x['label']: x for x in r['alternatives']}
+        self.assertEqual(alts['Under 1,5 PT']['level'], 'STUDIO')
+        self.assertEqual(alts['Under 1,5 PT']['fair'], .52)
+        self.assertIn('partita aperta, ritmo PT alto',
+                      alts['Under 1,5 PT']['reason'])
+        self.assertNotEqual(r['level'], 'GOLD')
+
+    def test_boundaries_keep_normal_composition(self):
+        ctx = {'ft_means_total': 3.17, 'pt_means_total': 1.50,
+               'lambda_ft': 2.92}
+        # Over below 40%: no swap.
+        r = S.judge(self.board(over_fair=.39), ctx)
+        self.assertFalse(r['reading']['ritmo_pt_applied'])
+        self.assertIn('Under 1,5 PT',
+                      [x['label'] for x in r['selections']])
+        # 13pp behind the Under: no swap.
+        r = S.judge(self.board(under_fair=.53, over_fair=.40), ctx)
+        self.assertFalse(r['reading']['ritmo_pt_applied'])
+        self.assertIn('Under 1,5 PT',
+                      [x['label'] for x in r['selections']])
+        # Ritmo PT alto but match not open: no swap.
+        r = S.judge(self.board(), {'ft_means_total': 2.6,
+                                   'pt_means_total': 1.50,
+                                   'lambda_ft': 2.4})
+        self.assertEqual(r['reading']['label'], 'Ritmo PT alto')
+        self.assertFalse(r['reading']['open'])
+        self.assertFalse(r['reading']['ritmo_pt_applied'])
+        # Open but no Ritmo PT alto reading: no swap.
+        r = S.judge(self.board(), {'ft_means_total': 3.17,
+                                   'pt_means_total': 1.20,
+                                   'lambda_ft': 2.92})
+        self.assertTrue(r['reading']['open'])
+        self.assertFalse(r['reading']['ritmo_pt_applied'])

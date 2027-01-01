@@ -266,7 +266,7 @@ test('session judge: groups, relations, Blu/Studio/Osservazione, combo cap, NO B
  // sessionFromChoices maps worker choices (margin/delta fractions).
  const s=sessionFromChoices({pt_volatility:pt},[{market:'m1',spec:over,label:'Over 1,5 PT',
   odd:2.4,fair:.4,margin:.04,delta:.006,field:.38,trend:{}}]);
- assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20270101_V9');
+ assert.equal(s.level,'GOLD');assert.equal(s.policy,'SESSIONE_GIORNALIERA_20270101_V10');
  for(const spec of [{kind:'total',period:'ft',side:'under',line:2.5},{kind:'btts',period:'ft',side:'no'},
   {kind:'result',period:'ft',side:'x'},{kind:'total',period:'sh',side:'over',line:1.5}]){
   const bad={...a,spec,market:'bad'};
@@ -397,7 +397,7 @@ test('Open match 1/1/2027 Western: not three Under mains',()=>{
  let r=judgeSession(board(),{ft_means_total:3.25,pt_means_total:1.05,
   lambda_pt:1.05,lambda_st:1.72,lambda_ft:2.77,
   lambda_home:{pt:.75,st:.65},lambda_away:{pt:.30,st:1.07}});
- assert.equal(r.policy,'SESSIONE_GIORNALIERA_20270101_V9');
+ assert.equal(r.policy,'SESSIONE_GIORNALIERA_20270101_V10');
  assert.equal(r.reading.open,true);assert.equal(r.reading.open_applied,true);
  assert.deepEqual(r.selections.map(x=>x.label),['Under 1,5 PT','Over 3,5 FT']);
  assert.equal(r.selections[1].reason,'Partita aperta');
@@ -438,4 +438,42 @@ test('Open match inputs parity: FT means and lambda',()=>{
  assert.equal(openMatchContext({lambda_pt:1.05,lambda_st:1.72}).open,true);
  assert.equal(openMatchContext({ft_means_total:2.6,lambda_ft:2.5,
   field_verdict:'NEUTRA'}).open,false);
+});
+
+test('Ritmo PT alto 1/1/2027 Wellington: Over PT main Studio',()=>{
+ const cand=(spec,label,odd,fair)=>({market_id:label,spec,label,odd,fair,margin_pct:5,movement_pp:0});
+ const board=(underFair=.52,overFair=.44)=>[
+  cand({kind:'total',period:'ht',side:'under',line:1.5},'Under 1,5 PT',1.80,underFair),
+  cand({kind:'total',period:'ft',side:'under',line:3.5},'Under 3,5 FT',1.88,.51),
+  cand({kind:'result',period:'ft',side:'1'},'1 FT',2.05,.48),
+  cand({kind:'total',period:'ft',side:'over',line:3.5},'Over 3,5 FT',2.08,.45),
+  cand({kind:'total',period:'ht',side:'over',line:1.5},'Over 1,5 PT',2.10,overFair)];
+ const ctx={ft_means_total:3.17,pt_means_total:1.50,lambda_pt:1.26,
+  lambda_st:1.67,lambda_ft:2.92};
+ let r=judgeSession(board(),ctx);
+ assert.equal(r.reading.label,'Ritmo PT alto');
+ assert.equal(r.reading.open,true);
+ assert.equal(r.reading.ritmo_pt_applied,true);
+ assert.deepEqual(r.selections.map(x=>x.label),
+  ['1 FT','Over 3,5 FT','Over 1,5 PT']);
+ assert.equal(r.selections[2].level,'STUDIO');
+ assert.equal(r.selections[2].fair,.44);
+ assert.deepEqual(r.selections[2].relations,[]);
+ assert.match(r.selections[2].reason,/Da valutare · Ritmo PT alto/);
+ const alts=Object.fromEntries(r.alternatives.map(x=>[x.label,x]));
+ assert.equal(alts['Under 1,5 PT'].level,'STUDIO');
+ assert.equal(alts['Under 1,5 PT'].fair,.52);
+ assert.match(alts['Under 1,5 PT'].reason,/partita aperta, ritmo PT alto/);
+ assert.notEqual(r.level,'GOLD');
+ // Boundaries: below 40%, 13pp behind, not open, no Ritmo PT alto.
+ r=judgeSession(board(.52,.39),ctx);
+ assert.equal(r.reading.ritmo_pt_applied,false);
+ r=judgeSession(board(.53,.40),ctx);
+ assert.equal(r.reading.ritmo_pt_applied,false);
+ r=judgeSession(board(),{ft_means_total:2.6,pt_means_total:1.50,lambda_ft:2.4});
+ assert.equal(r.reading.open,false);
+ assert.equal(r.reading.ritmo_pt_applied,false);
+ r=judgeSession(board(),{ft_means_total:3.17,pt_means_total:1.20,lambda_ft:2.92});
+ assert.equal(r.reading.open,true);
+ assert.equal(r.reading.ritmo_pt_applied,false);
 });

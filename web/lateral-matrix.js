@@ -2026,13 +2026,17 @@
     prezzo_movimento:'Quota in calo'};
    const text=c.relations.map(r=>labels[r]||'').filter(Boolean).join(' · ');
    return {...c,reason:text+(drought&&!text.includes(drought)?suffix:'')};}
+  if(!alternative&&c.level==='STUDIO'&&reason.startsWith('Da valutare'))
+   return {...c,reason:reason+(drought&&!reason.includes(drought)?suffix:'')};
   if(!alternative)
    return {...c,reason:(vetoed?'Quota in salita':
     'Solo probabilità, nessuna conferma')+suffix};
-  if(reason.startsWith('Da valutare')||reason.startsWith('Alternativa debole'))
+  if(reason.startsWith('Da valutare')||reason.startsWith('Alternativa debole')){
+   const openNote=/partita aperta, [^·]+/.exec(reason)?.[0];
    return {...c,level:'STUDIO',
-    reason:'Da valutare'+(contrary?' · segno contrario':'')+
-     (contrary&&vetoed?' · quota in salita':'')+suffix};
+    reason:'Da valutare'+(openNote?' · '+openNote:'')+
+     (contrary?' · segno contrario':'')+
+     (contrary&&vetoed?' · quota in salita':'')+suffix};}
   if(reason.startsWith('Non consigliata'))
    return {...c,level:'OSSERVAZIONE',
     reason:'Non consigliata'+(contrary?' · segno contrario':'')+

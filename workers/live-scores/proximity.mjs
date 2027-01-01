@@ -13,7 +13,7 @@ function inBand(q){
 }
 
 // Sessione giornaliera judge: exact parity with src/session_policy.py.
-export const SESSION_POLICY='SESSIONE_GIORNALIERA_20270101_V9';
+export const SESSION_POLICY='SESSIONE_GIORNALIERA_20270101_V10';
 // B 22/12/2026: prezzo+movimento is support only, never Gold/Platinum
 // alone or as second relation; labels honest, old rule in shadow_old.
 // 30/12/2026 (Bruno, Brisbane): probability first, order score =
@@ -44,6 +44,11 @@ export const SESSION_POLICY='SESSIONE_GIORNALIERA_20270101_V9';
 // Probabilities unchanged, no invented penalty; closed/balanced
 // keep pure probability order. Every alternative more probable
 // than the weakest main carries a written reason.
+// 1/1/2027 (Bruno, Wellington-Newcastle): open match reading
+// 'Ritmo PT alto', Under 1,5 PT main while Over 1,5 PT fair>=40%
+// within 12pp is only alternative: bounded composition swap,
+// Over main STUDIO (never Gold), Under visible alternative with
+// reason written. Probabilities/odds untouched.
 export const SESSION_SHADOW_VERSION='SHADOW_EVIDENZA_20261231_V7';
 const JOINT=new Set(['halves_total','pt_ft_total','pt_btts_ft_total','both_halves']);
 const REL_LABELS={favorita_vulnerabile:'Favorita in calo, difesa debole',
@@ -317,7 +322,29 @@ export function judgeSession(candidates,context={}){
   if(rebuilt.some(goalChoice)){
    selections=[...rebuilt].sort(rank);openApplied=true;
    for(const c of selections)if(c.open_swap)c.reason='Partita aperta';}}
+ // 1/1/2027 Ritmo PT alto swap (parity with session_policy.py).
+ let ritmoPtApplied=false;
+ if(openCtx.open&&reading.label==='Ritmo PT alto'&&eligible.length>1){
+  const underPt=selections.find(c=>c.spec.kind==='total'&&
+   c.spec.period==='ht'&&c.spec.side==='under'&&c.spec.line===1.5);
+  const overPt=ordered.find(c=>c.spec.kind==='total'&&
+   c.spec.period==='ht'&&c.spec.side==='over'&&c.spec.line===1.5&&
+   !selections.includes(c));
+  if(underPt&&overPt&&overPt.fair>=.40&&
+   100*(underPt.fair-overPt.fair)<=12){
+   const kept=selections.filter(c=>c!==underPt);
+   if(!kept.some(c=>family(c)===family(overPt))&&
+    sessionCoherent([...kept.map(c=>c.spec),overPt.spec])){
+    overPt.ritmo_pt_swap=true;overPt.relations=[];
+    overPt.preference=false;overPt.level='STUDIO';
+    overPt.reason='Da valutare · Ritmo PT alto'+
+     (overPt.drought&&drought.text?' · '+drought.text:'');
+    underPt.ritmo_pt_demoted=true;
+    underPt.reserved_reason='partita aperta, ritmo PT alto';
+    selections=[...kept,overPt].sort(rank);
+    ritmoPtApplied=true;}}}
  reading.open_applied=openApplied;
+ reading.ritmo_pt_applied=ritmoPtApplied;
  for(const c of selections)if(isCombo05(c)){c.combo_sole_blu=true;c.level='BLU';
   c.reason='Unica quota sensata';}
  const chosen=new Set(selections),alts=[],altFamilies=new Set(selections.map(family));
@@ -360,6 +387,9 @@ export function judgeSession(candidates,context={}){
   if(chosen.has(c))continue;
   c.reserved_reason='partita aperta';c.open_demoted=true;
   if(!alts.includes(c))alts.push(c);}
+ if(ritmoPtApplied)for(const c of ordered){
+  if(!c.ritmo_pt_demoted||chosen.has(c))continue;
+  if(!alts.includes(c))alts.push(c);}
  const weakestFair=selections.length?Math.min(...selections.map(c=>c.fair)):null;
  if(weakestFair!==null)for(const c of alts)
   if(c.fair>weakestFair+1e-9&&!c.reserved_reason)
@@ -374,7 +404,10 @@ export function judgeSession(candidates,context={}){
   else{c.level='OSSERVAZIONE';c.reason='Non consigliata';}}
  for(const c of alts){
   const moreProbable=weakestFair!==null&&c.fair>weakestFair+1e-9;
-  if(c.open_demoted){
+  if(c.ritmo_pt_demoted){
+   const fragment='partita aperta, ritmo PT alto';
+   if(!c.reason.includes(fragment))c.reason+=' · '+fragment;}
+  else if(c.open_demoted){
    const fragment='partita aperta, '+
     (c.spec.kind==='btts'?'No Goal':'Under')+' in alternativa';
    if(!c.reason.includes(fragment))c.reason+=' · '+fragment;}
